@@ -29,3 +29,24 @@ magick -size 128x128 xc:none \
   -depth 8 -strip "$ART/icon_unboundheart.png"
 
 echo "relic icons: icon_redheart.png icon_unboundheart.png -> $ART"
+
+# 3.3.65（W3）：均衡纹章图标——暗红圆底 + 金色天平（128 小图 + 512 大图，均自有程序化绘制）。
+# 128/512 用同一套 4px 基准几何按比例放大，避免把 128 直接插值成大图。
+make_balance() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#3a0c0c' -stroke '#7a1010' -strokewidth $((4 * p)) -draw 'circle 64,64 64,6' \
+    -fill none -stroke '#e2b53a' -strokewidth $((5 * p)) \
+    -draw 'line 64,30 64,98' \
+    -draw 'line 28,42 100,42' \
+    -draw 'line 28,42 18,68' -draw 'line 28,42 38,68' \
+    -draw 'line 100,42 90,68' -draw 'line 100,42 110,68' \
+    -fill '#e2b53a' -stroke '#e2b53a' -strokewidth $((2 * p)) \
+    -draw 'ellipse 28,72 16,7 0,180' -draw 'ellipse 100,72 16,7 0,180' \
+    -fill '#e2b53a' -stroke '#7a1010' -strokewidth $((3 * p)) -draw 'circle 64,26 64,18' \
+    -fill none -stroke '#ffd166' -strokewidth $((2 * p)) -draw 'line 64,50 88,50' \
+    -depth 8 -strip "$out"
+}
+make_balance 128 "$ART/icon_balance.png" 1
+make_balance 512 "$ART/icon_balance_big.png" 4
+echo "relic icons: icon_balance.png icon_balance_big.png -> $ART"

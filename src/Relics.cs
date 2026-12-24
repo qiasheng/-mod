@@ -161,6 +161,13 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Uncommon;
     }
 
+    /// 均衡纹章（3.3.65）：红神·均形态每回合开始攻防计数各 +1，并获得 2 点格挡。
+    /// 补齐战/守/均三形态各自的纹章；均形态以攻防计数成长，所以纹章也沿这条轴设计。
+    public sealed class BalanceSigil : RelicModel
+    {
+        public override RelicRarity Rarity => RelicRarity.Uncommon;
+    }
+
     /// 猩红面甲：变身时额外获得 10 点自助餐
     public sealed class CrimsonVisor : RelicModel
     {

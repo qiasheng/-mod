@@ -368,6 +368,7 @@ namespace Zhiji
                 case "VileCrown": return "icon_vile";
                 case "CrimsonVisor": return "icon_feast";
                 case "WarSigil": return "icon_feast";
+                case "BalanceSigil": return "icon_balance";
                 case "RationBag": return "icon_hunger";
                 case "OldScythe": return "icon_feast";
                 case "Reapstone": return "icon_buff_reap";
@@ -446,16 +447,14 @@ namespace Zhiji
                 case "PULSE_STRIKE": alias = "pulse_aid"; break;
                 case "ESCAPE_COVER": alias = "escape"; break;
                 case "HUNGER_FEAST": alias = "hunger_feast"; break;
-                case "BLOODBANK": alias = "suture"; break;
-                case "GLUTTONRITE": alias = "hunger_feast"; break;
-                case "REAPRITE": alias = "gluttony"; break;
-                case "THORNBLOOM": alias = "drive"; break;
                 case "NOURISH": alias = "suture"; break;
-                case "SANGUINEDEBT": alias = "siphon"; break;
-                case "FEASTFORK": alias = "hunger_feast"; break;
-                case "REND": case "FLESH_REND": alias = "gluttony"; break;
-                case "FLESHWALL": case "FLESH_WALL": alias = "suture"; break;
-                case "BALANCEBLADE": case "BALANCE_BLADE": alias = "drive"; break;
+                case "FLESH_REND": alias = "gluttony"; break;
+                case "FLESH_WALL": alias = "suture"; break;
+                case "BALANCE_BLADE": alias = "drive"; break;
+                // 3.3.65：新红神牌的本地派生图缺失时，回退到同形态既有红神牌图（仍有 drive/zhiji_idle 兜底）
+                case "BLOOD_RAGE": alias = "gluttony"; break;
+                case "BLOOD_LANCE": alias = "the_missing"; break;
+                case "POISE": alias = "balance_blade"; break;
                 default: alias = "zhiji_idle"; break;
             }
             if (!string.IsNullOrEmpty(alias) && !list.Contains(alias)) list.Add(alias);

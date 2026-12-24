@@ -896,7 +896,8 @@ namespace Zhiji
         public Siphon() : base(2, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new[]
         {
-            new DamageVar(6m, ValueProp.Move),
+            new DamageVar(8m, ValueProp.Move),
+            new BlockVar(6m, ValueProp.Move),
             new DynamicVar("Pulse", 2m)
         };
         protected override void OnCustomUpgrade()
@@ -908,15 +909,18 @@ namespace Zhiji
         {
             CountUse(play);
             int v; float m = RollDice(out v);
-            int dmg = (int)(DV("Damage", 6) * m);
+            int dmg = (int)(DV("Damage", 8) * m);
             int before = play.Target != null ? play.Target.CurrentHp : 0;
             await Hit(ctx, play, play.Target, dmg, "vfx/vfx_attack_slash");
             OnKillBonus(play.Target);
             int dealt = play.Target != null ? System.Math.Max(0, before - play.Target.CurrentHp) : dmg;
             int heal = System.Math.Max(1, dealt / 2);
             await CreatureCmd.Heal(Owner.Creature, heal, true);
+            // 3.3.65（W3 弱卡整理）：2 费吸血牌原本只值 6 伤 + 回血 + 2 搏动，被 1 费血偿压制；
+            // 补 6 点格挡，让它成为攻防一体的 2 费选择，而不是血偿的下位替代。
+            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 6), ValueProp.Move, play, false);
             St.AddPulse(DV("Pulse", 2));
-            ZLog.W("siphon: dealt=" + dealt + " heal=" + heal);
+            ZLog.W("siphon: dealt=" + dealt + " heal=" + heal + " block=" + DV("Block", 6));
             Sync(ctx);
         }
     }
@@ -1099,23 +1103,26 @@ namespace Zhiji
         public BloodBank() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
         {
-            new DynamicVar("Pulse", 4m),
-            new DynamicVar("MaxHp", 1m)
+            new DynamicVar("Pulse", 5m),
+            new DynamicVar("MaxHp", 2m)
         };
         protected override void OnCustomUpgrade()
         {
             if (DynamicVars.ContainsKey("Pulse")) DynamicVars["Pulse"].UpgradeValueBy(2m);
-            if (DynamicVars.ContainsKey("MaxHp")) DynamicVars["MaxHp"].UpgradeValueBy(1m);
+            if (DynamicVars.ContainsKey("MaxHp")) DynamicVars["MaxHp"].UpgradeValueBy(2m);
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            St.AddPulse(DV("Pulse", 4));
+            int pulse = DV("Pulse", 5);
+            int maxHp = DV("MaxHp", 2);
+            St.AddPulse(pulse);
             try
             {
                 var c = Owner.Creature;
-                c.SetMaxHpInternal(c.MaxHp + DV("MaxHp", 1));
-                await CreatureCmd.Heal(c, 1m, true);
+                c.SetMaxHpInternal(c.MaxHp + maxHp);
+                await CreatureCmd.Heal(c, maxHp, true);
+                ZLog.W("blood bank: pulse+" + pulse + " maxhp+" + maxHp);
             }
             catch (Exception e) { ZLog.W("bloodbank maxhp fail " + e.Message); }
             Sync(ctx);
@@ -1178,19 +1185,25 @@ namespace Zhiji
         public ThornBloom() : base(1, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
         {
-            new DamageVar(9m, ValueProp.Move),
-            new DynamicVar("Bleed", 6m)
+            new DamageVar(3m, ValueProp.Move),
+            new BlockVar(4m, ValueProp.Move),
+            new DynamicVar("Bleed", 4m)
         };
         protected override void OnCustomUpgrade()
         {
-            if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(3m);
+            if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(2m);
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             int v; float m = RollDice(out v);
-            await Hit(ctx, play, play.Target, ScaleDamage((int)(DV("Damage", 9) * m), play.Target), "vfx/vfx_attack_slash");
-            await ApplyBleed(ctx, play.Target, DV("Bleed", 6));
+            // 3.3.65（W3 重叠卡整理）：旧版 1 费 9 伤 + 6 流血严格压过同费同稀有度的割喉（5+4）。
+            // 现在荆棘绽放是“带防御的流血”：3 伤 + 4 流血 + 4 格挡（割喉保留 5 伤 + 4 流血），
+            // 用 2 点即时伤害换 4 点格挡，两者分别服务进攻/防守回合。
+            await Hit(ctx, play, play.Target, ScaleDamage((int)(DV("Damage", 3) * m), play.Target), "vfx/vfx_attack_slash");
+            await ApplyBleed(ctx, play.Target, DV("Bleed", 4));
+            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 4), ValueProp.Move, play, false);
+            ZLog.W("thorn bloom: dmg=" + DV("Damage", 3) + " bleed=" + DV("Bleed", 4) + " block=" + DV("Block", 4));
             Sync(ctx);
         }
     }
@@ -1337,7 +1350,97 @@ namespace Zhiji
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
             // 3.3.57：补通用红神击杀奖励（+2 自助餐）（O-17）
             OnKillBonus(play.Target);
-            ZLog.W("balance blade dmg=" + dmg + " grow=" + grow);
+            // 3.3.65（W3 红神三形态）：均形态的标志是“攻防计数保持平衡地成长”。
+            // 每次打出均衡之刃，攻防计数各 +1（伤害取打出前的计数），后续均衡之刃与
+            // 均衡纹章/均势共享这套成长；因为两边同时 +1，均势不会被自己打破。
+            St.AtkCount += 1;
+            St.DefCount += 1;
+            ZLog.W("balance blade dmg=" + dmg + " grow=" + grow + " -> atk=" + St.AtkCount + " def=" + St.DefCount);
+            Sync(ctx);
+        }
+    }
+
+    /// 血怒（红神·战）：以生命为代价堆叠力量，补战形态的成长轴
+    public sealed class BloodRage : ZhijiCard
+    {
+        public BloodRage() : base(1, CardType.Skill, CardRarity.Basic, TargetType.Self) { }
+        public override bool RedGod => true;
+        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new DynamicVar("Str", 2m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Str")) DynamicVars["Str"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            int str = DV("Str", 2);
+            GainReap(15);
+            await PowerCmd.Apply<StrengthPower>(ctx, Owner.Creature, str, Owner.Creature, this, false);
+            ZhijiPatcher.BypassStand = true;
+            try { Owner.Creature.LoseHpInternal(2); }
+            finally { ZhijiPatcher.BypassStand = false; }
+            ZLog.W("blood rage: str+" + str + " hp=" + Owner.Creature.CurrentHp);
+            Sync(ctx);
+        }
+    }
+
+    /// 血矛（红神·守）：把守形态积累的力量转成单体伤害，补守形态的清场缺口
+    public sealed class BloodLance : ZhijiCard
+    {
+        public BloodLance() : base(1, CardType.Attack, CardRarity.Basic, TargetType.AnyEnemy) { }
+        public override bool RedGod => true;
+        protected override IEnumerable<DynamicVar> CanonicalVars => new[]
+        {
+            new DamageVar(5m, ValueProp.Move),
+            new DynamicVar("Per", 2m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Per")) DynamicVars["Per"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            int v; float m = RollDice(out v);
+            int str = 0;
+            try { str = Owner.Creature.GetPowerAmount<StrengthPower>(); } catch { }
+            if (str < 0) str = 0;
+            int per = DV("Per", 2);
+            int dmg = DV("Damage", 5) + str * per;
+            GainReap(15);
+            await Hit(ctx, play, play.Target, ScaleDamage((int)(dmg * m), play.Target), "vfx/vfx_attack_slash");
+            OnKillBonus(play.Target);
+            ZLog.W("blood lance str=" + str + " per=" + per + " base=" + dmg + " roll=" + v);
+            Sync(ctx);
+        }
+    }
+
+    /// 均势（红神·均）：均形态的防守与成长引擎（格挡 + 过牌 + 攻防计数）
+    public sealed class Poise : ZhijiCard
+    {
+        public Poise() : base(1, CardType.Skill, CardRarity.Basic, TargetType.Self) { }
+        public override bool RedGod => true;
+        protected override IEnumerable<DynamicVar> CanonicalVars => new[]
+        {
+            new BlockVar(6m, ValueProp.Move),
+            new DynamicVar("Grow", 1m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Grow")) DynamicVars["Grow"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            int block = DV("Block", 6);
+            int grow = DV("Grow", 1);
+            await CreatureCmd.GainBlock(Owner.Creature, block, ValueProp.Move, play, false);
+            GainReap(15);
+            // 均形态的“平衡成长”：左右各加同样多，均势不破。
+            St.AtkCount += grow;
+            St.DefCount += grow;
+            try { await CardPileCmd.Draw(ctx, 1m, Owner); } catch { }
+            ZLog.W("poise: block=" + block + " grow=" + grow + " atk=" + St.AtkCount + " def=" + St.DefCount);
             Sync(ctx);
         }
     }
@@ -1867,7 +1970,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     {
         public override bool DotStyle => true;
         public BloodRain() : base(1, CardType.Skill, CardRarity.Common, TargetType.AllEnemies) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Bleed", 3m) };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Bleed", 2m) };
         protected override void OnCustomUpgrade()
         {
             if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(2m);
@@ -1878,8 +1981,11 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             var cs = Owner.Creature != null ? Owner.Creature.CombatState : null;
             if (cs != null && cs.Enemies != null)
                 foreach (var e in cs.Enemies)
-                    if (e != null && !e.IsDead) await ApplyBleed(ctx, e, DV("Bleed", 3));
-            ZLog.W("blood rain +" + DV("Bleed", 3) + " all");
+                    if (e != null && !e.IsDead) await ApplyBleed(ctx, e, DV("Bleed", 2));
+            // 3.3.65（W3 重叠卡整理）：血雨与血雾同为 1 费普通 AoE 3 流血、升级 5，完全重复。
+            // 血雾保留高流血（3/5）；血雨改为低流血 + 过牌（2/4 流血并抽 1 张）。
+            try { await CardPileCmd.Draw(ctx, 1m, Owner); } catch { }
+            ZLog.W("blood rain +" + DV("Bleed", 2) + " all, draw 1");
             Sync(ctx);
         }
     }

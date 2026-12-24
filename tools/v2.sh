@@ -161,6 +161,15 @@ case "${1:-}" in
         run_case state      "state"      "state form="       30
         run_case desc       "desc:GLEAN" "desc GLEAN up="   30
         run_case tips       "tips:GLEAN" "tips GLEAN cards=1 withTips=1" 30
+        # 3.3.65：新红神三牌 + 本轮重做牌的文案/变量回归（防 Loc/升级值再次漂移）
+        run_case desc_rage  "desc:BLOOD_RAGE" "desc BLOOD_RAGE up=.*vars=\[Str\]" 30
+        run_case desc_lance "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\]" 30
+        run_case desc_poise "desc:POISE" "desc POISE up=.*vars=\[Block,Grow\]" 30
+        run_case desc_blade "desc:BALANCE_BLADE" "每打出一次，攻防计数各 \+1" 30
+        run_case desc_rain  "desc:BLOOD_RAIN" "desc BLOOD_RAIN up=.*vars=\[Bleed\]" 30
+        run_case desc_bloom "desc:THORN_BLOOM" "desc THORN_BLOOM up=.*vars=\[Damage,Block,Bleed\]" 30
+        run_case desc_siphon "desc:SIPHON" "desc SIPHON up=.*vars=\[Damage,Block,Pulse\]" 30
+        run_case desc_bank  "desc:BLOOD_BANK" "desc BLOOD_BANK up=.*vars=\[Pulse,MaxHp\]" 30
         run_case perf       "t:perf"     "t:perf avg/max"   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30

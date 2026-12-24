@@ -638,6 +638,20 @@ namespace Zhiji
                 }
             }
             catch { }
+            // 均衡纹章（3.3.65）：红神·均形态每回合攻防计数各 +1 并获得 2 点格挡。
+            // 与均衡之刃/均势的计数成长同轴；只在 RForm.Balance 生效，不改变战/守形态。
+            try
+            {
+                if (player.Relics != null && player.Relics.Any(r => r is BalanceSigil)
+                    && st.Form == ZhijiForm.RedGod && st.RForm == RedForm.Balance && player.Creature != null)
+                {
+                    st.AtkCount += 1;
+                    st.DefCount += 1;
+                    _ = MegaCrit.Sts2.Core.Commands.CreatureCmd.GainBlock(player.Creature, 2m, MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, null, false);
+                    ZLog.W("balance sigil: atk=" + st.AtkCount + " def=" + st.DefCount + " +2 block");
+                }
+            }
+            catch (Exception eBS) { ZLog.W("balance sigil fail " + eBS.Message); }
             // 猩红摇篮：红神形态每回合开始 +2 格挡
             try
             {
@@ -695,7 +709,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.64");
+                ZLog.W("entry build 3.3.65");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3015,7 +3029,7 @@ namespace Zhiji
                     }
                     catch (Exception eRB2) { ZLog.W("debug ration fail " + eRB2.Message); }
                 }
-                if (cmd && (cmdText == "relic:war_sigil" || cmdText == "relic:guard_sigil"))
+                if (cmd && (cmdText == "relic:war_sigil" || cmdText == "relic:guard_sigil" || cmdText == "relic:balance_sigil"))
                 {
                     try
                     {
@@ -3025,7 +3039,8 @@ namespace Zhiji
                         if (plS != null)
                         {
                             if (cmdText == "relic:war_sigil") _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<WarSigil>(plS);
-                            else _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<GuardSigil>(plS);
+                            else if (cmdText == "relic:guard_sigil") _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<GuardSigil>(plS);
+                            else _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<BalanceSigil>(plS);
                             ZLog.W("debug relic " + cmdText);
                         }
                         else ZLog.W("debug relic: no player");
@@ -6429,18 +6444,27 @@ namespace Zhiji
         {
             var st = pl != null ? ZhijiStore.Of(pl) : null;
             int r = _redRng.Next(100);
+            // 3.3.65（W3 红神三形态深化）：每个形态新增一张 1 费成长牌，并把池子重新配比：
+            // 战=贪食/血肉撕裂/血怒（45/30/25），守=存在的缺失/血肉壁障/血矛（45/30/25），
+            // 均=贪食/存在的缺失/均衡之刃/均势（30/20/30/20）。新增牌是各形态的第二成长轴，
+            // 但抽牌池同时被稀释，避免单形态只靠旧两张牌滚到底。
             if (st != null && st.RForm == RedForm.War)
-                return r < 60
-                    ? SafeCard<Gluttony>(null)
-                    : SafeCard<FleshRend>(SafeCard<Gluttony>(null));
+            {
+                if (r < 45) return SafeCard<Gluttony>(null);
+                if (r < 75) return SafeCard<FleshRend>(SafeCard<Gluttony>(null));
+                return SafeCard<BloodRage>(SafeCard<FleshRend>(SafeCard<Gluttony>(null)));
+            }
             if (st != null && st.RForm == RedForm.Guard)
-                return r < 55
-                    ? SafeCard<TheMissing>(SafeCard<Gluttony>(null))
-                    : SafeCard<FleshWall>(SafeCard<Gluttony>(null));
-            // 均形态：三张混合
-            if (r < 40) return SafeCard<Gluttony>(null);
-            if (r < 70) return SafeCard<TheMissing>(SafeCard<Gluttony>(null));
-            return SafeCard<BalanceBlade>(SafeCard<Gluttony>(null));
+            {
+                if (r < 45) return SafeCard<TheMissing>(SafeCard<Gluttony>(null));
+                if (r < 75) return SafeCard<FleshWall>(SafeCard<Gluttony>(null));
+                return SafeCard<BloodLance>(SafeCard<FleshWall>(SafeCard<Gluttony>(null)));
+            }
+            // 均形态：四张混合
+            if (r < 30) return SafeCard<Gluttony>(null);
+            if (r < 50) return SafeCard<TheMissing>(SafeCard<Gluttony>(null));
+            if (r < 80) return SafeCard<BalanceBlade>(SafeCard<Gluttony>(null));
+            return SafeCard<Poise>(SafeCard<BalanceBlade>(SafeCard<Gluttony>(null)));
         }
 
         /// 红神形态：只往手牌追加红神牌（不删除、不重建，避免 UI 幽灵/卡死）
@@ -8454,7 +8478,6 @@ namespace Zhiji
                 case "cards": return new Dictionary<string, string>
                 {
                     {"mechanic_note.title", "机制说明"},
-                    {"slitthroat.title", "割喉"},
                     {"chew.title", "咀嚼"},
                     {"chew.description", "造成{Damage}点伤害，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"tangled_tongue.title", "缠舌"},
@@ -8502,7 +8525,7 @@ namespace Zhiji
                     {"reap_scythe.title", "收割之镰"},
                     {"reap_scythe.description", "消耗全部[gold]收割[/gold]值，造成其 3/4 的伤害（至少 6，最多 75）。升级：费用 -1 且伤害 +35%。"},
                     {"blood_rain.title", "血雨"},
-                    {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。"},
+                    {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。\n抽 1 张牌。"},
                     {"blood_vessel.title", "血之容器"},
                     {"blood_vessel.description", "获得 1 层【血之容器】：你每次施加[gold]流血[/gold]时额外 +{Add} 层（升级 +3）。"},
                     {"blood_echo.title", "余响"},
@@ -8515,8 +8538,6 @@ namespace Zhiji
                     {"feed_guest.description", "【[gold]血肉[/gold]】获得 {Hp} 点最大生命与等量生命；你获得 2 点[gold]自助餐[/gold]并压 6 点[gold]饥饿[/gold]；手牌中的【万灵盛宴】费用 -1。"},
                     {"dine_together.title", "共餐"},
                     {"dine_together.description", "【[gold]血肉[/gold]】发动一次攻击（伤害 = 其当前生命的一半）；你回复伤害的一半。"},
-                    {"test_osty_summon.title", "测试召唤"},
-                    {"test_osty_summon.description", "调试用：尝试召唤 Osty。"},
                     {"dodge_instinct.title", "疾影"},
                     {"dodge_instinct.description", "获得 {Pct}% 闪避概率（本场战斗）。"},
                     {"red_god_heart.title", "红神之心"},
@@ -8589,24 +8610,22 @@ namespace Zhiji
                     {"detonate.description", "消耗目标全部[gold]流血[/gold]层数，造成层数×{Mult}的伤害。"},
                     {"slit_throat.title", "割喉"},
                     {"slit_throat.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]。"},
-                    {"bloodlet.title", "放血"},
                     {"blood_let.title", "放血"},
                     {"blood_let.description", "使目标[gold]流血[/gold]层数翻倍（最多+{Max}）。"},
-                    {"blooddebt.title", "血债"},
                     {"blood_debt.title", "血债"},
                     {"blood_debt.description", "造成{Damage}点伤害，目标每{Per}层[gold]流血[/gold]额外+{Bonus}伤害。"},
                     {"suture.title", "缝合"},
                     {"suture.description", "回复{Heal}点生命，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"siphon.title", "啜饮"},
-                    {"siphon.description", "造成{Damage}点伤害，回复所造成伤害的一半生命。\\n获得{Pulse}点[gold]搏动[/gold]。"},
+                    {"siphon.description", "造成{Damage}点伤害，回复所造成伤害的一半生命。\n获得{Block}点格挡与{Pulse}点[gold]搏动[/gold]。"},
                     {"drive.title", "驱力"},
                     {"forage.title", "抄掠"},
                     {"forage.description", "造成{Damage}点伤害。\n若目标有易伤：抽1张牌，获得4点[gold]搏动[/gold]；否则获得2点搏动。"},
                     {"zhiji_brace.title", "蓄势"},
                     {"zhiji_brace.description", "获得{Block}点格挡，每点[gold]搏动[/gold]额外+2格挡（最多+6）。"},
-                    {"strength_offering.title", "力量献祭"},{"strengthoffering.title", "力量献祭"},
+                    {"strength_offering.title", "力量献祭"},
                     {"strength_offering.description", "消耗至多3点力量：每点换6[gold]搏动[/gold]与2[gold]自助餐[/gold]，并获得{Block}点格挡。\n没有力量时只获得3搏动。"},
-                    {"greedy_search.title", "贪婪翻找"},{"greedysearch.title", "贪婪翻找"},
+                    {"greedy_search.title", "贪婪翻找"},
                     {"greedy_search.description", "抽2张牌，每抽到1张获得2点[gold]搏动[/gold]；获得{Block}点格挡。"},
                     {"drive.description", "造成{Damage}点伤害，获得{Pulse}点[gold]搏动[/gold]（暴击时 +2）。\n[gold]空放[/gold]：获得{Block}点格挡与{PulseSupport}点搏动。"},
                     {"drive_guard.title", "驱力·援护"},
@@ -8614,27 +8633,15 @@ namespace Zhiji
                     {"nourish.title", "滋养"},
                     {"nourish.description", "回复{Heal}点生命，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"sanguine_debt.title", "血偿"},
-                    {"sanguinedebt.title", "血偿"},
                     {"sanguine_debt.description", "造成{Damage}点伤害，回复所造成伤害的一半。"},
-                    {"sanguinedebt.description", "造成{Damage}点伤害，回复所造成伤害的一半。"},
-                    {"feastfork.title", "盛宴刀叉"},
-                    {"feastfork.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]。\n回复 3 点生命，并额外回复等同于目标流血层数的生命。"},
                     {"blood_bank.title", "蓄血"},
-                    {"bloodbank.title", "蓄血"},
-                    {"blood_bank.description", "获得4点[gold]搏动[/gold]。\n永久提升1点最大生命。"},
-                    {"bloodbank.description", "获得{Pulse}点[gold]搏动[/gold]。\n永久提升{MaxHp}点最大生命。"},
+                    {"blood_bank.description", "获得{Pulse}点[gold]搏动[/gold]。\n永久提升{MaxHp}点最大生命并回复等量生命。"},
                     {"glutton_rite.title", "饱食仪典"},
-                    {"gluttonrite.title", "饱食仪典"},
                     {"glutton_rite.description", "本场战斗盛宴+{Feast}。\n获得{Pulse}点[gold]搏动[/gold]。"},
-                    {"gluttonrite.description", "本场战斗盛宴+4。\n获得2点[gold]搏动[/gold]。"},
                     {"reap_rite.title", "丰收仪典"},
-                    {"reaprite.title", "丰收仪典"},
                     {"reap_rite.description", "获得{Reap}点[gold]收割[/gold]。\n抽{Draw}张牌。"},
-                    {"reaprite.description", "获得30点[gold]收割[/gold]。\n抽1张牌。"},
                     {"thorn_bloom.title", "荆棘绽放"},
-                    {"thornbloom.title", "荆棘绽放"},
-                    {"thorn_bloom.description", "造成{Damage}点伤害。\n施加{Bleed}层[gold]流血[/gold]。"},
-                    {"thornbloom.description", "造成{Damage}点伤害。\n施加6层[gold]流血[/gold]。"},
+                    {"thorn_bloom.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]，获得{Block}点格挡。"},
                     {"hunger_feast.title", "饕餮（作弊卡）"},
                     {"hunger_feast.description", "获得100点[gold]饥饿[/gold]。"},
                     {"pulse_strike.title", "搏动打击"},
@@ -8658,7 +8665,13 @@ namespace Zhiji
                     {"flesh_wall.title", "血肉壁障"},
                     {"flesh_wall.description", "获得{Block}点格挡，回复{Heal}点生命，给予全体敌人{Bleed}层[gold]流血[/gold]。"},
                     {"balance_blade.title", "均衡之刃"},
-                    {"balance_blade.description", "造成{Damage}点伤害，按[gold]自助餐[/gold]与攻防计数增伤。\n击杀：获得2点[gold]自助餐[/gold]。"},
+                    {"balance_blade.description", "造成{Damage}点伤害，按[gold]自助餐[/gold]与攻防计数增伤。\n击杀：获得2点[gold]自助餐[/gold]。\n每打出一次，攻防计数各 +1。"},
+                    {"blood_rage.title", "血怒"},
+                    {"blood_rage.description", "获得{Str}点[gold]力量[/gold]，失去 2 点生命。"},
+                    {"blood_lance.title", "血矛"},
+                    {"blood_lance.description", "造成{Damage}点伤害；每有 1 点【[gold]力量[/gold]】，额外造成{Per}点伤害。"},
+                    {"poise.title", "均势"},
+                    {"poise.description", "获得{Block}点格挡，抽 1 张牌。\n攻防计数各 +{Grow}。"},
                     {"harvest.title", "收获"},
                     {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐/2 + 当前生命/8，回复4生命。\n每击杀一个敌人：额外获得7点[gold]自助餐[/gold]。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
                 };
@@ -8706,6 +8719,8 @@ namespace Zhiji
                     {"war_sigil.description", "红神形态：每回合开始获得 2 点[gold]自助餐[/gold]。"},
                     {"guard_sigil.title", "守纹章"},
                     {"guard_sigil.description", "红神形态：每回合开始获得 3 点格挡。"},
+                    {"balance_sigil.title", "均衡纹章"},
+                    {"balance_sigil.description", "红神·均形态：每回合开始时，攻防计数各 +1，并获得 2 点格挡。"},
                     {"crimson_visor.title", "猩红面甲"},
                     {"crimson_visor.description", "变身时额外获得 10 点[gold]自助餐[/gold]。"},
                     {"blood_hourglass.title", "血之沙漏"},
