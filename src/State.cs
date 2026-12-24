@@ -123,7 +123,7 @@ namespace Zhiji
         public void AddPulse(int n)
         {
             Pulse += n;
-            Stand = Math.Min(20, Stand + System.Math.Max(1, n / 2));   // 替身积累减速：随搏动半速增长
+            if (n > 0) Stand = Math.Min(20, Stand + System.Math.Max(1, n / 2));   // 替身积累减速：随搏动半速增长（消耗搏动时不再增长）
             int gained = Pulse / 4;   // 每 4 点搏动转 1 点饥饿
             if (gained > 0)
             {
@@ -196,11 +196,14 @@ namespace Zhiji
                 st.DeathHandled = false;
                 st.AutoPlayPending = false;
                 st.LastInitTurn = -1;
+                st.FunnelTurn = -1;
+                st.VileWatchTurn = -1;
+                st.BleedEchoTurn = -1;
                 // 每场战斗重置「每次战斗一次」的遗物标记
                 try
                 {
                     var pfx = p.GetHashCode() + "|";
-                    foreach (var key in new[] { "old_scythe", "ration_bag", "vile_purse" })
+                    foreach (var key in new[] { "old_scythe", "ration_bag", "vile_purse", "blood_hourglass", "black_napkin", "blood_nail" })
                         OnceFlags.Remove(pfx + key);
                 }
                 catch { }

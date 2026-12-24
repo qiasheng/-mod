@@ -77,22 +77,38 @@ namespace Zhiji
                 {
                     if (v is DamageVar) { v.UpgradeValueBy(BonusFor(v.BaseValue, 0.35m)); bumped = true; }
                     else if (v is BlockVar) { v.UpgradeValueBy(BonusFor(v.BaseValue, 0.30m)); bumped = true; }
-                    else
-                    {
-                        try
-                        {
-                            var mUp = v.GetType().GetMethod("UpgradeValueBy", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                            if (mUp != null) { mUp.Invoke(v, new object[] { BonusFor(v.BaseValue, 0.25m) }); bumped = true; }
-                        }
-                        catch { }
-                    }
                 }
             }
             catch (Exception e) { ZLog.W("upgrade bump fail " + e.Message); }
+            // 3.3.55：自定义数值只由 OnCustomUpgrade 调整一次。
+            // 旧实现对每个非伤害/格挡变量先用 +25% 自动加一次，再执行 OnCustomUpgrade，
+            // 导致升级收益翻倍（例：割喉流血 4→7，设计与文档为 4→6；引爆倍率 1.5→3.0；
+            // 越割越深 +50%→+113%；血债每5层加成还顺带把 Per 从5升到6）。
+            // 现在只统计 OnCustomUpgrade 是否真的改了某个数值；没改且无伤害/格挡成长才降费。
+            bool customChanged = false;
+            try
+            {
+                var before = new Dictionary<string, decimal>();
+                foreach (var key in DynamicVars.Keys)
+                {
+                    try { before[key] = DynamicVars[key].BaseValue; } catch { }
+                }
+                OnCustomUpgrade();
+                foreach (var key in DynamicVars.Keys)
+                {
+                    try
+                    {
+                        decimal old;
+                        if (!before.TryGetValue(key, out old) || old != DynamicVars[key].BaseValue) { customChanged = true; break; }
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception e2) { ZLog.W("custom upgrade fail " + e2.Message); }
             // 没有任何数值可加：降 1 费（最低 0）
             // 旧实现靠反射找 BaseValue/SetBaseValue，两个都不存在时静默失败（done=False，升级等于没升）。
             // CardEnergyCost 提供了正规入口：UpgradeBy(减量) + FinalizeUpgrade()。
-            if (!bumped)
+            if (!bumped && !customChanged)
             {
                 var ec = EnergyCost;
                 bool done = false;
@@ -129,7 +145,6 @@ namespace Zhiji
                 }
                 ZLog.W("upgrade fallback cost reduce done=" + done + " card=" + Id.Entry + " cost=" + (ec != null ? ec.GetResolved().ToString() : "-"));
             }
-            try { OnCustomUpgrade(); } catch (Exception e2) { ZLog.W("custom upgrade fail " + e2.Message); }
         }
 
         // 子类可在这里调整自定义数值（流血层数、上限等），保证描述里的数字也跟着变
@@ -156,6 +171,18 @@ namespace Zhiji
 
         protected ZhijiState St => ZhijiStore.Of(Owner);
 
+        // “空放/对自己打出”：无目标，或目标就是自己（拖到空白处或自己身上）。
+        // 3.3.55：此前只有 play.Target == null 算空放，拖到自己身上会进入攻击分支。
+        protected bool IsSelfPlay(CardPlay play)
+        {
+            try
+            {
+                if (play == null || play.Target == null) return true;
+                return Owner != null && Owner.Creature != null && ReferenceEquals(play.Target, Owner.Creature);
+            }
+            catch { return play == null || play.Target == null; }
+        }
+
         /// 形态计数：有目标=进攻，无目标（空放/自身）=防守
         // 流血层数上限统一入口：无遗物 10 / 黄金寿衣 70 / 血肉砧板 90
         // 流血不再限制层数（用户建议：限制回复而不是限制流血）
@@ -169,15 +196,17 @@ namespace Zhiji
                 // 3.3.42 诊断：确认 Self 类卡的 play.Target 是否为空（W3 判定条件依赖这一点）
                 try { ZLog.W("countuse id=" + Id.Entry + " target=" + (play.Target != null ? play.Target.Name : "null")); } catch { }
                 if (RedGod) return;                       // 红神牌不计形态计数
-                // 3.3.50（W3）：用 TargetType 区分攻/守——群体攻击(AllEnemies)的 play.Target 也是 null，
-                // 不能只看 target 是否为空，否则 AoE 攻击会被当成"对自己打出"。
+                // 3.3.50（W3）：用 TargetType 区分攻/守——群体攻击(AllEnemies)的 play.Target 也是 null。
+                // 3.3.55：但双用牌（AnyEnemy）空放/拖到自己时也是自己打出，必须算防守；
+                // 规则：Self/AnyPlayer/AllAllies 恒为守；其余只有“空放/自己”且不是 AllEnemies 才算守。
                 bool isDef = false;
                 try
                 {
                     var tt = TargetType;
                     isDef = tt == MegaCrit.Sts2.Core.Entities.Cards.TargetType.Self
                          || tt == MegaCrit.Sts2.Core.Entities.Cards.TargetType.AnyPlayer
-                         || tt == MegaCrit.Sts2.Core.Entities.Cards.TargetType.AllAllies;
+                         || tt == MegaCrit.Sts2.Core.Entities.Cards.TargetType.AllAllies
+                         || (IsSelfPlay(play) && tt != MegaCrit.Sts2.Core.Entities.Cards.TargetType.AllEnemies);
                 }
                 catch { isDef = play.Target == null; }
                 if (isDef)
@@ -265,51 +294,61 @@ namespace Zhiji
 
         protected void GainReap(int n)
         {
-            if (!RedGod) return;
             int before = St.Reap;
-            St.Reap = System.Math.Min(100, St.Reap + n);
+            St.Reap = System.Math.Min(100, System.Math.Max(0, St.Reap + n));
             ZLog.W("reap=" + St.Reap);
-            if (before < 100 && St.Reap >= 100)
+            // 3.3.55：幼年卡「丰收仪典」也应累积收割值（供收割之镰/丰收祭使用）；
+            // 只有红神形态下满 100 才发放大招「收获」。
+            if (St.Form == ZhijiForm.RedGod && St.Reap >= 100)
             {
+                bool hasHarvest = false;
                 try
                 {
                     var hp = CardPile.Get(PileType.Hand, Owner);
                     if (hp != null)
                         foreach (var c in hp.Cards)
-                            if (c != null && c.Id.Entry == "HARVEST") { ZLog.W("harvest already in hand"); Sync(null); return; }
+                            if (c != null && c.Id.Entry == "HARVEST") { hasHarvest = true; break; }
                 }
                 catch { }
-                // 能量满了：把大招「收获」加入手牌
-                try
+                if (hasHarvest)
                 {
-                    var state = Owner.Creature != null ? Owner.Creature.CombatState as MegaCrit.Sts2.Core.Combat.CombatState : null;
-                    if (state != null)
-                    {
-                        var inst = state.CreateCard(ModelDb.Card<Harvest>(), Owner);
-                        _ = CardPileCmd.Add(inst, PileType.Hand, CardPilePosition.Top, null, false);
-                        ZLog.W("reap full -> harvest added to hand");
-                    }
+                    ZLog.W("harvest already in hand");
                 }
-                catch (Exception e) { ZLog.W("grant harvest fail " + e.Message); }
+                else
+                {
+                    // 收割满了：把大招「收获」加入手牌
+                    try
+                    {
+                        var state = Owner.Creature != null ? Owner.Creature.CombatState as MegaCrit.Sts2.Core.Combat.CombatState : null;
+                        if (state != null)
+                        {
+                            var inst = state.CreateCard(ModelDb.Card<Harvest>(), Owner);
+                            _ = CardPileCmd.Add(inst, PileType.Hand, CardPilePosition.Top, null, false);
+                            ZLog.W("reap full -> harvest added to hand");
+                        }
+                    }
+                    catch (Exception e) { ZLog.W("grant harvest fail " + e.Message); }
+                }
             }
             Sync(null);
         }
 
-        // 每 1 点自助餐 = 2 伤害，血色舞台 +1，迫切饥饿每 2 层 +1；支持透支
+        // 每 1 点自助餐 = 1 伤害（无血色舞台时单次最多烧 8 点；有血色舞台无上限且每点 +1），迫切饥饿每 4 层 +1；支持透支 3 点
         protected int FeastBonus()
         {
             if (!RedGod) return 0;
             int per = 1;                       // 基础倍率大砍：3 -> 1
-            if (Owner != null && Owner.Relics != null && Owner.Relics.Any(r => r is CrimsonStage)) per += 1;
+            bool stage = Owner != null && Owner.Relics != null && Owner.Relics.Any(r => r is CrimsonStage);
+            if (stage) per += 1;
             per += St.Craving / 4;             // 平衡：迫切饥饿每 4 层 +1
-            int spend = System.Math.Min(St.Feast, 8);   // 平衡：单次最多烧 8 自助餐
-            if (St.Feast > 8) St.Feast -= 8;
+            int spend = System.Math.Min(St.Feast, stage ? int.MaxValue : 8);   // 血色舞台：自助餐消耗无上限
+            if (spend > 0) St.Feast -= spend;
             else St.Feast = 0;
             if (spend <= 0)
             {
                 spend = 3;                  // 透支 3 点
                 St.Debt += 3;
-                ZLog.W("feast overdraft 5 -> debt=" + St.Debt);
+                ZLog.W("feast overdraft 3 -> debt=" + St.Debt);
             }
             int bonus = spend * per;
             ZLog.W("feast bonus=" + bonus + " (spend=" + spend + " per=" + per + " craving=" + St.Craving + ")");
@@ -541,7 +580,7 @@ namespace Zhiji
             CountUse(play);
             int baseDmg = DV("Damage", 8);
             int blockAmt = DV("Block", 6);
-            if (play.Target == null) { await CreatureCmd.GainBlock(Owner.Creature, blockAmt, ValueProp.Move, play, false); St.AddPulse(DV("PulseSupport", Up ? 8 : 6)); ZLog.W("drive -> support up=" + Up); }
+            if (IsSelfPlay(play)) { await CreatureCmd.GainBlock(Owner.Creature, blockAmt, ValueProp.Move, play, false); St.AddPulse(DV("PulseSupport", Up ? 8 : 6)); ZLog.W("drive -> support up=" + Up); }
             else
             {
                 int v; float m = RollDice(out v);
@@ -551,7 +590,7 @@ namespace Zhiji
                 {
                     try { await CreatureCmd.Heal(Owner.Creature, Up ? 3m : 2m, true); } catch { }
                 }
-                St.AddPulse(DV("Pulse", Up ? 7 : 5) + (m >= 1f ? 2 : 0));   // 驱力 = 搏动主源
+                St.AddPulse(DV("Pulse", Up ? 7 : 5) + (v >= 10 ? 2 : 0));   // 驱力 = 搏动主源；爆击（骰点≥10）+2
                 ZLog.W("drive -> attack");
             }
             Sync(ctx);
@@ -567,11 +606,12 @@ namespace Zhiji
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play);
             var orig = Twin.FindInHand(Owner, typeof(Drive));
             if (orig != null) await CardCmd.Discard(ctx, orig);
             int dmg = DV("Damage", 8);
             int blk = DV("Block", 5);
-            if (play.Target != null && !play.Target.IsPlayer && play.Target != Owner.Creature)
+            if (!IsSelfPlay(play))
             {
                 int v; float m = RollDice(out v);
                 await Hit(ctx, play, play.Target, ScaleDamage((int)(dmg * m), play.Target), "vfx/vfx_attack_slash");
@@ -600,7 +640,7 @@ namespace Zhiji
             CountUse(play);
             int dmg = DV("Damage", 12);
             int blk = DV("Block", 7);
-            if (play.Target == null) { await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false); St.AddPulse(Up ? 8 : 6); ZLog.W("pulse strike -> support"); }
+            if (IsSelfPlay(play)) { await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false); St.AddPulse(Up ? 8 : 6); ZLog.W("pulse strike -> support"); }
             else
             {
                 int v; float m = RollDice(out v);
@@ -622,6 +662,7 @@ namespace Zhiji
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play);
             await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 3), ValueProp.Move, play, false);
             St.AddPulse(4);
             Sync(ctx);
@@ -636,11 +677,13 @@ namespace Zhiji
         {
             new DamageVar(4m, ValueProp.Move),
             new BlockVar(3m, ValueProp.Move),
-            new DynamicVar("Bleed", 3m)
+            new DynamicVar("Bleed", 3m),
+            new DynamicVar("Pulse", 3m)
         };
         protected override void OnCustomUpgrade()
         {
             if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(2m);
+            if (DynamicVars.ContainsKey("Pulse")) DynamicVars["Pulse"].UpgradeValueBy(1m);
         }
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
@@ -648,16 +691,16 @@ namespace Zhiji
             CountUse(play);
             int dmg = DV("Damage", 4);
             int blk = DV("Block", 3);
-            if (play.Target == null) { await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false); St.AddPulse(Up ? 4 : 3); ZLog.W("escape -> support"); }
+            if (IsSelfPlay(play)) { await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false); St.AddPulse(DV("Pulse", 3)); ZLog.W("escape -> support"); }
             else
             {
                 int v; float m = RollDice(out v);
                 await Hit(ctx, play, play.Target, ScaleDamage((int)(dmg * m), play.Target), "vfx/vfx_attack_slash");
                 OnKillBonus(play.Target);
                 St.AddPulse(4);
-                if (m >= 1f)
+                if (v >= 9)
                 {
-                    await ApplyBleed(ctx, play.Target, DV("Bleed", Up ? 5 : 3));
+                    await ApplyBleed(ctx, play.Target, DV("Bleed", 3));
                     await PowerCmd.Apply<VulnerablePower>(ctx, play.Target, 1m, Owner.Creature, this, false);
                 }
                 ZLog.W("escape -> attack");
@@ -669,18 +712,36 @@ namespace Zhiji
     public sealed class PulseAid : ZhijiCard
     {
         public PulseAid() : base(1, CardType.Attack, CardRarity.Basic, TargetType.AnyEnemy) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DamageVar(12m, ValueProp.Move), new BlockVar(7m, ValueProp.Move) };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DamageVar(7m, ValueProp.Move),
+            new BlockVar(7m, ValueProp.Move),
+            new DynamicVar("Pulse", 6m),
+            new DynamicVar("Extra", 2m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            // 基础 7/7：伤害与格挡各按通用 +35%/+30% 后又 +1 → 10/10（保持 3.3.54 实际数值）
+            if (DynamicVars.ContainsKey("Damage")) DynamicVars["Damage"].UpgradeValueBy(1m);
+            if (DynamicVars.ContainsKey("Block")) DynamicVars["Block"].UpgradeValueBy(1m);
+            if (DynamicVars.ContainsKey("Pulse")) DynamicVars["Pulse"].UpgradeValueBy(2m);
+            if (DynamicVars.ContainsKey("Extra")) DynamicVars["Extra"].UpgradeValueBy(1m);
+        }
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
-            int b = Up ? 10 : 7;
-            if (play.Target == null) { await CreatureCmd.GainBlock(Owner.Creature, b, ValueProp.Move, play, false); St.AddPulse(Up ? 8 : 6); ZLog.W("pulse aid -> support up=" + Up); }
+            CountUse(play);
+            int dmgBase = DV("Damage", 7);
+            int blk = DV("Block", 7);
+            int pulse = DV("Pulse", 6);
+            int per = DV("Extra", 2);
+            if (IsSelfPlay(play)) { await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false); St.AddPulse(pulse); ZLog.W("pulse aid -> support up=" + Up); }
             else
             {
                 int v; float m = RollDice(out v);
                 int extra = 0;
-                if (St.Pulse >= 3) { int use = Math.Min(6, St.Pulse); St.AddPulse(-use); extra = use * (Up ? 3 : 2); }   // 每点搏动 +2/3 伤害
-                await Hit(ctx, play, play.Target, ScaleDamage((int)((b + extra) * m), play.Target), "vfx/vfx_attack_blunt");
+                if (St.Pulse >= 3) { int use = Math.Min(6, St.Pulse); St.AddPulse(-use); extra = use * per; }   // 每点搏动 +2/3 伤害
+                await Hit(ctx, play, play.Target, ScaleDamage((int)((dmgBase + extra) * m), play.Target), "vfx/vfx_attack_blunt");
                 OnKillBonus(play.Target);
                 ZLog.W("pulse aid -> attack extra=" + extra + " pulse=" + St.Pulse);
             }
@@ -824,6 +885,7 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play);
             int v; float m = RollDice(out v);
             int dmg = (int)(DV("Damage", 6) * m);
             int before = play.Target != null ? play.Target.CurrentHp : 0;
@@ -865,10 +927,9 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
             CountUse(play);
             int bonus = FeastBonus();
             GainReap(15);
-            CountUse(play);
             int gb = DV("Damage", 12);
             await Hit(ctx, play, play.Target, ScaleDamage((int)(gb * m) + bonus, play.Target), "vfx/vfx_attack_slash");
-            if (m >= 1f)
+            if (v >= 9)
             {
                 await ApplyBleed(ctx, play.Target, 8);
                 await CreatureCmd.Heal(Owner.Creature, 6m, true);
@@ -935,7 +996,7 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
             // ===== 多形态大招：战=单体多段，守=格挡转全体伤害，均=全体多段 =====
             if (formU == RedForm.Guard)
             {
-                int blockAmt = hpCost + bonus + (int)(12 * m);
+                int blockAmt = hpCost + bonus + (int)(DV("Damage", 12) * m);
                 try { Visuals.HarvestStart(play.Target); } catch { }
                 await ZhijiPatcher.WaitSec(0.35f);
                 await CreatureCmd.GainBlock(Owner.Creature, blockAmt, ValueProp.Move, play, false);
@@ -957,7 +1018,8 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
             else if (formU == RedForm.Balance)
             {
                 var foes = Owner.Creature.CombatState.Enemies.ToList();
-                int per = Math.Max(1, (int)(8 * m) + bonus / 2 + hpCost / 4);
+                int balBase = Math.Max(1, (DV("Damage", 12) * 2) / 3);
+                int per = Math.Max(1, (int)(balBase * m) + bonus / 2 + hpCost / 4);
                 try { Visuals.HarvestStart(play.Target); } catch { }
                 await ZhijiPatcher.WaitSec(0.35f);
                 int bi = 0;
@@ -1018,11 +1080,12 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
-            St.AddPulse(DV("Pulse", Up ? 6 : 4));
+            CountUse(play);
+            St.AddPulse(DV("Pulse", 4));
             try
             {
                 var c = Owner.Creature;
-                c.SetMaxHpInternal(c.MaxHp + DV("MaxHp", Up ? 2 : 1));
+                c.SetMaxHpInternal(c.MaxHp + DV("MaxHp", 1));
                 await CreatureCmd.Heal(c, 1m, true);
             }
             catch (Exception e) { ZLog.W("bloodbank maxhp fail " + e.Message); }
@@ -1047,8 +1110,9 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
-            St.Feast += DV("Feast", Up ? 7 : 4);
-            St.AddPulse(DV("Pulse", Up ? 3 : 2));
+            CountUse(play);
+            St.Feast += DV("Feast", 4);
+            St.AddPulse(DV("Pulse", 2));
             ZLog.W("glutton rite: feast=" + St.Feast);
             Sync(ctx);
             await Task.CompletedTask;
@@ -1071,8 +1135,9 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
-            GainReap(DV("Reap", Up ? 35 : 25));
-            await CardPileCmd.Draw(ctx, DV("Draw", Up ? 2 : 1), Owner);
+            CountUse(play);
+            GainReap(DV("Reap", 25));
+            await CardPileCmd.Draw(ctx, DV("Draw", 1), Owner);
             Sync(ctx);
         }
     }
@@ -1082,13 +1147,21 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
     {
         public override bool DotStyle => true;
         public ThornBloom() : base(1, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new DamageVar(9m, ValueProp.Move) };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DamageVar(9m, ValueProp.Move),
+            new DynamicVar("Bleed", 6m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(3m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             int v; float m = RollDice(out v);
             await Hit(ctx, play, play.Target, ScaleDamage((int)(DV("Damage", 9) * m), play.Target), "vfx/vfx_attack_slash");
-            await ApplyBleed(ctx, play.Target, Up ? 9 : 6);
+            await ApplyBleed(ctx, play.Target, DV("Bleed", 6));
             Sync(ctx);
         }
     }
@@ -1191,18 +1264,28 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
     {
         public FleshWall() : base(1, CardType.Skill, CardRarity.Basic, TargetType.Self) { }
         public override bool RedGod => true;
-        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar(14m, ValueProp.Move) };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new BlockVar(14m, ValueProp.Move),
+            new DynamicVar("Heal", 3m),
+            new DynamicVar("Bleed", 4m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Heal")) DynamicVars["Heal"].UpgradeValueBy(1m);
+            if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(1m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             GainReap(15);
             await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 14), ValueProp.Move, play, false);
-            await CreatureCmd.Heal(Owner.Creature, Up ? 4m : 3m, true);
+            await CreatureCmd.Heal(Owner.Creature, DV("Heal", 3), true);
             try
             {
                 var cs = Owner.Creature.CombatState;
                 if (cs != null && cs.Enemies != null)
                     foreach (var e in cs.Enemies)
-                        if (e != null && !e.IsDead) await ApplyBleed(ctx, e, Up ? 5 : 4);
+                        if (e != null && !e.IsDead) await ApplyBleed(ctx, e, DV("Bleed", 4));
             }
             catch { }
             Sync(ctx);
@@ -2431,10 +2514,6 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     {
         public FeastFinale() : base(5, CardType.Attack, CardRarity.Rare, TargetType.AllEnemies) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DamageVar(10m, ValueProp.Move) };
-        protected override void OnCustomUpgrade()
-        {
-            if (DynamicVars.ContainsKey("Damage")) DynamicVars["Damage"].UpgradeValueBy(4m);
-        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
@@ -2460,6 +2539,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         public override bool DotStyle => false;
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play);
             await SummonOsty(ctx, Up ? 18 : 12);
             ZLog.W("summon guest -> osty");
             Sync(ctx);
@@ -2473,6 +2553,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         public SecondHelping() : base(0, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play);
             if (OstyAlive) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + (Up ? 10 : 6)); Owner.Osty.HealInternal(Up ? 10 : 6); }
             else await SummonOsty(ctx, Up ? 10 : 6);
             ZLog.W("second helping -> osty");
@@ -2487,6 +2568,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         public GrandBanquet() : base(2, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play);
             await SummonOsty(ctx, Up ? 34 : 24);
             ZLog.W("grand banquet -> osty");
             Sync(ctx);
@@ -2603,7 +2685,15 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     {
         public override bool DotStyle => true;
         public Tear() : base(1, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new DamageVar(7m, ValueProp.Move) };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DamageVar(7m, ValueProp.Move),
+            new DynamicVar("Bleed", 3m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(2m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
@@ -2612,7 +2702,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             OnKillBonus(play.Target);
             bool vuln = false;
             try { vuln = play.Target != null && play.Target.GetPowerAmount<VulnerablePower>() > 0; } catch { }
-            if (vuln) await ApplyBleed(ctx, play.Target, Up ? 5 : 3);
+            if (vuln) await ApplyBleed(ctx, play.Target, DV("Bleed", 3));
             ZLog.W("tear vuln=" + vuln);
             Sync(ctx);
         }

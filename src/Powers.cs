@@ -252,8 +252,18 @@ namespace Zhiji
             try
             {
                 int loss = 0;
-                if (!st.GoldShroud && st.Form == ZhijiForm.Normal && st.Hunger > 0)
-                    loss = (int)System.Math.Ceiling((double)p.Creature.MaxHp * (st.Hunger / 100.0) * 0.10);
+                if (!st.GoldShroud && st.Form == ZhijiForm.Normal && st.Hunger > 0 && p.Creature != null)
+                {
+                    // 3.3.55：与 ZhijiHooks.OnPlayerTurnStart 的实际结算保持一致（系数 0.06 / 有召唤物减半 / 封顶 8%）
+                    int maxHp = (int)p.Creature.MaxHp;
+                    double selfK = 0.06;
+                    bool hasPet = (st.MinionHp > 0 || st.MinionHp2 > 0)
+                        || (p.Osty != null && !p.Osty.IsDead && p.Osty.CurrentHp > 0);
+                    if (hasPet) selfK *= 0.5;
+                    loss = (int)System.Math.Ceiling(maxHp * (st.Hunger / 100.0) * selfK);
+                    int capLoss = (int)System.Math.Ceiling(maxHp * 0.08);
+                    if (loss > capLoss) loss = capLoss;
+                }
                 SetOrClear<FaminePower>(p, ctx, loss);
                 if (loss > 0) ZLog.W("famine preview loss=" + loss);
             }

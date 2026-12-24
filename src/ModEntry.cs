@@ -537,17 +537,6 @@ namespace Zhiji
                 }
             }
             catch { }
-            // 卑贱王冠：本场战斗第一次回合开始 +2 层卑贱之物（放这里比战斗初始化更可靠）
-            try
-            {
-                if (player.Relics != null && player.Relics.Any(r => r is VileCrown) && !st.VileCrownApplied)
-                {
-                    st.VileCrownApplied = true;
-                    _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<VileThingPower>(null, player.Creature, 2m, player.Creature, null, true);
-                    ZLog.W("vile crown: +2 at first turn");
-                }
-            }
-            catch (Exception eVC) { ZLog.W("vile crown fail " + eVC.Message); }
             // 漆黑餐巾：战斗第一次回合开始时对所有敌人施加 2 层流血
             try
             {
@@ -648,7 +637,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.54");
+                ZLog.W("entry build 3.3.55");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1290,7 +1279,7 @@ namespace Zhiji
                 if (pl == null || pl.Character == null || pl.Character.Id.Entry != "ZHIJI") return;
                 var st = ZhijiStore.Of(pl);
                 if (st.Form != ZhijiForm.RedGod) return;
-                __result += st.RForm == RedForm.Balance ? 1 : 1;   // 3.3.19：平衡形态不再 +3（6 能量太多）
+                __result += 1;   // 3.3.19：红神形态统一 3+1=4 能量（平衡不再 +3；旧代码两个分支都是 +1）
             }
             catch { }
         }
@@ -4109,7 +4098,7 @@ namespace Zhiji
                 var st = pl.Creature != null ? pl.Creature.CombatState : null;
                 for (int i = 0; i < count && st != null; i++)
                 {
-                    var model = RedFor(null);
+                    var model = RedFor(pl);
                     if (model == null) continue;
                     var inst = st.CreateCard(model, pl);
                     if (inst == null) continue;
@@ -6073,9 +6062,9 @@ namespace Zhiji
             return fallback;
         }
 
-        static MegaCrit.Sts2.Core.Models.CardModel RedFor(MegaCrit.Sts2.Core.Models.CardModel kid)
+        static MegaCrit.Sts2.Core.Models.CardModel RedFor(MegaCrit.Sts2.Core.Entities.Players.Player pl)
         {
-            var st = kid != null ? ZhijiStore.Of(kid.Owner) : null;
+            var st = pl != null ? ZhijiStore.Of(pl) : null;
             int r = _redRng.Next(100);
             if (st != null && st.RForm == RedForm.War)
                 return r < 60
@@ -6139,7 +6128,7 @@ namespace Zhiji
                 if (st == null) return;
                 for (int k = 0; k < count; k++)
                 {
-                    var m = RedFor(null);
+                    var m = RedFor(pl);
                     if (m == null) continue;
                     var inst = st.CreateCard(m, pl);
                     if (inst == null) continue;
@@ -6216,7 +6205,7 @@ namespace Zhiji
 
                 if (hand != null)
                 {
-                    foreach (var c in hand.Cards.ToList())
+            foreach (var c in hand.Cards.ToList())
                     {
                         if (c == null) continue;
                         var z = c as ZhijiCard;
@@ -6236,7 +6225,7 @@ namespace Zhiji
                 {
                     for (int k = 0; k < count; k++)
                     {
-                        var m = RedFor(null);
+                        var m = RedFor(pl);
                         if (m == null) continue;
                         var inst = st.CreateCard(m, pl);
                         if (inst != null)
@@ -6278,7 +6267,7 @@ namespace Zhiji
                     var z = c as ZhijiCard;
                     if (c == null || z == null || z.RedGod) continue;
                     _pendingOrigin.Enqueue(c);
-                    QueueTransform(c, RedFor(c));
+                    QueueTransform(c, RedFor(pl));
                     n++;
                 }
                 ZLog.W("hand converted to red: " + n);
@@ -7575,7 +7564,6 @@ namespace Zhiji
                     if (plG == null || plG.Character == null || plG.Character.Id.Entry != "ZHIJI") return;
                 }
                 catch { return; }
-                ZhijiHooks.OnCombatSetUp();
                 _redOrigin.Clear();
                 _pendingOrigin.Clear();
                 // 敌人基础血量缓存按场次存活：不清会一直持有旧战斗的 Creature（内存泄漏）
@@ -7631,6 +7619,10 @@ namespace Zhiji
                     ZLog.W("combat state reset (hp kept)");
                 }
                 catch (Exception e0) { ZLog.W("combat state reset fail " + e0.Message); }
+                // 3.3.55：必须在状态清零之后执行。
+                // 旧顺序（OnCombatSetUp 在清零之前）会把猩红摇篮的 +3 搏动当场清掉，
+                // 卑贱王冠则变成「首战 +4、之后每战 +2」。
+                ZhijiHooks.OnCombatSetUp();
 
                 // 调试模式：敌人血量 ×N（默认 400），方便一场战斗内跑完整套流程
                 try
@@ -8228,7 +8220,7 @@ namespace Zhiji
                     {"snarl.title", "龇牙"},
                     {"snarl.description", "施加{Weak}层虚弱与{Vuln}层易伤，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"tear.title", "撕扯"},
-                    {"tear.description", "造成{Damage}点伤害；若目标有易伤，额外施加3层[gold]流血[/gold]。"},
+                    {"tear.description", "造成{Damage}点伤害；若目标有易伤，额外施加{Bleed}层[gold]流血[/gold]。"},
                     {"blood_feast.title", "血宴"},
                     {"blood_feast.description", "按目标[gold]流血[/gold]层数回复生命（{Base} + 层数/3，最多{Max}）。"},
                     {"hunger_echo.title", "饥饿共鸣"},
@@ -8270,9 +8262,9 @@ namespace Zhiji
                     {"feast_finale.title", "万灵盛宴"},
                     {"feast_finale.description", "对所有敌人造成 {Damage} 点伤害（+[gold]自助餐[/gold]/2 + 每次召唤加成×2）。\n每给【[gold]血肉[/gold]】加成一次，本牌费用 -1（最低 1）。"},
                     {"feast_call.title", "开席"},
-                    {"feast_call.description", "撕下一块[gold]血肉[/gold]（失去 2 点生命），召唤【血肉】（生命 = {Base} + [gold]自助餐[/gold]/2，上限 20）。"},
+                    {"feast_call.description", "撕下一块[gold]血肉[/gold]（失去 2 点生命），召唤【血肉】（生命 = {Base} + [gold]自助餐[/gold]/2，上限 50）；压 8 点[gold]饥饿[/gold]，手牌中的【万灵盛宴】费用 -1。"},
                     {"feed_guest.title", "喂食"},
-                    {"feed_guest.description", "【[gold]血肉[/gold]】获得 {Hp} 点最大生命与等量生命；你获得 2 点[gold]自助餐[/gold]。"},
+                    {"feed_guest.description", "【[gold]血肉[/gold]】获得 {Hp} 点最大生命与等量生命；你获得 2 点[gold]自助餐[/gold]并压 6 点[gold]饥饿[/gold]；手牌中的【万灵盛宴】费用 -1。"},
                     {"dine_together.title", "共餐"},
                     {"dine_together.description", "【[gold]血肉[/gold]】发动一次攻击（伤害 = 其当前生命的一半）；你回复伤害的一半。"},
                     {"test_osty_summon.title", "测试召唤"},
@@ -8286,7 +8278,7 @@ namespace Zhiji
                     {"giant_growth.title", "巨化"},
                     {"giant_growth.description", "[gold]血肉[/gold]最大生命 +6，并回复 3 点生命。"},
                     {"leftover_use.title", "残渣利用"},
-                    {"leftover_use.description", "获得 1 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]死亡时回复 4 点生命、获得 3 [gold]自助餐[/gold]。"},
+                    {"leftover_use.description", "获得 1 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]死亡时回复 6 点生命、获得 3 [gold]自助餐[/gold]。"},
                     {"dismember.title", "断肢"},
                     {"dismember.description", "[gold]血肉[/gold]失去 4 点生命（至少留 1），抽 2 张牌；若因此死亡则抽 3 张。"},
                     {"flesh_pounce.title", "扑击"},
@@ -8320,7 +8312,7 @@ namespace Zhiji
                     {"lullaby_guest.title", "哄睡"},
                     {"lullaby_guest.description", "【[gold]血肉[/gold]】回复至满血；抽 1 张牌。"},
                     {"sacrifice_guest.title", "献祭"},
-                    {"sacrifice_guest.description", "[gold]献祭[/gold]【[gold]血肉[/gold]】：对全体敌人造成 8 点伤害，回复 6 点生命。"},
+                    {"sacrifice_guest.description", "令【[gold]血肉[/gold]】失去一半生命（若在场），对全体敌人造成等同其失去生命值的伤害（至少 10），回复 6 点生命。"},
                     {"blood_repay.title", "血偿"},
                     {"blood_repay.description", "获得等同于目标[gold]流血[/gold]层数的格挡（至少3，最多{Max}）。"},
                     {"blood_spike.title", "血刺"},
@@ -8378,7 +8370,7 @@ namespace Zhiji
                     {"sanguine_debt.description", "造成{Damage}点伤害，回复所造成伤害的一半。"},
                     {"sanguinedebt.description", "造成{Damage}点伤害，回复所造成伤害的一半。"},
                     {"feastfork.title", "盛宴刀叉"},
-                    {"feastfork.description", "造成{Damage}点伤害，施加6层[gold]流血[/gold]。\n按目标流血层数额外回血。"},
+                    {"feastfork.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]。\n回复 3 点生命，并额外回复等同于目标流血层数的生命。"},
                     {"blood_bank.title", "蓄血"},
                     {"bloodbank.title", "蓄血"},
                     {"blood_bank.description", "获得4点[gold]搏动[/gold]。\n永久提升1点最大生命。"},
@@ -8393,7 +8385,7 @@ namespace Zhiji
                     {"reaprite.description", "获得30点[gold]收割[/gold]。\n抽1张牌。"},
                     {"thorn_bloom.title", "荆棘绽放"},
                     {"thornbloom.title", "荆棘绽放"},
-                    {"thorn_bloom.description", "造成{Damage}点伤害。\n施加6层[gold]流血[/gold]。"},
+                    {"thorn_bloom.description", "造成{Damage}点伤害。\n施加{Bleed}层[gold]流血[/gold]。"},
                     {"thornbloom.description", "造成{Damage}点伤害。\n施加6层[gold]流血[/gold]。"},
                     {"hunger_feast.title", "饕餮（作弊卡）"},
                     {"hunger_feast.description", "获得100点[gold]饥饿[/gold]。"},
@@ -8402,25 +8394,25 @@ namespace Zhiji
                     {"escape_cover.title", "逃离·掩护"},
                     {"escape_cover.description", "获得{Block}点格挡，获得4点[gold]搏动[/gold]。"},
                     {"escape.title", "逃离"},
-                    {"escape.description", "造成{Damage}点伤害，命中时施加{Bleed}层[gold]流血[/gold]与1层易伤。\n[gold]空放[/gold]：获得{Block}点格挡与3点[gold]搏动[/gold]。"},
+                    {"escape.description", "造成{Damage}点伤害，获得4点[gold]搏动[/gold]；骰点≥9 时施加{Bleed}层[gold]流血[/gold]与1层易伤。\n[gold]空放[/gold]：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"pulse_aid.title", "搏动"},
-                    {"pulse_aid.description", "造成{Damage}点伤害；消耗最多6点[gold]搏动[/gold]，每点额外+2伤害。\n[gold]空放[/gold]（拖到空白/自己）：获得{Block}点格挡与6点搏动。"},
+                    {"pulse_aid.description", "造成{Damage}点伤害；消耗最多6点[gold]搏动[/gold]，每点额外+{Extra}伤害。\n[gold]空放[/gold]（拖到空白/自己）：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"prepare.title", "预备"},
                     {"prepare.description", "获得3点[gold]搏动[/gold]，抽2张牌。"},
                     {"childhood_end.title", "童年的终结"},
                     {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n使用后能量补满，手牌替换为红神牌。"},
                     {"gluttony.title", "贪食"},
-                    {"gluttony.description", "造成{Damage}点伤害，消耗[gold]自助餐[/gold]增伤。\n命中：8层[gold]流血[/gold]，回复6点生命。\n击杀：+8自助餐。"},
+                    {"gluttony.description", "造成{Damage}点伤害（随骰点浮动），消耗[gold]自助餐[/gold]增伤。\n骰点≥9 时：施加8层[gold]流血[/gold]并回复6点生命；击杀：额外获得7点[gold]自助餐[/gold]。"},
                     {"the_missing.title", "存在的缺失"},
                     {"the_missing.description", "对所有敌人造成{Damage}点伤害。\n消耗[gold]自助餐[/gold]增伤。\n命中：6层[gold]流血[/gold]，获得3点力量。"},
                     {"flesh_rend.title", "血肉撕裂"},
                     {"flesh_rend.description", "造成{Damage}点伤害（两段），每段回复2点生命。"},
                     {"flesh_wall.title", "血肉壁障"},
-                    {"flesh_wall.description", "获得{Block}点格挡，回复3点生命，给予4层[gold]流血[/gold]。"},
+                    {"flesh_wall.description", "获得{Block}点格挡，回复{Heal}点生命，给予全体敌人{Bleed}层[gold]流血[/gold]。"},
                     {"balance_blade.title", "均衡之刃"},
                     {"balance_blade.description", "造成{Damage}点伤害，按[gold]自助餐[/gold]与攻防计数增伤。"},
                     {"harvest.title", "收获"},
-                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出。\n战：{Damage}点×5段；守：格挡转全体伤害；均：全体3轮。\n击杀：返还15[gold]自助餐[/gold]。\n打出后结束回合会回落幼年：全体15伤害并回复10生命。"}
+                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐/2 + 当前生命/8，回复4生命。\n击杀目标：额外获得7点[gold]自助餐[/gold]。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
                 };
                 case "characters": return new Dictionary<string, string>
                 {
@@ -8455,7 +8447,7 @@ namespace Zhiji
                     {"sated_stomach.title", "饱食之胃"},
                     {"sated_stomach.description", "每回合第一次失去生命时，回复该次伤害的一半。"},
                     {"unbound_heart.title", "失控之心"},
-                    {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤。"},
+                    {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；【[gold]血肉[/gold]】每场战斗自动复活。"},
                     {"old_scythe.title", "旧镰刀"},
                     {"old_scythe.description", "每场战斗开始时，获得 10 点[gold]收割[/gold]值。"},
                     {"ration_bag.title", "干粮袋"},
@@ -8477,9 +8469,13 @@ namespace Zhiji
                     {"diner_guest_power.title", "食客"},
                     {"diner_guest_power.description", "层数=剩余生命。敌人攻击时优先替你承受（每次最多8点）。每回合开始咬敌人。"},
                     {"bleed_board.title", "血肉砧板"},
-                    {"bleed_board.description", "每次施加[gold]流血[/gold]额外 +2，流血上限提高到 90。\n引爆伤害提高 50%。"},
+                    {"bleed_board.description", "每次施加[gold]流血[/gold]额外 +2；【引爆】伤害提高 50%。"},
                     {"golden_shroud.title", "黄金寿衣"},
-                    {"golden_shroud.description", "永远保持幼年形态，封印无休止[gold]饥饿[/gold]与变身。\n[gold]流血[/gold]无层数上限，且叠流血速度提高50%。"},
+                    {"golden_shroud.description", "永远保持幼年形态，封印无休止[gold]饥饿[/gold]与变身。\n[gold]流血[/gold]无层数上限，且叠流血速度提高50%。\n身上有[gold]流血[/gold]的敌人无法回复生命。"},
+                    {"red_god_heart.title", "红神之心"},
+                    {"red_god_heart.description", "【[gold]血肉[/gold]】进化为红神【眷属】：最大生命 +10（每次召唤额外 +50%，上限 60）；每回合自动攻击（最大生命 1/3）；死亡时对全体敌人造成其最大生命一半的伤害。"},
+                    {"shadow_cloak.title", "残影斗篷"},
+                    {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"flesh_stilts.title", "血肉高跷"},
                     {"flesh_stilts.description", "每回合开始获得1点[gold]搏动[/gold]。\n变身时额外获得8点[gold]自助餐[/gold]。"},
                     {"flesh_stilts.flavor", "踩着别人的骨头，才能看得更远。"},
@@ -8507,6 +8503,20 @@ namespace Zhiji
                 {
                     {"die_for_you.description", "[gold]血肉[/gold]会吸收所有未被格挡的攻击伤害。"},
                     {"die_for_you.title", "为你而死"},
+                    {"blood_thirst_power.title", "越割越深"},
+                    {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外 +50%。"},
+                    {"diner_guest_power.title", "血肉"},
+                    {"diner_guest_power.description", "替本体承受伤害：层数 = 剩余生命，每次最多承受 8 点（开饭铃 12 点）；每回合开始时咬敌人 3 点（开饭铃 +4）。"},
+                    {"resonance_power.title", "血神共鸣"},
+                    {"resonance_power.description", "每回合开始时，【[gold]血肉[/gold]】追加一次攻击（最大生命 1/5）。"},
+                    {"leftover_power.title", "残渣利用"},
+                    {"leftover_power.description", "【[gold]血肉[/gold]】死亡时回复 6 点生命，并获得 3 点[gold]自助餐[/gold]。"},
+                    {"command_power.title", "号令"},
+                    {"command_power.description", "每回合开始时，【[gold]血肉[/gold]】自动攻击一次（最大生命 1/4）。"},
+                    {"dodge_chance_power.title", "闪避"},
+                    {"dodge_chance_power.description", "受到的伤害有等同于层数的概率被完全闪避（上限 60%）。"},
+                    {"blood_tide_power.title", "血潮"},
+                    {"blood_tide_power.description", "每层使你的攻击额外对目标施加等同于伤害的[gold]流血[/gold]（每层 +100%）。"},
                     {"bleed_cap_power.title", "血之容器"},
                     {"bleed_cap_power.description", "[gold]流血[/gold]上限提高等同于层数的数值。"},
                     {"blood_echo_power.title", "血之回响"},
@@ -8542,7 +8552,7 @@ namespace Zhiji
                     {"stand_power.title", "戏服替身"},
                     {"stand_power.description", "受到伤害时优先由戏服[gold]替身[/gold]承受；每层抵挡1点，但每次最多只挡该次伤害的50%。\n替身随[gold]搏动[/gold]增长，但只有搏动量的一半。"},
                     {"craving_power.title", "迫切饥饿"},
-                    {"craving_power.description", "红神形态下每层使[gold]自助餐[/gold]增伤+1。"},
+                    {"craving_power.description", "红神形态下每 4 层使[gold]自助餐[/gold]增伤 +1。"},
                     // 引擎按 Id 大写查找，补一份大写键
                     {"BLEED_POWER.title", "流血"},
                     {"BLEED_POWER.description", "回合开始时失去等同层数的生命。"},
@@ -8555,7 +8565,7 @@ namespace Zhiji
                     {"STAND_POWER.title", "戏服替身"},
                     {"STAND_POWER.description", "受到伤害时优先由戏服[gold]替身[/gold]承受；每层抵挡1点，但每次最多只挡该次伤害的50%。\n替身随[gold]搏动[/gold]增长，但只有搏动量的一半。"},
                     {"CRAVING_POWER.title", "迫切饥饿"},
-                    {"CRAVING_POWER.description", "红神形态下每层使[gold]自助餐[/gold]增伤+1。"},
+                    {"CRAVING_POWER.description", "红神形态下每 4 层使[gold]自助餐[/gold]增伤 +1。"},
                     {"REAP_POWER.title", "收割"},
                     {"REAP_POWER.description", "红神形态的[gold]收割[/gold]计数，满值时获得【收获】。"}
                 };
