@@ -149,6 +149,7 @@ namespace Zhiji
     {
         public override PowerType Type => PowerType.Buff;
         public override PowerStackType StackType => PowerStackType.Counter;
+        public const int ExtraTurnCapPerCombat = 2;   // 3.3.56：避免 VileLoop+VileResonance 无限连动
 
         public override bool ShouldTakeExtraTurn(Player player)
         {
@@ -156,8 +157,15 @@ namespace Zhiji
             {
                 if (Amount >= 10)
                 {
+                    var st = ZhijiStore.Of(player);
+                    if (st != null && st.VileExtraTurns >= ExtraTurnCapPerCombat)
+                    {
+                        ZLog.W("vile thing: extra turn capped (" + st.VileExtraTurns + "/" + ExtraTurnCapPerCombat + ") left=" + Amount);
+                        return false;
+                    }
                     SetAmount(Amount - 10);
-                    ZLog.W("vile thing: extra turn triggered, left=" + Amount);
+                    if (st != null) st.VileExtraTurns++;
+                    ZLog.W("vile thing: extra turn triggered (" + (st != null ? st.VileExtraTurns : -1) + "/" + ExtraTurnCapPerCombat + "), left=" + Amount);
                     return true;
                 }
             }

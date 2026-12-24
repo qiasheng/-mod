@@ -438,13 +438,15 @@ namespace Zhiji
                 }
             }
             catch { }
-            int cap = BleedCapValue(shroud, board);
+            // 3.3.56：血之容器改为「每次施加流血额外 +X 层」（BleedCapPower 层数 = 追加层数）。
+            // 流血仍无实际上限（上限 999 仅作溢出保护），与用户「不限制流血、限制回复」的决定一致。
             try
             {
-                int capPow = Owner != null && Owner.Creature != null ? Owner.Creature.GetPowerAmount<BleedCapPower>() : 0;
-                if (capPow > 0) cap += capPow;
+                int vesselAdd = Owner != null && Owner.Creature != null ? Owner.Creature.GetPowerAmount<BleedCapPower>() : 0;
+                if (vesselAdd > 0) amt += vesselAdd;
             }
             catch { }
+            int cap = BleedCapValue(shroud, board);
             if (cur > cap)
             {
                 // 外部来源（调试/其它效果）超过上限时，先削回上限
@@ -1464,12 +1466,6 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             }
             catch { }
             int cap = BleedCapValue(shroud, board);
-            try
-            {
-                int capPow = Owner != null && Owner.Creature != null ? Owner.Creature.GetPowerAmount<BleedCapPower>() : 0;
-                if (capPow > 0) cap += capPow;
-            }
-            catch { }
             int want = System.Math.Min(Up ? System.Math.Max(12, DV("Max", 12)) : DV("Max", 8), System.Math.Max(1, cur));
             int add = System.Math.Max(0, System.Math.Min(want, cap - cur));
             if (add > 0 && play.Target != null)
@@ -2058,21 +2054,21 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
 
-    /// 血之容器（能力）：提高流血上限
+    /// 血之容器（能力）：每次施加流血额外 +X 层（3.3.56 重做；旧「上限 +10」在流血无上限后是死效果）
     public sealed class BloodVessel : ZhijiCard
     {
         public override bool DotStyle => true;
         public BloodVessel() : base(1, CardType.Power, CardRarity.Rare, TargetType.Self) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Cap", 10m) };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Add", 2m) };
         protected override void OnCustomUpgrade()
         {
-            if (DynamicVars.ContainsKey("Cap")) DynamicVars["Cap"].UpgradeValueBy(5m);
+            if (DynamicVars.ContainsKey("Add")) DynamicVars["Add"].UpgradeValueBy(1m);
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<BleedCapPower>(ctx, Owner.Creature, DV("Cap", 10), Owner.Creature, this, false);
-            ZLog.W("blood vessel applied");
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<BleedCapPower>(ctx, Owner.Creature, DV("Add", 2), Owner.Creature, this, false);
+            ZLog.W("blood vessel applied +" + DV("Add", 2) + " bleed per application");
             Sync(ctx);
         }
     }
@@ -2634,6 +2630,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class Deepen : ZhijiCard
     {
         public override bool DotStyle => true;
+        public const int MaxStacks = 6;   // 3.3.56：无上限 +50%/层 会滚出不可控伤害，最多 6 层（+300%）
         public Deepen() : base(1, CardType.Skill, CardRarity.Rare, TargetType.Self) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Percent", 50m) };
         protected override void OnCustomUpgrade()
@@ -2643,8 +2640,11 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await PowerCmd.Apply<BloodThirstPower>(ctx, Owner.Creature, Up ? 2m : 1m, Owner.Creature, this, false);
-            ZLog.W("deepen thirst=" + Owner.Creature.GetPowerAmount<BloodThirstPower>());
+            int cur = Owner.Creature.GetPowerAmount<BloodThirstPower>();
+            int add = System.Math.Min(Up ? 2 : 1, System.Math.Max(0, MaxStacks - cur));
+            if (add > 0) await PowerCmd.Apply<BloodThirstPower>(ctx, Owner.Creature, add, Owner.Creature, this, false);
+            else ZLog.W("deepen capped at " + MaxStacks);
+            ZLog.W("deepen thirst=" + Owner.Creature.GetPowerAmount<BloodThirstPower>() + " added=" + add);
             Sync(ctx);
         }
     }

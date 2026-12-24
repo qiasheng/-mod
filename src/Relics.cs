@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
 namespace Zhiji
@@ -14,6 +15,12 @@ namespace Zhiji
     public sealed class FleshStilts : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Rare;
+
+        // 3.3.56：局内一次性标记随存档持久化（孵化已见/红神之心已完成/眷属已成长）。
+        // FleshStilts 是初始遗物、每局必然存在，SavedProperty 会随 SerializableRelic.Props 写入
+        // current_run.save 并在读档时自动回填；不用额外文件，也不依赖玩家实例内存。
+        [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+        public int ZhijiRunFlags { get; set; }
     }
 
     /// 血色舞台：自助餐增伤+1且无上限；变身后每回合结束失去4生命
@@ -160,7 +167,7 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Common;
     }
 
-    /// 猩红摇篮：每场战斗开始 +3 搏动；红神形态每回合开始 +2 格挡
+    /// 猩红摇篮：每场战斗开始 +3 搏动；红神形态每回合开始 +2 格挡；回合结束场上流血总层数 ≥10 时 +5 搏动
     public sealed class CrimsonCradle : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Rare;

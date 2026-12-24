@@ -117,6 +117,7 @@ namespace Zhiji
         public bool HpInit;      // 开局 72/132：第一次进战斗时把当前血量压到 72
         public int AtkCount;      // 对敌人出牌次数
         public int SummonBuff;    // 3.3.19：给召唤物加成的次数（用于「万灵盛宴」减费）
+        public int VileExtraTurns; // 3.3.56：本场战斗已通过卑贱之物获得的额外回合数（上限 2）
         public int DefCount;      // 对自己/空放出牌次数
         public RedForm RForm = RedForm.Balance;   // 当前红神形态（变身时按 Atk/Def 决定）
 
@@ -199,6 +200,7 @@ namespace Zhiji
                 st.FunnelTurn = -1;
                 st.VileWatchTurn = -1;
                 st.BleedEchoTurn = -1;
+                st.VileExtraTurns = 0;
                 // 每场战斗重置「每次战斗一次」的遗物标记
                 try
                 {
@@ -239,6 +241,64 @@ namespace Zhiji
             }
             catch { }
             return ZhijiForm.Normal;
+        }
+    }
+
+    /// <summary>
+    /// 3.3.56：随存档持久化的局内标记。处理器是初始遗物「血肉高跷」上的
+    /// [SavedProperty] 字段 ZhijiRunFlags（见 Relics.cs），玩家实例内存里的 OnceFlags
+    /// 只作同会话兜底。这样保存退出/重开后，孵化事件不会重复触发领奖，眷属不会重复 +10 生命。
+    /// </summary>
+    public static class ZhijiRun
+    {
+        public const int HatchSeen = 1 << 0;      // 第一层「孵化完成」已做选择
+        public const int RedHeartDone = 1 << 1;   // 第二层「红神之心」已完成
+        public const int VassalGrown = 1 << 2;    // 红神之心带来的眷属 +10 最大生命已结算
+        public const int DinerSeen = 1 << 3;      // 阴暗饭馆已被安排过（预留）
+
+        static string KeyOf(int flag) => "runflag_" + flag;
+
+        static FleshStilts StiltsOf(Player p)
+        {
+            try
+            {
+                if (p == null || p.Relics == null) return null;
+                foreach (var r in p.Relics) if (r is FleshStilts s) return s;
+            }
+            catch { }
+            return null;
+        }
+
+        public static bool Has(Player p, int flag)
+        {
+            try
+            {
+                if (p == null) return false;
+                var s = StiltsOf(p);
+                if (s != null && (s.ZhijiRunFlags & flag) != 0) return true;
+                return ZhijiStore.HasOnce(p, KeyOf(flag));
+            }
+            catch { return false; }
+        }
+
+        public static void Set(Player p, int flag)
+        {
+            try
+            {
+                if (p == null) return;
+                int n = 0;
+                if (p.Relics != null)
+                    foreach (var r in p.Relics)
+                        if (r is FleshStilts s && (s.ZhijiRunFlags & flag) == 0)
+                        {
+                            s.ZhijiRunFlags |= flag;
+                            n++;
+                        }
+                // 会话内兜底（遗物被替换/尚未挂在玩家身上时仍不重复）
+                ZhijiStore.Once(p, KeyOf(flag));
+                ZLog.W("runflag set " + flag + " on relics=" + n);
+            }
+            catch (Exception e) { ZLog.W("runflag set fail " + e.Message); }
         }
     }
 

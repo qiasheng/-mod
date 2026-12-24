@@ -269,7 +269,7 @@ namespace Zhiji
         }
 
         public static Player PlayerOfPublic(EventModel ev) => PlayerOf(ev);
-        public static void AddCardsPublic(Player pl, Func<CardModel, bool> filter, int count) => AddRandomToDeck(pl, filter, count);
+        public static void AddCardsPublic(Player pl, Func<CardModel, bool> filter, int count, bool allowSummon = false) => AddRandomToDeck(pl, filter, count, allowSummon);
 
         static Player PlayerOf(EventModel ev)
         {
@@ -282,13 +282,14 @@ namespace Zhiji
             catch { return null; }
         }
 
-        static void AddRandomToDeck(Player pl, Func<CardModel, bool> filter, int count)
+        static void AddRandomToDeck(Player pl, Func<CardModel, bool> filter, int count, bool allowSummon = false)
         {
             try
             {
                 var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
                 var rs = rm != null ? rm.DebugOnlyGetState() : null;
                 if (rs == null || pl == null) return;
+                bool summonAllowed = allowSummon || ZhijiPatcher.PlayerHasUnbound(pl);
                 var pool = new List<CardModel>();
                 foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
                 {
@@ -296,6 +297,9 @@ namespace Zhiji
                     var z = c as ZhijiCard;
                     if (z != null && z.RedGod) continue;
                     if (c is ChildhoodEnd || c is HungerFeast) continue;
+                    // 3.3.56：事件也不越过「未持有失控之心不见召唤/失控牌」的规则。
+                    // 点名发放（孵化完成的三张起手召唤牌）由 allowSummon 显式放行。
+                    if (!summonAllowed && ZhijiPatcher.IsSummonOnlyCard(c)) continue;
                     if (!filter(c)) continue;
                     pool.Add(c);
                 }
@@ -1065,13 +1069,13 @@ namespace Zhiji
                     }
                     catch (Exception eE) { ZLog.W("hatch enchant fail " + eE.Message); }
                     ZLog.W("hatch accepted: enchanted " + n + " cards");
-                    try { ZhijiStore.Once(pl, "hatch_seen"); } catch { }
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchSeen); } catch { }
                     // 附赠三张基础召唤牌，保证变身后有虫可用
                     try
                     {
-                        RedCradleEvent.AddCardsPublic(pl, c => c is FeastCall, 1);
-                        RedCradleEvent.AddCardsPublic(pl, c => c is MultiplyGuest, 1);
-                        RedCradleEvent.AddCardsPublic(pl, c => c is SacrificeGuest, 1);
+                        RedCradleEvent.AddCardsPublic(pl, c => c is FeastCall, 1, true);
+                        RedCradleEvent.AddCardsPublic(pl, c => c is MultiplyGuest, 1, true);
+                        RedCradleEvent.AddCardsPublic(pl, c => c is SacrificeGuest, 1, true);
                         ZLog.W("hatch granted 3 summon cards");
                     }
                     catch (Exception eGs) { ZLog.W("hatch grant summons fail " + eGs.Message); }
@@ -1091,7 +1095,7 @@ namespace Zhiji
                 {
                     pl.Gold += 75;
                     if (pl.Creature != null) pl.Creature.HealInternal((int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10));
-                    try { ZhijiStore.Once(pl, "hatch_seen"); } catch { }
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchSeen); } catch { }
                 }
             }
             catch (Exception e) { ZLog.W("hatch refuse fail " + e.Message); }
@@ -1132,6 +1136,7 @@ namespace Zhiji
             {
                 var st = ZhijiStore.Of(pl);
                 st.RedHeartPending = false; st.RedHeartDone = true;
+                ZhijiRun.Set(pl, ZhijiRun.RedHeartDone);
             }
             catch { }
         }
@@ -1175,7 +1180,7 @@ namespace Zhiji
                         }
                         else
                         {
-                            RedCradleEvent.AddCardsPublic(pl, c => c is ZhijiCard, 2);
+                            RedCradleEvent.AddCardsPublic(pl, c => c is ZhijiCard, 2, true);
                         }
                     }
                     catch { }

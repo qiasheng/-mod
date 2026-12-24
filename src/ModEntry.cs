@@ -352,16 +352,25 @@ namespace Zhiji
                         if (player.Relics != null && player.Relics.Any(r => r is RedGodHeart) && !st.Vassal)
                         {
                             st.Vassal = true;
-                            try
+                            if (!ZhijiRun.Has(player, ZhijiRun.VassalGrown))
                             {
-                                if (player.Osty != null && !player.Osty.IsDead)
+                                try
                                 {
-                                    player.Osty.SetMaxHpInternal(player.Osty.MaxHp + 10);
-                                    player.Osty.HealInternal(10);
+                                    if (player.Osty != null && !player.Osty.IsDead)
+                                    {
+                                        player.Osty.SetMaxHpInternal(player.Osty.MaxHp + 10);
+                                        player.Osty.HealInternal(10);
+                                    }
                                 }
+                                catch { }
+                                ZhijiRun.Set(player, ZhijiRun.VassalGrown);
+                                ZLog.W("vassal evolved: flesh -> red god vassal (+10 max)");
                             }
-                            catch { }
-                            ZLog.W("vassal evolved: flesh -> red god vassal (+10 max)");
+                            else
+                            {
+                                // 3.3.56：读档/重开后只恢复状态，不重复加最大生命
+                                ZLog.W("vassal already grown (persisted), skip +10 max");
+                            }
                         }
                         if (st.Vassal && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
                         {
@@ -637,7 +646,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.55");
+                ZLog.W("entry build 3.3.56");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -822,6 +831,8 @@ namespace Zhiji
                     TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Entities.Merchant.MerchantInventory", "CreateForNormalMerchant", "MerchantCtxPrefix");
                     TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Entities.Merchant.MerchantInventory", "CreateForNormalMerchant", "MerchantCtxPostfix");
                     TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.CardPoolModel", "GetUnlockedCards", "PoolMerchantPrefix");
+                    // 3.3.56：统一卡池出口——未持有失控之心时过滤全部召唤/失控牌（奖励/商店/变形共用）
+                    TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Models.CardPoolModel", "GetUnlockedCards", "PoolUnlockedPostfix");
                 }
                 catch (Exception eM3) { ZLog.W("merchant ctx patch fail " + eM3.Message); }
             }
@@ -1191,8 +1202,27 @@ namespace Zhiji
         {
             "FEAST_CALL","MULTIPLY_GUEST","PROTECT_GUEST","LULLABY_GUEST","DEVOUR_GUEST",
             "FEED_GUEST","DINE_TOGETHER","SACRIFICE_GUEST",
+            "SUMMON_GUEST","SECOND_HELPING","GRAND_BANQUET","FEAST_FINALE",
+            "FLESH_POUNCE","RELENTLESS_BITE","BLOOD_CLAW","COMMAND_GUEST",
+            "DISMEMBER","BLOOD_RESONANCE","GIANT_GROWTH","LEFTOVER_USE",
             "UNBOUND_BITE","UNBOUND_GLUTTONY","UNBOUND_FEAST","UNBOUND_ROAR"
         };
+
+        public static bool IsSummonOnlyCard(MegaCrit.Sts2.Core.Models.CardModel c)
+        {
+            try { return c != null && _summonOnlyCards.Contains(c.Id.Entry); } catch { return false; }
+        }
+
+        public static bool PlayerHasUnbound(MegaCrit.Sts2.Core.Entities.Players.Player pl)
+        {
+            try
+            {
+                if (pl == null || pl.Relics == null) return false;
+                foreach (var r in pl.Relics) if (r is UnboundHeart) return true;
+            }
+            catch { }
+            return false;
+        }
 
         static bool PlayerHasUnbound()
         {
@@ -1201,11 +1231,35 @@ namespace Zhiji
                 var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
                 var rs = rm != null ? rm.DebugOnlyGetState() : null;
                 var pl = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
-                if (pl == null || pl.Relics == null) return false;
-                foreach (var r in pl.Relics) if (r is UnboundHeart) return true;
+                return PlayerHasUnbound(pl);
             }
             catch { }
             return false;
+        }
+
+        /// 3.3.56：所有从角色卡池取牌的出口（奖励、商店、变形等）统一走这里。
+        /// 未持有【失控之心】时，召唤/失控牌不应离开卡池被玩家看到。
+        /// 事件里点名发放的卡（HatchEvent 的三张召唤牌等）不经此出口，不受影响。
+        public static void PoolUnlockedPostfix(MegaCrit.Sts2.Core.Models.CardPoolModel __instance,
+            ref System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Models.CardModel> __result)
+        {
+            try
+            {
+                if (!(__instance is ZhijiCardPool) || __result == null) return;
+                if (PlayerHasUnbound()) return;
+                var keep = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
+                int removed = 0;
+                foreach (var c in __result)
+                {
+                    if (c == null) continue;
+                    if (_summonOnlyCards.Contains(c.Id.Entry)) { removed++; continue; }
+                    keep.Add(c);
+                }
+                if (removed == 0) return;
+                __result = keep;
+                ZLog.W("pool unlocked filtered summon=" + removed + " left=" + keep.Count);
+            }
+            catch (Exception e) { ZLog.W("pool unlocked filter fail " + e.Message); }
         }
 
         public static void PoolAllCardsPostfix(ref System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Models.CardModel> __result)
@@ -4957,10 +5011,10 @@ namespace Zhiji
                 if (st == null) return false;
                 _redHeartArtActive = true;
                 if (_forceRedHeartCached) return true;
-                if (!ZhijiStore.HasOnce(pl, "hatch_seen")) { _redHeartArtActive = false; return false; }
+                if (!ZhijiRun.Has(pl, ZhijiRun.HatchSeen)) { _redHeartArtActive = false; return false; }
                 int act = 1;
                 try { act = pl.RunState.CurrentActIndex; } catch { }
-                return act == 1 && !st.RedHeartDone;
+                return act == 1 && !st.RedHeartDone && !ZhijiRun.Has(pl, ZhijiRun.RedHeartDone);
             }
             catch { }
             return false;
@@ -4976,7 +5030,7 @@ namespace Zhiji
                 if (pl == null) return;
                 bool hasRelic = false;
                 if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { hasRelic = true; break; }
-                _forceHatchCached = !hasRelic && !ZhijiStore.HasOnce(pl, "hatch_seen");
+                _forceHatchCached = !hasRelic && !ZhijiRun.Has(pl, ZhijiRun.HatchSeen);
             }
             catch { }
         }
@@ -5379,7 +5433,7 @@ namespace Zhiji
                 var pl = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
                 if (pl == null) return false;
                 if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) return false;
-                if (ZhijiStore.HasOnce(pl, "hatch_seen")) return false;
+                if (ZhijiRun.Has(pl, ZhijiRun.HatchSeen)) return false;
                 // 用缓存前先刷新，避免开局缓存为 true 后一直把之后的事件标题盖成「孵化完成」
                 try { RefreshForceHatchCache(); } catch { }
                 if (_forceHatchCached) return true;
@@ -7763,15 +7817,17 @@ namespace Zhiji
                     pl.Creature.LoseHpInternal(d, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
                     ZLog.W("feast debt paid hp=" + d);
                 }
-                // 赤红摇篮：回合结束敌人流血≥10 → +5 搏动
+                // 猩红摇篮：回合结束敌人流血≥10 → +5 搏动（3.3.56：补回遗物判断；
+                // 旧实现无条件给所有玩家 +5 搏动，且遗物文案未写此效果）
                 try
                 {
                     var cstate = pl.Creature != null ? pl.Creature.CombatState : null;
-                    if (cstate != null && cstate.Enemies != null)
+                    bool hasCradle = pl.Relics != null && pl.Relics.Any(r => r is CrimsonCradle);
+                    if (hasCradle && cstate != null && cstate.Enemies != null)
                     {
                         int total = 0;
                         foreach (var e in cstate.Enemies) if (e != null && !e.IsDead) total += e.GetPowerAmount<BleedPower>();
-                        if (total >= 10) { st.AddPulse(5); ZhijiPowers.Sync(pl); }
+                        if (total >= 10) { st.AddPulse(5); ZhijiPowers.Sync(pl); ZLog.W("crimson cradle end-turn bleed total=" + total + " pulse+5"); }
                     }
                 }
                 catch { }
@@ -7988,14 +8044,17 @@ namespace Zhiji
             {
                 try
                 {
+                    int noteCount = 0;
                     foreach (var k in new List<string>(d.Keys))
                     {
                         if (!k.EndsWith(".description", StringComparison.OrdinalIgnoreCase)) continue;
-                        var note = ExplainMechanics(d[k]);
-                        d[k] = note;
-                        if (note != d[k]) { }
-                        try { MechanicNotes[k.ToUpperInvariant()] = note; } catch { }
+                        // 3.3.56：机制说明只放悬停窗，不追加进卡面正文（旧实现把整段追加文本同时
+                        // 写回描述并塞进 MechanicNotes，导致卡面变长、悬停又重复整张卡）。
+                        var note = MechanicNote(d[k]);
+                        if (string.IsNullOrEmpty(note)) continue;
+                        try { MechanicNotes[k.ToUpperInvariant()] = note; noteCount++; } catch { }
                     }
+                    ZLog.W("loc cards mechanic notes=" + noteCount);
                 }
                 catch { }
             }
@@ -8017,39 +8076,36 @@ namespace Zhiji
 
         static readonly (string term, string text)[] MechanicTips = new (string, string)[]
         {
-            ("空放", "没有合法目标时自动改为防御效果"),
-            ("搏动", "红神资源：提升伤害与格挡"),
-            ("饥饿", "满足条件后触发形态变化"),
-            ("自助餐", "召唤血肉的资源"),
-            ("流血", "每回合失去生命并受到层数伤害"),
-            ("替身", "优先吸收伤害，每层挡1点，最多挡一半"),
-            ("失控", "伤害+50%，打出后反伤"),
-            ("血肉", "召唤物，替本体承受伤害"),
-            ("眷属", "血肉的进化形态，每回合自动攻击"),
-            ("收割", "终结类资源"),
-            ("残渣", "血肉死亡时爆炸并回复"),
-            ("开席", "消耗自助餐召唤血肉"),
-            ("献祭", "牺牲血肉换取收益"),
-            ("卑贱之物", "每回合造成伤害")
+            ("空放", "无目标（拖到空白处）或打给自己：获得 3+费用×2 格挡与 1 搏动，并计为防守"),
+            ("搏动", "每 4 点转化为 1 点饥饿；使骰点最多 +4"),
+            ("饥饿", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）"),
+            ("自助餐", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1"),
+            ("流血", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限"),
+            ("替身", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿"),
+            ("失控", "附魔牌伤害 +50%，打出后反伤（最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌"),
+            ("血肉", "召唤物：替本体承伤（每次最多 8 点，开饭铃 12 点），每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿"),
+            ("眷属", "持红神之心的血肉：生命 +50%（上限 60），每回合攻击（最大生命 1/3），死亡时对全体造成最大生命一半的伤害"),
+            ("收割", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现"),
+            ("残渣", "【残渣利用】：血肉死亡时回复 6 生命并获得 3 自助餐"),
+            ("卑贱之物", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害"),
+            ("骰点", "1d12 + 搏动（最多 +4）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制")
         };
 
-        static string ExplainMechanics(string desc)
+        static string MechanicNote(string desc)
         {
             try
             {
-                if (string.IsNullOrEmpty(desc) || desc.Contains("机制说明：")) return desc;
+                if (string.IsNullOrEmpty(desc)) return null;
                 var sb = new System.Text.StringBuilder();
                 foreach (var mt in MechanicTips)
                 {
                     if (!desc.Contains(mt.term)) continue;
-                    if (sb.Length == 0) sb.Append("\n[gold]机制说明[/gold]：");
-                    else sb.Append("；");
+                    if (sb.Length > 0) sb.Append("\n");
                     sb.Append(mt.term).Append("—").Append(mt.text);
                 }
-                if (sb.Length == 0) return desc;
-                return desc + sb.ToString() + "。";
+                return sb.Length == 0 ? null : sb.ToString();
             }
-            catch { return desc; }
+            catch { return null; }
         }
 
         static Dictionary<string, string> Build(string table)
@@ -8256,8 +8312,8 @@ namespace Zhiji
                     {"blood_rain.title", "血雨"},
                     {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。"},
                     {"blood_vessel.title", "血之容器"},
-                    {"blood_vessel.description", "获得 1 层【血之容器】：[gold]流血[/gold]上限 +10（升级 +15）。"},
-                    {"blood_echo.title", "血之回响"},
+                    {"blood_vessel.description", "获得 1 层【血之容器】：你每次施加[gold]流血[/gold]时额外 +{Add} 层（升级 +3）。"},
+                    {"blood_echo.title", "余响"},
                     {"blood_echo.description", "获得 1 层【血之回响】：每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。"},
                     {"feast_finale.title", "万灵盛宴"},
                     {"feast_finale.description", "对所有敌人造成 {Damage} 点伤害（+[gold]自助餐[/gold]/2 + 每次召唤加成×2）。\n每给【[gold]血肉[/gold]】加成一次，本牌费用 -1（最低 1）。"},
@@ -8313,7 +8369,7 @@ namespace Zhiji
                     {"lullaby_guest.description", "【[gold]血肉[/gold]】回复至满血；抽 1 张牌。"},
                     {"sacrifice_guest.title", "献祭"},
                     {"sacrifice_guest.description", "令【[gold]血肉[/gold]】失去一半生命（若在场），对全体敌人造成等同其失去生命值的伤害（至少 10），回复 6 点生命。"},
-                    {"blood_repay.title", "血偿"},
+                    {"blood_repay.title", "血偿壁垒"},
                     {"blood_repay.description", "获得等同于目标[gold]流血[/gold]层数的格挡（至少3，最多{Max}）。"},
                     {"blood_spike.title", "血刺"},
                     {"blood_spike.description", "造成{Damage}点伤害；若目标有[gold]流血[/gold]，额外+{Bonus}伤害。"},
@@ -8321,14 +8377,14 @@ namespace Zhiji
                     {"coagulate.description", "获得{Block}点格挡；若目标有[gold]流血[/gold]，额外+{Bonus}格挡。"},
                     {"blood_pact.title", "血契"},
                     {"blood_pact.description", "失去{Hp}点生命，对目标施加{Bleed}层[gold]流血[/gold]。"},
-                    {"blood_surge.title", "血潮"},
+                    {"blood_surge.title", "血涌"},
                     {"blood_surge.description", "造成目标[gold]流血[/gold]层数×{Mult}的伤害（不消耗层数）。"},
                     {"blood_mist.title", "血雾"},
                     {"blood_mist.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。"},
                     {"deepen.title", "越割越深"},
-                    {"deepen.description", "本场战斗施加的[gold]流血[/gold]额外+{Percent}%（可叠加）。"},
+                    {"deepen.description", "本场战斗施加的[gold]流血[/gold]额外+{Percent}%（可叠加，最多 6 层）。"},
                     {"blood_thirst_power.title", "越割越深"},
-                    {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外+50%。"},
+                    {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外+50%（由【越割越深】叠加，最多 6 层）。"},
                     {"summon_guest.title", "唤醒血肉"},
                     {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 12（升级 18），替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60）。"},
                     {"second_helping.title", "加餐"},
@@ -8343,7 +8399,7 @@ namespace Zhiji
                     {"slit_throat.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]。"},
                     {"bloodlet.title", "放血"},
                     {"blood_let.title", "放血"},
-                    {"blood_let.description", "使目标[gold]流血[/gold]层数翻倍（最多+{Max}，受上限约束）。"},
+                    {"blood_let.description", "使目标[gold]流血[/gold]层数翻倍（最多+{Max}）。"},
                     {"blooddebt.title", "血债"},
                     {"blood_debt.title", "血债"},
                     {"blood_debt.description", "造成{Damage}点伤害，目标每{Per}层[gold]流血[/gold]额外+{Bonus}伤害。"},
@@ -8447,7 +8503,7 @@ namespace Zhiji
                     {"sated_stomach.title", "饱食之胃"},
                     {"sated_stomach.description", "每回合第一次失去生命时，回复该次伤害的一半。"},
                     {"unbound_heart.title", "失控之心"},
-                    {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；【[gold]血肉[/gold]】每场战斗自动复活。"},
+                    {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤（最多 10）。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；每回合开始若【[gold]血肉[/gold]】不在场则自动复活（持有红神之心时：每场首次免费，之后每次消耗 2 [gold]自助餐[/gold]）。"},
                     {"old_scythe.title", "旧镰刀"},
                     {"old_scythe.description", "每场战斗开始时，获得 10 点[gold]收割[/gold]值。"},
                     {"ration_bag.title", "干粮袋"},
@@ -8463,7 +8519,7 @@ namespace Zhiji
                     {"blood_nail.title", "血契之钉"},
                     {"blood_nail.description", "每场战斗第一次施加[gold]流血[/gold]时，额外 +2 层。"},
                     {"crimson_cradle.title", "猩红摇篮"},
-                    {"crimson_cradle.description", "每场战斗开始获得 3 点[gold]搏动[/gold]；红神形态每回合开始获得 2 点格挡。"},
+                    {"crimson_cradle.description", "每场战斗开始获得 3 点[gold]搏动[/gold]；红神形态每回合开始获得 2 点格挡。\n回合结束时若敌人[gold]流血[/gold]总层数 ≥10，获得 5 点[gold]搏动[/gold]。"},
                     {"dinner_bell.title", "开饭铃"},
                     {"dinner_bell.description", "召唤物的生命上限+10、每回合攻击+4、每次替你挡伤最多12点。"},
                     {"diner_guest_power.title", "食客"},
@@ -8471,7 +8527,7 @@ namespace Zhiji
                     {"bleed_board.title", "血肉砧板"},
                     {"bleed_board.description", "每次施加[gold]流血[/gold]额外 +2；【引爆】伤害提高 50%。"},
                     {"golden_shroud.title", "黄金寿衣"},
-                    {"golden_shroud.description", "永远保持幼年形态，封印无休止[gold]饥饿[/gold]与变身。\n[gold]流血[/gold]无层数上限，且叠流血速度提高50%。\n身上有[gold]流血[/gold]的敌人无法回复生命。"},
+                    {"golden_shroud.description", "永久保持幼年形态：不会受到[gold]饥饿[/gold]自伤，变身时会被强制回转。\n[gold]流血[/gold]无层数上限，且每次施加量提高 50%。\n身上有[gold]流血[/gold]的敌人无法回复生命。"},
                     {"red_god_heart.title", "红神之心"},
                     {"red_god_heart.description", "【[gold]血肉[/gold]】进化为红神【眷属】：最大生命 +10（每次召唤额外 +50%，上限 60）；每回合自动攻击（最大生命 1/3）；死亡时对全体敌人造成其最大生命一半的伤害。"},
                     {"shadow_cloak.title", "残影斗篷"},
@@ -8504,7 +8560,7 @@ namespace Zhiji
                     {"die_for_you.description", "[gold]血肉[/gold]会吸收所有未被格挡的攻击伤害。"},
                     {"die_for_you.title", "为你而死"},
                     {"blood_thirst_power.title", "越割越深"},
-                    {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外 +50%。"},
+                    {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外 +50%（由【越割越深】叠加，最多 6 层）。"},
                     {"diner_guest_power.title", "血肉"},
                     {"diner_guest_power.description", "替本体承受伤害：层数 = 剩余生命，每次最多承受 8 点（开饭铃 12 点）；每回合开始时咬敌人 3 点（开饭铃 +4）。"},
                     {"resonance_power.title", "血神共鸣"},
@@ -8518,8 +8574,8 @@ namespace Zhiji
                     {"blood_tide_power.title", "血潮"},
                     {"blood_tide_power.description", "每层使你的攻击额外对目标施加等同于伤害的[gold]流血[/gold]（每层 +100%）。"},
                     {"bleed_cap_power.title", "血之容器"},
-                    {"bleed_cap_power.description", "[gold]流血[/gold]上限提高等同于层数的数值。"},
-                    {"blood_echo_power.title", "血之回响"},
+                    {"bleed_cap_power.description", "每层使你的每次[gold]流血[/gold]施加额外 +层数 层（可叠加）。"},
+                    {"blood_echo_power.title", "余响"},
                     {"blood_echo_power.description", "每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。"},
                     {"hunger_pact_power.title", "饥饿契约"},
                     {"hunger_pact_power.description", "每回合开始时，额外获得等同于层数的[gold]饥饿[/gold]。"},
@@ -8536,9 +8592,9 @@ namespace Zhiji
                     {"reap_power.title", "收割"},
                     {"reap_power.description", "[gold]收割[/gold]值：用于终结技等结算的储备资源。"},
                     {"vile_thing_power.title", "卑贱之物"},
-                    {"vile_thing_power.description", "叠满 10 层时，自动获得一个额外回合。\n（连动：这回合结束后仍是你的回合，敌人不会行动）"},
+                    {"vile_thing_power.description", "叠满 10 层时消耗 10 层，自动获得一个额外回合（每场战斗最多 2 次）。\n（连动：这回合结束后仍是你的回合，敌人不会行动）"},
                     {"bleed_power.title", "流血"},
-                    {"bleed_power.description", "回合开始时失去等同层数的生命。"},
+                    {"bleed_power.description", "回合开始时受到等同层数的伤害，然后层数 -1。"},
                     {"pulse_power.title", "搏动"},
                     {"pulse_power.description", "每4点[gold]搏动[/gold]转化为1点无休止[gold]饥饿[/gold]。搏动使骰点最多+4（1d12，伤害12%~150%）。"},
                     {"hunger_power.title", "无休止饥饿"},
@@ -8555,7 +8611,7 @@ namespace Zhiji
                     {"craving_power.description", "红神形态下每 4 层使[gold]自助餐[/gold]增伤 +1。"},
                     // 引擎按 Id 大写查找，补一份大写键
                     {"BLEED_POWER.title", "流血"},
-                    {"BLEED_POWER.description", "回合开始时失去等同层数的生命。"},
+                    {"BLEED_POWER.description", "回合开始时受到等同层数的伤害，然后层数 -1。"},
                     {"PULSE_POWER.title", "搏动"},
                     {"PULSE_POWER.description", "每4点[gold]搏动[/gold]转化为1点无休止[gold]饥饿[/gold]。搏动使骰点最多+4（1d12，伤害12%~150%）。"},
                     {"HUNGER_POWER.title", "无休止饥饿"},
