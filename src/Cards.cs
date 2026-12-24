@@ -599,74 +599,93 @@ namespace Zhiji
         }
     }
 
-    /// 驱力·援护（与「驱力」成对，用掉任意一张就销毁另一张）
+    /// 驱力·援护（3.3.60 重做：原成对衍生系统未接线，改为可获得的独立支援牌）
     public sealed class DriveGuard : ZhijiCard
     {
-        public DriveGuard() : base(1, CardType.Skill, CardRarity.Common, TargetType.TargetedNoCreature) { }
-        public bool TwinOnly => true;
-        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new BlockVar(5m, ValueProp.Move), new DamageVar(8m, ValueProp.Move) };
+        public DriveGuard() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+        public override IEnumerable<CardKeyword> CanonicalKeywords => new[] { CardKeyword.Exhaust };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new BlockVar(4m, ValueProp.Move),
+            new DynamicVar("Pulse", 3m)
+        };
+
+        protected override void OnCustomUpgrade()
+        {
+            // 基础升级已按 +30% 提升格挡；这里再补 2 点格挡与 2 点搏动，避免升级只涨 1 点
+            if (DynamicVars.ContainsKey("Block")) DynamicVars["Block"].UpgradeValueBy(2m);
+            if (DynamicVars.ContainsKey("Pulse")) DynamicVars["Pulse"].UpgradeValueBy(2m);
+        }
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            var orig = Twin.FindInHand(Owner, typeof(Drive));
-            if (orig != null) await CardCmd.Discard(ctx, orig);
-            int dmg = DV("Damage", 8);
-            int blk = DV("Block", 5);
-            if (!IsSelfPlay(play))
-            {
-                int v; float m = RollDice(out v);
-                await Hit(ctx, play, play.Target, ScaleDamage((int)(dmg * m), play.Target), "vfx/vfx_attack_slash");
-                OnKillBonus(play.Target);
-                ZLog.W("drive guard -> attack");
-            }
-            else
-            {
-                await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false);
-                ZLog.W("drive guard -> support");
-            }
-            St.AddPulse(6);
-            await CardCmd.Exhaust(ctx, this, false, false);
+            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 4), ValueProp.Move, play, false);
+            await CardPileCmd.Draw(ctx, 1m, Owner);
+            St.AddPulse(DV("Pulse", 3));
+            ZLog.W("drive guard: block+draw+pulse up=" + Up);
             Sync(ctx);
         }
     }
 
-    /// 搏动打击（与「搏动援护」成对）：对敌人造成伤害并积攒搏动
+    /// 搏动打击（3.3.60 重做：原成对衍生）——消耗搏动换取爆发伤害的稀有攻击
     public sealed class PulseStrike : ZhijiCard
     {
-        public PulseStrike() : base(2, CardType.Attack, CardRarity.Rare, TargetType.TargetedNoCreature) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DamageVar(12m, ValueProp.Move), new BlockVar(7m, ValueProp.Move) };
+        public PulseStrike() : base(2, CardType.Attack, CardRarity.Rare, TargetType.AnyEnemy) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DamageVar(12m, ValueProp.Move),
+            new DynamicVar("Per", 4m)
+        };
+
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Per")) DynamicVars["Per"].UpgradeValueBy(1m);
+        }
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             int dmg = DV("Damage", 12);
-            int blk = DV("Block", 7);
-            if (IsSelfPlay(play)) { await CreatureCmd.GainBlock(Owner.Creature, blk, ValueProp.Move, play, false); St.AddPulse(Up ? 8 : 6); ZLog.W("pulse strike -> support"); }
-            else
-            {
-                int v; float m = RollDice(out v);
-                int extra = 0;
-                if (St.Pulse >= 3) { int use = Math.Min(6, St.Pulse); St.AddPulse(-use); extra = use * (Up ? 3 : 2); }
-                await Hit(ctx, play, play.Target, ScaleDamage((int)((dmg + extra) * m), play.Target), "vfx/vfx_attack_blunt");
-                OnKillBonus(play.Target);
-                ZLog.W("pulse strike -> attack extra=" + extra + " dmg=" + dmg);
-            }
+            int per = DV("Per", 4);
+            // 先掷骰（吃到当前搏动的骰点加成）再消耗搏动，顺序与 PulseAid 一致
+            int v; float m = RollDice(out v);
+            int use = 0;
+            if (St.Pulse >= 3) { use = Math.Min(3, St.Pulse); St.AddPulse(-use); }
+            int total = dmg + use * per;
+            await Hit(ctx, play, play.Target, ScaleDamage((int)(total * m), play.Target), "vfx/vfx_attack_blunt");
+            OnKillBonus(play.Target);
+            ZLog.W("pulse strike: use=" + use + " per=" + per + " dmg=" + total + " roll=" + v);
             Sync(ctx);
         }
     }
 
-    /// 逃离·掩护（与「逃离」成对）：护住自己并积攒搏动
+    /// 逃离·掩护（3.3.60 重做：原成对衍生）——搏动达标时获得额外格挡的消耗技能
     public sealed class EscapeCover : ZhijiCard
     {
-        public EscapeCover() : base(2, CardType.Skill, CardRarity.Uncommon, TargetType.TargetedNoCreature) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar(3m, ValueProp.Move) };
+        public EscapeCover() : base(1, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        public override IEnumerable<CardKeyword> CanonicalKeywords => new[] { CardKeyword.Exhaust };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new BlockVar(7m, ValueProp.Move),
+            new DynamicVar("Bonus", 4m)
+        };
+
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Bonus")) DynamicVars["Bonus"].UpgradeValueBy(2m);
+        }
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 3), ValueProp.Move, play, false);
-            St.AddPulse(4);
+            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 7), ValueProp.Move, play, false);
+            if (St.Pulse >= 2)
+            {
+                await CreatureCmd.GainBlock(Owner.Creature, DV("Bonus", 4), ValueProp.Move, play, false);
+                ZLog.W("escape cover: bonus block (pulse=" + St.Pulse + ")");
+            }
+            else ZLog.W("escape cover: base block (pulse=" + St.Pulse + ")");
             Sync(ctx);
         }
     }
@@ -742,7 +761,7 @@ namespace Zhiji
             {
                 int v; float m = RollDice(out v);
                 int extra = 0;
-                if (St.Pulse >= 3) { int use = Math.Min(6, St.Pulse); St.AddPulse(-use); extra = use * per; }   // 每点搏动 +2/3 伤害
+                if (St.Pulse >= 3) { int use = Math.Min(3, St.Pulse); St.AddPulse(-use); extra = use * per; }   // 每点搏动 +2/3 伤害（搏动自然上限 3）
                 await Hit(ctx, play, play.Target, ScaleDamage((int)((dmgBase + extra) * m), play.Target), "vfx/vfx_attack_blunt");
                 OnKillBonus(play.Target);
                 ZLog.W("pulse aid -> attack extra=" + extra + " pulse=" + St.Pulse);
@@ -791,9 +810,9 @@ namespace Zhiji
             }
         }
 
-        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        protected override Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
-            if (St.Hunger < 100) { ZLog.W("childhood end: hunger=" + St.Hunger + " <100, refused"); return; }
+            if (St.Hunger < 100) { ZLog.W("childhood end: hunger=" + St.Hunger + " <100, refused"); return Task.CompletedTask; }
             St.Evolve(Owner);
 
             var state = (CombatState)Owner.Creature.CombatState;
@@ -853,6 +872,7 @@ namespace Zhiji
             catch { }
             Sync(ctx);
             ZLog.W("evolved: feast=" + St.Feast + " craving=" + St.Craving);
+            return Task.CompletedTask;
         }
     }
 
@@ -1374,7 +1394,7 @@ namespace Zhiji
         {
             CountUse(play);
             int baseBlock = DV("Block", 5);
-            int pulseBonus = Math.Min(18, St.Pulse * 2);
+            int pulseBonus = Math.Min(6, St.Pulse * 2);   // 搏动自然上限 3（每满 4 转 1 饥饿），故最多 +6
             await CreatureCmd.GainBlock(Owner.Creature, baseBlock + pulseBonus, ValueProp.Move, play, false);
             ZLog.W("brace block=" + (baseBlock + pulseBonus) + " pulse=" + St.Pulse);
             Sync(ctx);
@@ -2310,13 +2330,14 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class GiantGrowth : ZhijiCard
     {
         public GiantGrowth() : base(2, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
-        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        protected override Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             if (OstyAlive) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + 6); Owner.Osty.HealInternal(3); }
             ZhijiPatcher.RewardSummonBuff(Owner);
             ZLog.W("giant growth +6 max");
             Sync(ctx);
+            return Task.CompletedTask;
         }
     }
 

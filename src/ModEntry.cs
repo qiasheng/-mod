@@ -84,6 +84,21 @@ namespace Zhiji
             catch { }
         }
 
+        // 3.3.60：无头测试/长局时，最后一条日志可能一直留在 8KB 缓冲里（只有下一条 W 才会触发 >1s 刷新）。
+        // 由每帧 DebugHotkeyTick 调用：缓冲非空且距上次落盘 >1s 就刷盘，保证日志证据及时完整。
+        public static void TickFlush()
+        {
+            try
+            {
+                if (_buf.Length == 0) return;
+                if (System.Environment.TickCount64 - _lastFlushMs < 1000) return;
+                var dir = LogDir();
+                if (dir == null) return;
+                lock (_bufLock) Flush(System.IO.Path.Combine(dir, "zhiji_log.txt"), false);
+            }
+            catch { }
+        }
+
         public static void W(string s)
         {
             bool quiet = false;
@@ -651,7 +666,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.59");
+                ZLog.W("entry build 3.3.60");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1010,6 +1025,11 @@ namespace Zhiji
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Saves.Managers.ProgressSaveManager", "CheckFifteenElitesDefeatedEpoch", "ProgressEpochSkipPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Saves.Managers.ProgressSaveManager", "CheckFifteenBossesDefeatedEpoch", "ProgressEpochSkipPrefix");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Entities.Cards.CardPile", "AddInternal", "PileAddPostfix");
+            // 3.3.60：双用牌（驱力/逃离/搏动）拖到自己打出的目标选择路径
+            TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NMouseCardPlay", "TargetSelection", "TargetSelectPrefix");
+            TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NControllerCardPlay", "SingleCreatureTargeting", "TargetSelectPrefix");
+            TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager", "AllowedToTargetNode", "AllowedTargetNodePrefix");
+            TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager", "FinishTargeting", "TargetingFinishedPostfix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PowerModel", "get_Icon", "PowerIconPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PowerModel", "get_BigIcon", "PowerIconPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_Icon", "RelicIconPrefix");
@@ -1513,6 +1533,7 @@ namespace Zhiji
         {
             try
             {
+                ZLog.TickFlush();
                 // 始终启用：避免"无存档+已解锁纪元"时单人模式被时间线按钮顶掉（原版逻辑）
                 bool cmd = false;
                 string cmdText = "";
@@ -2049,12 +2070,24 @@ namespace Zhiji
                         var rsSI = rmSI != null ? rmSI.DebugOnlyGetState() : null;
                         var roomSI = rsSI != null ? rsSI.CurrentRoom : null;
                         ZLog.W("shopinfo room=" + (roomSI != null ? roomSI.GetType().Name : "null"));
-                        if (roomSI != null)
+                        // 3.3.60：v0.115.0 的商店库存挂在 RunManager.MerchantSynchronizer.GetLocalInventory()，
+                        // MerchantRoom 本身没有 GetLocalInventory（旧命令永远 inv null）；保留旧反射作兜底。
+                        object inv = null;
+                        try
+                        {
+                            var syncSI = rmSI != null ? rmSI.MerchantSynchronizer : null;
+                            if (syncSI != null) inv = syncSI.GetLocalInventory();
+                        }
+                        catch (Exception eSync) { ZLog.W("shopinfo sync fail " + eSync.Message); }
+                        if (inv == null && roomSI != null)
                         {
                             var gm = roomSI.GetType().GetMethod("GetLocalInventory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                            var inv = gm != null ? gm.Invoke(roomSI, null) : null;
-                            if (inv == null) ZLog.W("shopinfo inv null");
-                            else
+                            inv = gm != null ? gm.Invoke(roomSI, null) : null;
+                        }
+                        if (inv == null) ZLog.W("shopinfo inv null");
+                        else
+                        {
+                            try
                             {
                                 var allP = inv.GetType().GetProperty("AllEntries");
                                 var all = allP != null ? allP.GetValue(inv) as System.Collections.IEnumerable : null;
@@ -2085,6 +2118,7 @@ namespace Zhiji
                                 }
                                 ZLog.W("shopinfo entries=" + n + " stocked=" + stocked + " | " + sb.ToString());
                             }
+                            catch (Exception eInv) { ZLog.W("shopinfo inv parse fail " + eInv.GetBaseException().Message); }
                         }
                     }
                     catch (Exception eSI) { ZLog.W("shopinfo fail " + eSI.GetBaseException().Message); }
@@ -3437,7 +3471,7 @@ namespace Zhiji
                     }
                     catch (Exception eDA) { ZLog.W("deckadd fail " + eDA.Message); }
                 }
-                if (cmd && cmdText == "rewardtest")
+                if (cmd && (cmdText == "rewardtest" || cmdText.StartsWith("rewardtest:")))
                 {
                     try
                     {
@@ -3449,10 +3483,17 @@ namespace Zhiji
                             var poolsRT = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardPoolModel>();
                             try { poolsRT.Add(plRT.Character.CardPool); } catch { }
                             var optsRT = MegaCrit.Sts2.Core.Runs.CardCreationOptions.ForNonCombatWithDefaultOdds(poolsRT);
-                            var resRT = MegaCrit.Sts2.Core.Factories.CardFactory.CreateForReward(plRT, 3, optsRT);
-                            var sbRT = new System.Text.StringBuilder();
-                            foreach (var rRT in resRT) sbRT.Append(rRT.Card.Id.Entry + " ");
-                            ZLog.W("rewardtest: " + sbRT.ToString());
+                            int timesRT = 1;
+                            if (cmdText.StartsWith("rewardtest:")) int.TryParse(cmdText.Substring(11), out timesRT);
+                            if (timesRT < 1) timesRT = 1;
+                            if (timesRT > 20) timesRT = 20;
+                            for (int itRT = 0; itRT < timesRT; itRT++)
+                            {
+                                var resRT = MegaCrit.Sts2.Core.Factories.CardFactory.CreateForReward(plRT, 3, optsRT);
+                                var sbRT = new System.Text.StringBuilder();
+                                foreach (var rRT in resRT) sbRT.Append(rRT.Card.Id.Entry + " ");
+                                ZLog.W("rewardtest[" + itRT + "]: " + sbRT.ToString());
+                            }
                         }
                     }
                     catch (Exception eRT) { ZLog.W("rewardtest fail " + eRT.GetBaseException().Message); }
@@ -3517,6 +3558,51 @@ namespace Zhiji
                     }
                     catch (Exception eG2) { ZLog.W("debug give fail " + eG2.Message); }
                 }
+                if (cmd && cmdText.StartsWith("energy:"))
+                {
+                    // 3.3.60 测试台：设置当前能量（用于单回合连续打多张新卡/升级卡验证）
+                    try
+                    {
+                        int nEn = 0;
+                        int.TryParse(cmdText.Substring(7).Trim(), out nEn);
+                        var cmEn = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+                        var csEn = cmEn != null ? cmEn.DebugOnlyGetState() : null;
+                        var plEn = csEn != null && csEn.Players != null && csEn.Players.Count > 0 ? csEn.Players[0] : null;
+                        if (plEn != null && plEn.PlayerCombatState != null)
+                        {
+                            plEn.PlayerCombatState.Energy = System.Math.Max(0, System.Math.Min(99, nEn));
+                            ZLog.W("debug energy=" + plEn.PlayerCombatState.Energy);
+                        }
+                        else ZLog.W("debug energy: no player");
+                    }
+                    catch (Exception eEn) { ZLog.W("debug energy fail " + eEn.GetBaseException().Message); }
+                }
+                if (cmd && cmdText.StartsWith("playself:"))
+                {
+                    // 3.3.60 测试台：把手牌中的牌以"自己"为目标打出（验证双用牌辅助分支/IsSelfPlay/CountUse）
+                    try
+                    {
+                        string wantPS = cmdText.Substring(9).Trim().ToUpperInvariant();
+                        var cmPS = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+                        var csPS = cmPS != null ? cmPS.DebugOnlyGetState() : null;
+                        var plPS = csPS != null && csPS.Players != null && csPS.Players.Count > 0 ? csPS.Players[0] : null;
+                        if (plPS == null || plPS.Creature == null) ZLog.W("playself: no player");
+                        else
+                        {
+                            var handPS = MegaCrit.Sts2.Core.Entities.Cards.CardPile.Get(MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand, plPS);
+                            MegaCrit.Sts2.Core.Models.CardModel cardPS = null;
+                            if (handPS != null && handPS.Cards != null)
+                                foreach (var cc in handPS.Cards) { if (cc != null && cc.Id.Entry == wantPS) { cardPS = cc; break; } }
+                            if (cardPS == null) ZLog.W("playself: " + wantPS + " not in hand");
+                            else
+                            {
+                                bool okPS = cardPS.TryManualPlay(plPS.Creature);
+                                ZLog.W("debug playself " + wantPS + " -> " + okPS);
+                            }
+                        }
+                    }
+                    catch (Exception ePS) { ZLog.W("debug playself fail " + ePS.GetBaseException().Message); }
+                }
                 if (cmd && cmdText.StartsWith("descall:"))
                 {
                     try
@@ -3563,6 +3649,50 @@ namespace Zhiji
                         }
                     }
                     catch (Exception eD2) { ZLog.W("desc fail " + eD2.Message); }
+                }
+                if (cmd && (cmdText == "tipsall" || cmdText.StartsWith("tips:")))
+                {
+                    // 3.3.60 测试台：列出卡牌 ExtraHoverTips（R2-06 机制词条悬停窗的数据源）
+                    try
+                    {
+                        string wantT = cmdText.StartsWith("tips:") ? cmdText.Substring(5).Trim().ToUpperInvariant() : null;
+                        int nT = 0, withT = 0, entriesT = 0;
+                        var sbT = new System.Text.StringBuilder();
+                        var piT = typeof(MegaCrit.Sts2.Core.Models.CardModel).GetProperty("ExtraHoverTips",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                        foreach (var mT in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                        {
+                            if (mT == null || !(mT is ZhijiCard)) continue;
+                            if (wantT != null && mT.Id.Entry != wantT) continue;
+                            nT++;
+                            System.Collections.IEnumerable tipsT = null;
+                            try { tipsT = piT != null ? piT.GetValue(mT) as System.Collections.IEnumerable : null; }
+                            catch (Exception eTip) { sbT.Append(mT.Id.Entry).Append("=ERR(").Append(eTip.GetBaseException().Message).Append(") "); continue; }
+                            int cT = 0;
+                            if (tipsT != null)
+                                foreach (var tp in tipsT)
+                                {
+                                    if (tp == null) continue;
+                                    cT++;
+                                    if (wantT != null && cT <= 4)
+                                    {
+                                        try
+                                        {
+                                            var tt = tp.GetType();
+                                            var titleT = tt.GetProperty("Title")?.GetValue(tp) as string;
+                                            var descT = tt.GetProperty("Description")?.GetValue(tp) as string;
+                                            sbT.Append("[tip title=").Append((titleT ?? "null").Replace("\n", " / "))
+                                                .Append(" text=").Append((descT ?? "null").Replace("\n", " / ")).Append("] ");
+                                        }
+                                        catch { }
+                                    }
+                                }
+                            if (cT > 0) { withT++; entriesT += cT; }
+                            else if (wantT != null) sbT.Append("(no tips)");
+                        }
+                        ZLog.W("tips " + (wantT ?? "all") + " cards=" + nT + " withTips=" + withT + " entries=" + entriesT + " | " + sbT.ToString());
+                    }
+                    catch (Exception eTips) { ZLog.W("tips fail " + eTips.GetBaseException().Message); }
                 }
                 if (cmd && cmdText.StartsWith("upgrade:"))
                 {
@@ -6625,43 +6755,62 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("pair hook fail " + e.Message); }
         }
 
-        // 任意原因离开手牌（打出/弃掉/消耗）→ 移除配对
-        public static void PileRemovePostfix(MegaCrit.Sts2.Core.Entities.Cards.CardPile __instance, MegaCrit.Sts2.Core.Models.CardModel card)
+        // 引擎级"一牌两用"（3.3.60）：记录当前进入目标选择的牌，让双用牌可以指向自己。
+        // v0.115.0 的目标选择入口：NMouseCardPlay.TargetSelection / NControllerCardPlay.SingleCreatureTargeting，
+        // 合法性判定：NTargetManager.AllowedToTargetNode（AnyEnemy 默认只允许敌人）。
+        static MegaCrit.Sts2.Core.Models.CardModel _targetingCard;
+
+        static bool IsDualUseEntry(string entry)
+        {
+            return entry == "DRIVE" || entry == "ESCAPE" || entry == "PULSE_AID";
+        }
+
+        public static void TargetSelectPrefix(MegaCrit.Sts2.Core.Nodes.Combat.NCardPlay __instance)
         {
             try
             {
-                if (__instance == null || card == null) return;
-                if (__instance.Type != MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand) return;
-                if (card.Owner == null) return;
-                Twin.OnLeftHand(card.Owner, card);
+                _targetingCard = null;
+                if (__instance == null) return;
+                var pi = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCardPlay).GetProperty("Card",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var card = pi != null ? pi.GetValue(__instance) as MegaCrit.Sts2.Core.Models.CardModel : null;
+                if (card != null && card is ZhijiCard && IsDualUseEntry(card.Id.Entry)) _targetingCard = card;
             }
-            catch (Exception e) { ZLog.W("pair remove hook fail " + e.Message); }
+            catch { _targetingCard = null; }
         }
 
-        // 悬停节点级别放行：让我们自己的角色节点也能被指
         public static bool AllowedTargetNodePrefix(MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager __instance,
             Godot.Node node, ref bool __result)
         {
             try
             {
-                if (_dragCard == null || node == null) return true;
-                if (!(_dragCard is ZhijiCard)) return true;
-                var entry = _dragCard.Id.Entry;
-                if (entry != "DRIVE" && entry != "ESCAPE" && entry != "PULSE_AID") return true;
+                var card = _targetingCard;
+                if (card == null || node == null) return true;
+                if (!IsDualUseEntry(card.Id.Entry)) return true;
+                var owner = card.Owner;
+                if (owner == null || owner.Creature == null) return true;
+                MegaCrit.Sts2.Core.Entities.Creatures.Creature cr = null;
                 var creatureNode = node as MegaCrit.Sts2.Core.Nodes.Combat.NCreature;
-                if (creatureNode != null)
+                if (creatureNode != null) cr = creatureNode.Entity;
+                else
                 {
-                    var cr = creatureNode.Entity;
-                    if (cr != null && cr.IsPlayer)
-                    {
-                        ZLog.W("target node allow self for " + entry);
-                        __result = true;
-                        return false;
-                    }
+                    var mp = node as MegaCrit.Sts2.Core.Nodes.Multiplayer.NMultiplayerPlayerState;
+                    if (mp != null && mp.Player != null) cr = mp.Player.Creature;
+                }
+                if (cr != null && ReferenceEquals(cr, owner.Creature))
+                {
+                    __result = true;
+                    ZLog.W("target self allow " + card.Id.Entry);
+                    return false;
                 }
             }
             catch { }
             return true;
+        }
+
+        public static void TargetingFinishedPostfix(MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager __instance)
+        {
+            _targetingCard = null;
         }
 
         // 松手时的第二道校验：让我们的双用牌可以把自己当目标
@@ -6686,44 +6835,6 @@ namespace Zhiji
                 if (localPlayer != null && localPlayer.Character != null && localPlayer.Character.Id.Entry == "ZHIJI")
                 {
                     ZLog.W("skip ProgressSaveManager.UpdateAfterCombatWon for ZHIJI");
-                    return false;
-                }
-            }
-            catch { }
-            return true;
-        }
-
-        // 引擎级"一牌两用"：记录当前拖拽的牌，允许指向自己的同时仍可指敌人
-        static MegaCrit.Sts2.Core.Models.CardModel _dragCard;
-
-        public static void TargetStartPrefix(MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager __instance, object __1)
-        {
-            _dragCard = null;
-            try
-            {
-                var holder = __1 as MegaCrit.Sts2.Core.Nodes.Cards.Holders.NCardHolder;
-                if (holder == null) return;
-                var node = holder.CardNode;
-                if (node == null || node.Model == null) return;
-                _dragCard = node.Model;
-            }
-            catch { }
-        }
-
-        public static bool AllowedTargetPrefix(MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager __instance,
-            MegaCrit.Sts2.Core.Entities.Creatures.Creature creature, ref bool __result)
-        {
-            try
-            {
-                if (_dragCard == null) return true;
-                if (!(_dragCard is ZhijiCard)) return true;
-                var entry = _dragCard.Id.Entry;
-                if (entry != "DRIVE" && entry != "PULSE_AID" && entry != "ESCAPE") return true;
-                if (creature == null) return true;
-                // 允许把敌人或自己当目标
-                if (!creature.IsDead)
-                {
-                    __result = true;
                     return false;
                 }
             }
@@ -8285,7 +8396,7 @@ namespace Zhiji
         static readonly (string term, string text)[] MechanicTips = new (string, string)[]
         {
             ("空放", "无目标（拖到空白处）或打给自己：获得 3+费用×2 格挡与 1 搏动，并计为防守"),
-            ("搏动", "每 4 点转化为 1 点饥饿；使骰点最多 +4"),
+            ("搏动", "每 4 点转化为 1 点饥饿（自然余数 0~3）；使骰点最多 +3"),
             ("饥饿", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）"),
             ("自助餐", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1"),
             ("流血", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限"),
@@ -8296,7 +8407,7 @@ namespace Zhiji
             ("收割", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现"),
             ("残渣", "【残渣利用】：血肉死亡时回复 6 生命并获得 3 自助餐"),
             ("卑贱之物", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害"),
-            ("骰点", "1d12 + 搏动（最多 +4）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制")
+            ("骰点", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制")
         };
 
         static string MechanicNote(string desc)
@@ -8619,14 +8730,14 @@ namespace Zhiji
                     {"forage.title", "抄掠"},
                     {"forage.description", "造成{Damage}点伤害。\n若目标有易伤：抽1张牌，获得4点[gold]搏动[/gold]；否则获得2点搏动。"},
                     {"zhiji_brace.title", "蓄势"},
-                    {"zhiji_brace.description", "获得{Block}点格挡，每点[gold]搏动[/gold]额外+2格挡（最多+18）。"},
+                    {"zhiji_brace.description", "获得{Block}点格挡，每点[gold]搏动[/gold]额外+2格挡（最多+6）。"},
                     {"strength_offering.title", "力量献祭"},{"strengthoffering.title", "力量献祭"},
                     {"strength_offering.description", "消耗至多3点力量：每点换6[gold]搏动[/gold]与2[gold]自助餐[/gold]，并获得{Block}点格挡。\n没有力量时只获得3搏动。"},
                     {"greedy_search.title", "贪婪翻找"},{"greedysearch.title", "贪婪翻找"},
                     {"greedy_search.description", "抽2张牌，每抽到1张获得2点[gold]搏动[/gold]；获得{Block}点格挡。"},
                     {"drive.description", "造成{Damage}点伤害，获得{Pulse}点[gold]搏动[/gold]（暴击时 +2）。\n[gold]空放[/gold]：获得{Block}点格挡与{PulseSupport}点搏动。"},
                     {"drive_guard.title", "驱力·援护"},
-                    {"drive_guard.description", "给予{Block}点格挡，获得6点[gold]搏动[/gold]；对敌使用时造成{Damage}点伤害。"},
+                    {"drive_guard.description", "获得{Block}点格挡，抽1张牌，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"nourish.title", "滋养"},
                     {"nourish.description", "回复{Heal}点生命，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"sanguine_debt.title", "血偿"},
@@ -8654,13 +8765,13 @@ namespace Zhiji
                     {"hunger_feast.title", "饕餮（作弊卡）"},
                     {"hunger_feast.description", "获得100点[gold]饥饿[/gold]。"},
                     {"pulse_strike.title", "搏动打击"},
-                    {"pulse_strike.description", "造成{Damage}点伤害；消耗最多6点[gold]搏动[/gold]，每点额外+2伤害。\n[gold]空放[/gold]：获得{Block}点格挡与6点搏动。"},
+                    {"pulse_strike.description", "造成{Damage}点伤害。若你的[gold]搏动[/gold]至少3点，消耗3点搏动，每点额外造成{Per}点伤害。"},
                     {"escape_cover.title", "逃离·掩护"},
-                    {"escape_cover.description", "获得{Block}点格挡，获得4点[gold]搏动[/gold]。"},
+                    {"escape_cover.description", "获得{Block}点格挡。若你的[gold]搏动[/gold]至少2点，额外获得{Bonus}点格挡。"},
                     {"escape.title", "逃离"},
                     {"escape.description", "造成{Damage}点伤害，获得4点[gold]搏动[/gold]；骰点≥9 时施加{Bleed}层[gold]流血[/gold]与1层易伤。\n[gold]空放[/gold]：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"pulse_aid.title", "搏动"},
-                    {"pulse_aid.description", "造成{Damage}点伤害；消耗最多6点[gold]搏动[/gold]，每点额外+{Extra}伤害。\n[gold]空放[/gold]（拖到空白/自己）：获得{Block}点格挡与{Pulse}点搏动。"},
+                    {"pulse_aid.description", "造成{Damage}点伤害；消耗最多3点[gold]搏动[/gold]，每点额外+{Extra}伤害。\n[gold]空放[/gold]（拖到空白/自己）：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"prepare.title", "预备"},
                     {"prepare.description", "获得{Pulse}点[gold]搏动[/gold]，抽{Draw}张牌。"},
                     {"childhood_end.title", "童年的终结"},
@@ -8804,7 +8915,7 @@ namespace Zhiji
                     {"bleed_power.title", "流血"},
                     {"bleed_power.description", "回合开始时受到等同层数的伤害，然后层数 -1。"},
                     {"pulse_power.title", "搏动"},
-                    {"pulse_power.description", "每4点[gold]搏动[/gold]转化为1点无休止[gold]饥饿[/gold]。搏动使骰点最多+4（1d12，伤害12%~150%）。"},
+                    {"pulse_power.description", "每4点[gold]搏动[/gold]转化为1点无休止[gold]饥饿[/gold]（自然余数0~3）。搏动使骰点最多+3（1d12，伤害12%~150%）。"},
                     {"hunger_power.title", "无休止饥饿"},
                     {"hunger_power.description", "达到100点解锁【童年的终结】。"},
                     {"feast_power.title", "自助餐"},
@@ -8821,7 +8932,7 @@ namespace Zhiji
                     {"BLEED_POWER.title", "流血"},
                     {"BLEED_POWER.description", "回合开始时受到等同层数的伤害，然后层数 -1。"},
                     {"PULSE_POWER.title", "搏动"},
-                    {"PULSE_POWER.description", "每4点[gold]搏动[/gold]转化为1点无休止[gold]饥饿[/gold]。搏动使骰点最多+4（1d12，伤害12%~150%）。"},
+                    {"PULSE_POWER.description", "每4点[gold]搏动[/gold]转化为1点无休止[gold]饥饿[/gold]（自然余数0~3）。搏动使骰点最多+3（1d12，伤害12%~150%）。"},
                     {"HUNGER_POWER.title", "无休止饥饿"},
                     {"HUNGER_POWER.description", "达到100点解锁【童年的终结】。"},
                     {"FEAST_POWER.title", "自助餐"},

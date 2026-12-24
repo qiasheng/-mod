@@ -310,12 +310,12 @@ namespace Zhiji
     {
         static readonly Random Rng = new Random();
 
-        // 1d12：骰面 1~12，搏动最多 +4，点数上限 12
+        // 1d12：骰面 1~12，搏动最多 +3（AddPulse 每满 4 转 1 饥饿，余数 0..3），点数上限 12
         // 伤害倍率从 12%（1 点）线性到 150%（12 点）
         public static float Roll(int pulseBonus, out int value, out string label)
         {
             int die = Rng.Next(1, 13);
-            int bonus = System.Math.Min(4, System.Math.Max(0, pulseBonus));
+            int bonus = System.Math.Min(3, System.Math.Max(0, pulseBonus));
             value = System.Math.Min(12, die + bonus);
             float mult = 0.12f + (value - 1) * (1.38f / 11f);
             int pct = (int)System.Math.Round(mult * 100f);

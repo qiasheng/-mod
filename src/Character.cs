@@ -77,8 +77,11 @@ namespace Zhiji
             return new CardModel[]
             {
                 C<Drive>(),
+                C<DriveGuard>(),
                 C<Escape>(),
+                C<EscapeCover>(),
                 C<PulseAid>(),
+                C<PulseStrike>(),
                 C<ChildhoodEnd>(),
                 C<Prepare>(),
                 C<Suture>(),

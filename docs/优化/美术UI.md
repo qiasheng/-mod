@@ -73,3 +73,18 @@
 - 现有 `pkg/zhiji/art/` 全部为项目既有本地资产（见 2026-10-27 版权处理记录与 2026-12-24 备份）；本轮未新增、未替换任何外部素材。
 - 后续新增美术必须自有或取得许可，并在本文件登记：文件名、来源、许可、修改范围、备份位置、验证截图。
 - 美术文件不进入 git；仓库中只保留源码、代码生成的图形/文字与文档。
+
+## 6. 第 2 轮（2026-12-25，3.3.60）
+
+- **未修改/新增/删除任何 `pkg/zhiji/art/` 文件**；未改 `Visuals.cs`/`CharPatches.cs` 的 UI 绘制逻辑（仅删除 `CharPatches.RelicIcon` 的 2 个死分支，不影响正常显示）。
+- **O-02 三张新入池卡的卡图**：`CardPortrait` 先按 `Id.Entry` 查独立贴图，再走 alias 兜底；`pkg/zhiji/art/` 已有 `drive_guard.png`、`drive_guard_up.png`、`pulse_strike.png`、`pulse_strike_up.png`、`escape_cover.png`、`escape_cover_up.png`（2026-10-27 基线文件），因此 `DriveGuard/PulseStrike/EscapeCover` 显示自己的卡图，不使用主卡 alias。V1 证据：文件存在 + `CharPatches.CardPortrait` 优先查 `{ID}_up`/`{ID}`；未做本轮新卡卡面截图（商店/卡池 V2 未随机到三新卡）。下一轮 V3：`give:DRIVE_GUARD/ESCAPE_COVER/PULSE_STRIKE` 后截图确认画面与升级 `_up` 图。
+- **卡面/文本重排**：
+  - 新卡描述（驱力·援护/搏动打击/逃离·掩护）在 V2 中检查：`desc` 输出无重复“消耗”，引擎 `Exhaust` 行只出现一次（首版手写“消耗”导致重复，已删）。
+  - `zhiji_brace.description` 由“最多+18”改为“最多+6”；`pulse_aid.description` 由“最多6点”改“最多3点”；`pulse_power/PULSE_POWER.description` 与机制词条“骰点”由“最多+4”改“最多+3”——与 `AddPulse` 4:1 转换后的实际 cap 3 一致（UI 文案）。
+  - 机制词条悬停窗：`tips DRIVE` 输出 title=`机制说明`、正文（空放—… / 搏动—每 4 点转化…自然余数 0~3；使骰点最多 +3），V2 确认数据源正常；HUD 悬停窗截图 `shots/r2-rewards.png`（搏动/戏服替身/无休止饥饿/饥馑反噬/迫切饥饿）；卡牌本体的词条窗截图留待 V3。
+- **截图清单（第 2 轮，均在 `/home/firefly/zhiji-testenv/shots/`，副本在 `evidence/r2-3.3.60/`）**：
+  - `r2-menu.png`、`r2-hand.png`、`r2-hover-card.png`、`r2-hover2.png`（Drive 卡悬停放大，卡图/描述渲染正常）
+  - `r2-drag-self.png`、`r2-dragself2.png`、`r2-post-drag.png`（拖拽目标箭头指向玩家、目标高亮；无 WM 自动释放路径的现场）
+  - `r2-shop-open.png`（持失控之心：商店出现召唤牌 唤醒血肉/增殖；商店 UI 正常）、`r2old-shop.png`（未持失控之心：无召唤牌）
+  - `r2-after-endturn.png`、`r2-rewards.png`（HUD 机制悬停窗、敌人 Dead 状态）、`r2-reward2.png`（Loot 页）、`r2-map.png`
+- **下一轮美术/UI 待办（沿用 §4）**：卡图 alias/升级图审计（92 类 vs 137 张根级图）、新卡卡面与 `_up` 截图、手牌底部文本裁切、事件初始页标题、色盲/对比度、遗物图标一致性。

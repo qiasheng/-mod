@@ -332,23 +332,11 @@ namespace Zhiji
         {
             try
             {
-                if (__instance is VileThingPower)
-                {
-                    var tv = Art.Get("icon_vile");
-                    if (tv == null) return true;
-                    __result = tv; return false;
-                }
                 if (__instance is GoldenShroud)
                 {
                     var tg = Art.Get("icon_shroud");
                     if (tg == null) return true;
                     __result = tg; return false;
-                }
-                if (__instance is CrimsonCradle)
-                {
-                    var tc = Art.Get("icon_cradle");
-                    if (tc == null) return true;
-                    __result = tc; return false;
                 }
                 if (__instance is CrimsonCradle)
                 {
