@@ -709,7 +709,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.65");
+                ZLog.W("entry build 3.3.66");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -8489,7 +8489,7 @@ namespace Zhiji
                     {"snarl.title", "龇牙"},
                     {"snarl.description", "施加{Weak}层虚弱与{Vuln}层易伤，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"tear.title", "撕扯"},
-                    {"tear.description", "造成{Damage}点伤害；若目标有易伤，额外施加{Bleed}层[gold]流血[/gold]。"},
+                    {"tear.description", "造成{Damage}点伤害；若目标有[gold]易伤[/gold]，施加{Bleed}层[gold]流血[/gold]并抽1张牌。"},
                     {"blood_feast.title", "血宴"},
                     {"blood_feast.description", "按目标[gold]流血[/gold]层数回复生命（{Base} + 层数/3，最多{Max}）。"},
                     {"hunger_echo.title", "饥饿共鸣"},
@@ -8545,7 +8545,7 @@ namespace Zhiji
                     {"blood_resonance.title", "血神共鸣"},
                     {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始[gold]血肉[/gold]追加一次攻击（最大生命 1/5）。"},
                     {"giant_growth.title", "巨化"},
-                    {"giant_growth.description", "[gold]血肉[/gold]最大生命 +6，并回复 3 点生命；手牌中的【万灵盛宴】费用 -1。"},
+                    {"giant_growth.description", "[gold]血肉[/gold]最大生命 +{MaxHp}，并回复 {Heal} 点生命；若不在场则召唤它。\n手牌中的【万灵盛宴】费用 -1。"},
                     {"leftover_use.title", "残渣利用"},
                     {"leftover_use.description", "获得 1 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]死亡时回复 6 点生命、获得 3 [gold]自助餐[/gold]。"},
                     {"dismember.title", "断肢"},
@@ -8585,7 +8585,7 @@ namespace Zhiji
                     {"blood_repay.title", "血偿壁垒"},
                     {"blood_repay.description", "获得等同于目标[gold]流血[/gold]层数的格挡（至少3，最多{Max}）。"},
                     {"blood_spike.title", "血刺"},
-                    {"blood_spike.description", "造成{Damage}点伤害；若目标有[gold]流血[/gold]，额外+{Bonus}伤害。"},
+                    {"blood_spike.description", "造成{Damage}点伤害；若目标有[gold]流血[/gold]，额外+{Bonus}伤害并施加{Vuln}层[gold]易伤[/gold]。"},
                     {"coagulate.title", "凝血"},
                     {"coagulate.description", "获得{Block}点格挡；若目标有[gold]流血[/gold]，额外+{Bonus}格挡。"},
                     {"blood_pact.title", "血契"},
@@ -8599,11 +8599,11 @@ namespace Zhiji
                     {"blood_thirst_power.title", "越割越深"},
                     {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外+50%（由【越割越深】叠加，最多 6 层）。"},
                     {"summon_guest.title", "唤醒血肉"},
-                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 12（升级 18，费用 -1），替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60）。"},
+                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60）。"},
                     {"second_helping.title", "加餐"},
                     {"second_helping.description", "【[gold]血肉[/gold]】获得 6 点最大生命与等量治疗（升级 10）；若尚未召唤则直接召唤。"},
                     {"grand_banquet.title", "群宴"},
-                    {"grand_banquet.description", "召唤【[gold]血肉[/gold]】：生命 24（升级 34，费用 -1）；已有则叠加。"},
+                    {"grand_banquet.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}；已有则叠加。"},
                     {"thousand_blades.title", "千刀"},
                     {"thousand_blades.description", "造成{Damage}点伤害；本场每触发过一次[gold]流血[/gold]，额外+1（最多+{Max}）。"},
                     {"detonate.title", "引爆"},

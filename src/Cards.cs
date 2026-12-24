@@ -1748,7 +1748,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
 
-    /// 血刺：轻攻击；若目标有流血则追加伤害
+    /// 血刺：轻攻击；若目标有流血则追加伤害并施加易伤（3.3.66：流血→易伤的过渡桥）
     public sealed class BloodSpike : ZhijiCard
     {
         public override bool DotStyle => true;
@@ -1756,7 +1756,8 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
         {
             new DamageVar(5m, ValueProp.Move),
-            new DynamicVar("Bonus", 3m)
+            new DynamicVar("Bonus", 3m),
+            new DynamicVar("Vuln", 2m)
         };
         protected override void OnCustomUpgrade()
         {
@@ -1770,8 +1771,12 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             int bleed = 0;
             try { bleed = play.Target != null ? play.Target.GetPowerAmount<BleedPower>() : 0; } catch { }
             if (bleed > 0) dmg += DV("Bonus", 3);
-            ZLog.W("blood spike bleed=" + bleed + " dmg=" + dmg);
+            ZLog.W("blood spike bleed=" + bleed + " dmg=" + dmg + " vuln=" + (bleed > 0 ? DV("Vuln", 2) : 0));
             await Hit(ctx, play, play.Target, ScaleDamage((int)(dmg * m), play.Target), "vfx/vfx_attack_slash");
+            if (bleed > 0 && play.Target != null && !play.Target.IsDead)
+            {
+                try { await PowerCmd.Apply<VulnerablePower>(ctx, play.Target, DV("Vuln", 2), Owner.Creature, this, false); } catch { }
+            }
             OnKillBonus(play.Target);
             Sync(ctx);
         }
@@ -2442,18 +2447,31 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 巨化：血肉最大生命 +6 并治疗 3
+    /// 巨化：血肉最大生命 +12 并回复 6；若不在场则召唤（3.3.66：1 费，升级加成长值）
     public sealed class GiantGrowth : ZhijiCard
     {
-        public GiantGrowth() : base(2, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
-        protected override Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        public GiantGrowth() : base(1, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DynamicVar("MaxHp", 12m),
+            new DynamicVar("Heal", 6m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("MaxHp")) DynamicVars["MaxHp"].UpgradeValueBy(4m);
+            if (DynamicVars.ContainsKey("Heal")) DynamicVars["Heal"].UpgradeValueBy(3m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            if (OstyAlive) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + 6); Owner.Osty.HealInternal(3); }
+            int add = DV("MaxHp", 12);
+            int heal = DV("Heal", 6);
+            bool hadOsty = OstyAlive;
+            if (hadOsty) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + add); Owner.Osty.HealInternal(heal); }
+            else await SummonOsty(ctx, add);
             ZhijiPatcher.RewardSummonBuff(Owner);
-            ZLog.W("giant growth +6 max");
+            ZLog.W("giant growth +" + add + " max heal " + heal + " hadOsty=" + hadOsty);
             Sync(ctx);
-            return Task.CompletedTask;
         }
     }
 
@@ -2707,11 +2725,17 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     {
         public SummonGuest() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
         public override bool DotStyle => false;
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Hp", 12m) };
+        // 3.3.66：升级只加生命（12→18），不再同时“费用 -1”——双份升级压过了巨化/加餐的定位。
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Hp")) DynamicVars["Hp"].UpgradeValueBy(6m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await SummonOsty(ctx, Up ? 18 : 12);
-            ZLog.W("summon guest -> osty");
+            await SummonOsty(ctx, DV("Hp", 12));
+            ZLog.W("summon guest -> osty hp=" + DV("Hp", 12));
             Sync(ctx);
             await Task.CompletedTask;
         }
@@ -2736,11 +2760,17 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class GrandBanquet : ZhijiCard
     {
         public GrandBanquet() : base(2, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Hp", 24m) };
+        // 3.3.66：升级只加生命（24→34），不再叠加“费用 -1”；与 SummonGuest 的升级口径统一。
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Hp")) DynamicVars["Hp"].UpgradeValueBy(10m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await SummonOsty(ctx, Up ? 34 : 24);
-            ZLog.W("grand banquet -> osty");
+            await SummonOsty(ctx, DV("Hp", 24));
+            ZLog.W("grand banquet -> osty hp=" + DV("Hp", 24));
             Sync(ctx);
             await Task.CompletedTask;
         }
@@ -2854,7 +2884,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 撕扯：伤害 + 若目标有易伤则额外流血
+    /// 撕扯：伤害 + 若目标有易伤则额外流血并抽 1（3.3.66：配合血刺/龇牙的易伤收益牌）
     public sealed class Tear : ZhijiCard
     {
         public override bool DotStyle => true;
@@ -2875,9 +2905,13 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             await Hit(ctx, play, play.Target, ScaleDamage((int)(DV("Damage", 7) * m), play.Target), "vfx/vfx_attack_slash");
             OnKillBonus(play.Target);
             bool vuln = false;
-            try { vuln = play.Target != null && play.Target.GetPowerAmount<VulnerablePower>() > 0; } catch { }
-            if (vuln) await ApplyBleed(ctx, play.Target, DV("Bleed", 3));
-            ZLog.W("tear vuln=" + vuln);
+            try { vuln = play.Target != null && !play.Target.IsDead && play.Target.GetPowerAmount<VulnerablePower>() > 0; } catch { }
+            if (vuln)
+            {
+                await ApplyBleed(ctx, play.Target, DV("Bleed", 3));
+                try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(ctx, 1, Owner); } catch { }
+            }
+            ZLog.W("tear vuln=" + vuln + " bleed=" + (vuln ? DV("Bleed", 3) : 0) + " draw=" + (vuln ? 1 : 0));
             Sync(ctx);
         }
     }

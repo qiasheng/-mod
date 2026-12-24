@@ -214,6 +214,38 @@ class Program
         int powerCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t));
         Console.WriteLine($"COUNTS cards={cardTypes.Count} relics={relicCount} powers={powerCount}");
 
+        // ---- ID 冲突审计（3.3.66）：吱咿新增/重命名的卡牌、遗物、能力 ID 不得与原版或其它已加载模型相同 ----
+        int idConflicts = 0;
+        var idConflictList = new List<string>();
+        try
+        {
+            var cardIds = new HashSet<string>(cardTypes.Select(t => ((Zhiji.ZhijiCard)Activator.CreateInstance(t)).Id.Entry),
+                StringComparer.OrdinalIgnoreCase);
+            var relicIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t)))
+            {
+                try { relicIds.Add(((RelicModel)Activator.CreateInstance(t)).Id.Entry); } catch { }
+            }
+            var powerIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t)))
+            {
+                try { powerIds.Add(((PowerModel)Activator.CreateInstance(t)).Id.Entry); } catch { }
+            }
+            // 原版 ID 直接从 sts2 程序集的模型类反射（不依赖 ModelDb 初始化，审计进程没有完整运行环境）。
+            var vanillaAsm = typeof(CardModel).Assembly;
+            var vanillaCards = IdSet(vanillaAsm, typeof(CardModel));
+            var vanillaRelics = IdSet(vanillaAsm, typeof(RelicModel));
+            var vanillaPowers = IdSet(vanillaAsm, typeof(PowerModel));
+            Console.WriteLine($"IDCONFLICT refs cards={vanillaCards.Count} relics={vanillaRelics.Count} powers={vanillaPowers.Count}");
+            foreach (var id in cardIds.Where(vanillaCards.Contains)) { idConflicts++; idConflictList.Add("card:" + id); }
+            foreach (var id in relicIds.Where(vanillaRelics.Contains)) { idConflicts++; idConflictList.Add("relic:" + id); }
+            foreach (var id in powerIds.Where(vanillaPowers.Contains)) { idConflicts++; idConflictList.Add("power:" + id); }
+        }
+        catch (Exception e) { Console.WriteLine("IDCONFLICT fail " + e.GetBaseException().Message); }
+        Console.WriteLine("IDCONFLICT conflicts=" + idConflicts
+            + (idConflictList.Count > 0 ? " [" + string.Join(",", idConflictList) + "]" : ""));
+        errors.AddRange(idConflictList.Select(x => "id-conflict:" + x));
+
         // ---- 重名 ----
         var dup = cardTypes
             .Select(t => { var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t); cardsLoc.TryGetValue(c.Id.Entry.ToLowerInvariant() + ".title", out var title); return (id: c.Id.Entry, title); })
@@ -222,7 +254,26 @@ class Program
         foreach (var g in dup) Console.WriteLine("DUP " + g.Key + " -> " + string.Join(",", g.Select(x => x.id)));
         Console.WriteLine("VERSION=" + typeof(Zhiji.ZhijiPatcher).Assembly.GetName().Version);
 
-        bool fail = missTitle + missDesc + missVar + upFail > 0 || errors.Count > 0 || dup.Any();
+        bool fail = missTitle + missDesc + missVar + upFail + idConflicts > 0 || errors.Count > 0 || dup.Any();
         Environment.ExitCode = fail ? 1 : 0;
+    }
+
+    // 从程序集反射某类模型的全部 Id.Entry；实例化失败/无 Id 的类型跳过。
+    static HashSet<string> IdSet(System.Reflection.Assembly a, Type baseType)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in a.GetTypes())
+        {
+            if (t.IsAbstract || !baseType.IsAssignableFrom(t)) continue;
+            try
+            {
+                var inst = Activator.CreateInstance(t);
+                var idObj = inst?.GetType().GetProperty("Id", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(inst);
+                var entry = idObj?.GetType().GetProperty("Entry", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(idObj) as string;
+                if (!string.IsNullOrEmpty(entry)) set.Add(entry);
+            }
+            catch { }
+        }
+        return set;
     }
 }

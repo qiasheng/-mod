@@ -170,6 +170,12 @@ case "${1:-}" in
         run_case desc_bloom "desc:THORN_BLOOM" "desc THORN_BLOOM up=.*vars=\[Damage,Block,Bleed\]" 30
         run_case desc_siphon "desc:SIPHON" "desc SIPHON up=.*vars=\[Damage,Block,Pulse\]" 30
         run_case desc_bank  "desc:BLOOD_BANK" "desc BLOOD_BANK up=.*vars=\[Pulse,MaxHp\]" 30
+        # 3.3.66：召唤成长牌/流血易伤牌的文案与升级变量回归
+        run_case desc_growth "desc:GIANT_GROWTH" "desc GIANT_GROWTH up=.*vars=\[MaxHp,Heal\]" 30
+        run_case desc_summon "desc:SUMMON_GUEST" "desc SUMMON_GUEST up=.*vars=\[Hp\]" 30
+        run_case desc_banquet "desc:GRAND_BANQUET" "desc GRAND_BANQUET up=.*vars=\[Hp\]" 30
+        run_case desc_spike "desc:BLOOD_SPIKE" "desc BLOOD_SPIKE up=.*vars=\[Damage,Bonus,Vuln\]" 30
+        run_case desc_tear  "desc:TEAR" "desc TEAR up=.*vars=\[Damage,Bleed\]" 30
         run_case perf       "t:perf"     "t:perf avg/max"   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30
