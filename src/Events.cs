@@ -1184,7 +1184,7 @@ namespace Zhiji
                         }
                     }
                     catch { }
-                    if (pl.Creature != null) pl.Creature.LoseHpInternal(8, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    if (pl.Creature != null) pl.Creature.LoseHpInternal(8);
                     ZLog.W("red heart opened rib");
                 }
                 Consume(pl);

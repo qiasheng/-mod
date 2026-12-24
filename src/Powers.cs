@@ -227,7 +227,7 @@ namespace Zhiji
                         int oldMax = (int)p.Creature.MaxHp;
                         int newMax = (int)System.Math.Ceiling(oldMax * 0.75);
                         p.Creature.SetMaxHpInternal(newMax);
-                        try { int over = (int)p.Creature.CurrentHp - newMax; if (over > 0) p.Creature.LoseHpInternal(over, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { }
+                        try { int over = (int)p.Creature.CurrentHp - newMax; if (over > 0) p.Creature.LoseHpInternal(over); } catch { }
                         ZLog.W("dinner bell: max hp " + oldMax + " -> " + newMax + " (fragile body)");
                     }
                 }

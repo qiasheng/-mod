@@ -98,7 +98,7 @@ namespace Zhiji
                 C<SanguineDebt>(),
                 C<FeastFork>(),
                 C<Forage>(),
-                C<Brace>(),
+                C<ZhijiBrace>(),
                 C<StrengthOffering>(),
                 C<GreedySearch>(),
                 C<SlitThroat>(),
@@ -284,7 +284,7 @@ namespace Zhiji
             // 3.3.33（W1）：初始牌组 8 -> 12 张：小牌组里"3打3防转起来"太稳，抽到单张强牌概率也过高
             ModelDb.Card<Drive>(),
             ModelDb.Card<PulseAid>(),
-            ModelDb.Card<Brace>(),
+            ModelDb.Card<ZhijiBrace>(),
             ModelDb.Card<FeedGuest>()
             };
             foreach (var c in list) if (c != null) _starter.Add(c);

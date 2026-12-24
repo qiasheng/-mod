@@ -474,7 +474,7 @@ namespace Zhiji
                 ZLog.W("osty summon hp=" + hp + " -> " + cur);
                 try
                 {
-                    Owner.Creature.LoseHpInternal(2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    Owner.Creature.LoseHpInternal(2);
                     ZLog.W("tear flesh -2 (osty)");
                 }
                 catch { }
@@ -499,7 +499,7 @@ namespace Zhiji
                 {
                     // 撕下一块自己的血肉：召唤代价 2 点生命（不吃替身）
                     ZhijiPatcher.BypassStand = true;
-                    Owner.Creature.LoseHpInternal(2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    Owner.Creature.LoseHpInternal(2);
                     ZhijiPatcher.BypassStand = false;
                     ZLog.W("tear flesh -2 (slot " + slot + ")");
                 }
@@ -999,7 +999,7 @@ namespace Zhiji
             if (hpCost > 0)
             {
                 ZhijiPatcher.BypassStand = true;
-                Owner.Creature.LoseHpInternal(hpCost, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                Owner.Creature.LoseHpInternal(hpCost);
                 ZhijiPatcher.BypassStand = false;
             }
             int dmg = ScaleDamage((int)(DV("Damage", 12) * m) + bonus + hpCost / 3, play.Target);
@@ -1363,9 +1363,11 @@ namespace Zhiji
     }
 
     /// 蓄势：按当前搏动获得格挡（搏动越多越硬）
-    public sealed class Brace : ZhijiCard
+    // v0.115.0 游戏新增了原版卡 Brace（CardModel 的 CARD.BRACE），同名会 DuplicateModelException；
+    // 类名决定 ModelId 的 Entry，因此改名 ZhijiBrace（显示名仍为“蓄势”），避免与官方内容冲突。
+    public sealed class ZhijiBrace : ZhijiCard
     {
-        public Brace() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+        public ZhijiBrace() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar(5m, ValueProp.Move) };
 
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
@@ -1604,7 +1606,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         {
             CountUse(play);
             ZhijiPatcher.BypassStand = true;
-            try { Owner.Creature.LoseHpInternal(DV("Hp", 4), MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { }
+            try { Owner.Creature.LoseHpInternal(DV("Hp", 4)); } catch { }
             ZhijiPatcher.BypassStand = false;
             await ApplyBleed(ctx, play.Target, DV("Bleed", 5));
             Sync(ctx);
@@ -1758,7 +1760,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         {
             CountUse(play);
             ZhijiPatcher.BypassStand = true;
-            try { Owner.Creature.LoseHpInternal(DV("Hp", 2), MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { }
+            try { Owner.Creature.LoseHpInternal(DV("Hp", 2)); } catch { }
             ZhijiPatcher.BypassStand = false;
             await ApplyVile(ctx, DV("Vile", 3));
             ZLog.W("vile offering +" + DV("Vile", 3) + " now=" + Owner.Creature.GetPowerAmount<VileThingPower>());
@@ -2166,7 +2168,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
                 if (recoil > 0)
                 {
                     ZhijiPatcher.BypassStand = true;
-                    owner.Creature.LoseHpInternal(recoil, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    owner.Creature.LoseHpInternal(recoil);
                     ZhijiPatcher.BypassStand = false;
                     try { Visuals.Popup("失控！伤害 ×1.5，反噬 " + recoil, new Godot.Color(1f, 0.25f, 0.2f)); } catch { }
                     ZLog.W("unbound rage recoil " + recoil + " (dmg=" + dmg + ")");
@@ -2251,7 +2253,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             CountUse(play);
             int cur = OstyAlive ? (int)Owner.Osty.CurrentHp : 0;
             int spend = System.Math.Min(8, System.Math.Max(0, cur - 1));
-            if (spend > 0) { try { Owner.Osty.LoseHpInternal(spend, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { } }
+            if (spend > 0) { try { Owner.Osty.LoseHpInternal(spend); } catch { } }
             int dmg = System.Math.Max(4, spend * 2);
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
             ZLog.W("pounce spend=" + spend + " dmg=" + dmg);
@@ -2348,7 +2350,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             if (OstyAlive)
             {
                 int cost = System.Math.Min(4, System.Math.Max(0, (int)Owner.Osty.CurrentHp - 1));
-                if (cost > 0) { try { Owner.Osty.LoseHpInternal(cost, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { } }
+                if (cost > 0) { try { Owner.Osty.LoseHpInternal(cost); } catch { } }
                 if (Owner.Osty.IsDead || Owner.Osty.CurrentHp <= 0) draw += 1;
             }
             try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(ctx, draw, Owner); } catch { }
@@ -2381,13 +2383,13 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             if (OstyAlive)
             {
                 lost = System.Math.Max(0, (int)Owner.Osty.CurrentHp / 2);
-                try { Owner.Osty.LoseHpInternal(lost, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { }
+                try { Owner.Osty.LoseHpInternal(lost); } catch { }
             }
             int aoe = System.Math.Max(10, lost);
             var cs = Owner.Creature != null ? Owner.Creature.CombatState : null;
             if (cs != null && cs.Enemies != null)
                 foreach (var e in cs.Enemies)
-                    if (e != null && !e.IsDead) e.LoseHpInternal(aoe, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    if (e != null && !e.IsDead) e.LoseHpInternal(aoe);
             await CreatureCmd.Heal(Owner.Creature, 6, true);
             ZLog.W("sacrifice guest: lost=" + lost + " aoe=" + aoe + " heal 6");
             Sync(ctx);
@@ -2433,10 +2435,10 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         {
             CountUse(play);
             int gained = 0;
-            if (OstyAlive) { gained = System.Math.Max(4, (int)Owner.Osty.CurrentHp); try { Owner.Osty.LoseHpInternal(Owner.Osty.CurrentHp, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { } }
+            if (OstyAlive) { gained = System.Math.Max(4, (int)Owner.Osty.CurrentHp); try { Owner.Osty.LoseHpInternal(Owner.Osty.CurrentHp); } catch { } }
             St.AddFeast(gained);
             ZhijiPatcher.BypassStand = true;
-            Owner.Creature.LoseHpInternal(3, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+            Owner.Creature.LoseHpInternal(3);
             ZhijiPatcher.BypassStand = false;
             ZLog.W("devour guest: feast+" + gained + " selfloss=3");
             Sync(ctx);
@@ -2471,7 +2473,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             CountUse(play);
             await Hit(ctx, play, play.Target, ScaleDamage(DV("Damage", 10), play.Target), "vfx/vfx_attack_slash");
             ZhijiPatcher.BypassStand = true;
-            Owner.Creature.LoseHpInternal(3, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+            Owner.Creature.LoseHpInternal(3);
             ZhijiPatcher.BypassStand = false;
             ZLog.W("unbound bite dmg=" + DV("Damage", 10) + " selfloss=3");
             Sync(ctx);
@@ -2488,7 +2490,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             CountUse(play);
             await Hit(ctx, play, play.Target, ScaleDamage(DV("Damage", 12), play.Target), "vfx/vfx_attack_slash");
             ZhijiPatcher.BypassStand = true;
-            Owner.Creature.LoseHpInternal(2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+            Owner.Creature.LoseHpInternal(2);
             ZhijiPatcher.BypassStand = false;
             if (play.Target != null && play.Target.IsDead) await CreatureCmd.Heal(Owner.Creature, 8, true);
             ZLog.W("unbound gluttony dmg=12 selfloss=2 killheal=" + (play.Target != null && play.Target.IsDead));
@@ -2506,7 +2508,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             int heal = 12;
             await CreatureCmd.Heal(Owner.Creature, heal, true);
             ZhijiPatcher.BypassStand = true;
-            Owner.Creature.LoseHpInternal(3, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+            Owner.Creature.LoseHpInternal(3);
             ZhijiPatcher.BypassStand = false;
             ZLog.W("unbound feast heal=12 selfloss=3");
             Sync(ctx);
@@ -2528,11 +2530,11 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
                 foreach (var e in cs.Enemies)
                     if (e != null && !e.IsDead)
                     {
-                        e.LoseHpInternal(ScaleDamage(dmg, e), MegaCrit.Sts2.Core.ValueProps.ValueProp.Move);
+                        e.LoseHpInternal(ScaleDamage(dmg, e));
                     }
             try { await ApplyVile(ctx, 2); } catch { }
             ZhijiPatcher.BypassStand = true;
-            Owner.Creature.LoseHpInternal(3, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+            Owner.Creature.LoseHpInternal(3);
             ZhijiPatcher.BypassStand = false;
             ZLog.W("unbound roar aoe=" + dmg + " selfloss=3");
             Sync(ctx);

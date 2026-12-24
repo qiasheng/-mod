@@ -233,7 +233,7 @@ namespace Zhiji
                     foreach (var enemy in state.Enemies)
                     {
                         if (enemy == null || enemy.IsDead) continue;
-                        enemy.LoseHpInternal(atk, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                        enemy.LoseHpInternal(atk);
                         st.AddPulse(1);   // 3.3.19：召唤物输出计入搏动，召唤流也能过饥饿
                         st.AddHunger(-1);  // 3.3.20：咬一口也在"进食"，饥饿下降
                         ZLog.W("minion attacked for " + atk + " (hp=" + st.MinionHp + ") pulse+1");
@@ -252,7 +252,7 @@ namespace Zhiji
                     foreach (var enemy in state.Enemies)
                     {
                         if (enemy == null || enemy.IsDead) continue;
-                        enemy.LoseHpInternal(atk2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                        enemy.LoseHpInternal(atk2);
                         st.AddPulse(1);
                         ZLog.W("minion2 attacked for " + atk2 + " (hp=" + st.MinionHp2 + ") pulse+1");
                         break;
@@ -279,7 +279,7 @@ namespace Zhiji
                     {
                         decimal hpBefore = player.Creature.CurrentHp;
                         ZhijiPatcher.BypassStand = true;
-                        player.Creature.LoseHpInternal(loss, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                        player.Creature.LoseHpInternal(loss);
                         ZhijiPatcher.BypassStand = false;
                         // 3.3.21（N1/U9）：引擎会把玩家的 HP 损失钳在 1 —— 自损永远打不死人，
                         // 导致"对爆"流派零风险（玩家只会抓抽卡+直伤）。这里让饥饿真正致命。
@@ -380,14 +380,14 @@ namespace Zhiji
                                 {
                                     if (enV == null || enV.IsDead) continue;
                                     int biteV = System.Math.Max(4, (int)player.Osty.MaxHp / 3);
-                                    enV.LoseHpInternal(biteV, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                    enV.LoseHpInternal(biteV);
                                     ZLog.W("vassal bite=" + biteV);
                                     break;
                                 }
                         }
                         if (st.Vassal && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
                         {
-                            player.Osty.LoseHpInternal(2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                            player.Osty.LoseHpInternal(2);
                             ZLog.W("vassal hunger -2");
                         }
                     }
@@ -404,7 +404,7 @@ namespace Zhiji
                                 {
                                     if (enR == null || enR.IsDead) continue;
                                     int biteR = System.Math.Max(3, (int)player.Osty.MaxHp / 5);
-                                    enR.LoseHpInternal(biteR, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                    enR.LoseHpInternal(biteR);
                                     ZLog.W("resonance bite=" + biteR);
                                     break;
                                 }
@@ -424,7 +424,7 @@ namespace Zhiji
                                 {
                                     if (en == null || en.IsDead) continue;
                                     int bite = System.Math.Max(3, (int)player.Osty.MaxHp / 4);
-                                    en.LoseHpInternal(bite, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                    en.LoseHpInternal(bite);
                                     ZLog.W("command guest bite=" + bite + " max=" + player.Osty.MaxHp);
                                     break;
                                 }
@@ -455,7 +455,7 @@ namespace Zhiji
                 if (unboundBurn && player.Creature != null)
                 {
                     ZhijiPatcher.BypassStand = true;
-                    player.Creature.LoseHpInternal(2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    player.Creature.LoseHpInternal(2);
                     ZhijiPatcher.BypassStand = false;
                     ZLog.W("unbound self burn 2");
                 }
@@ -489,7 +489,7 @@ namespace Zhiji
                 {
                     st.AddPulse(2);
                     ZhijiPatcher.BypassStand = true;
-                    player.Creature.LoseHpInternal(3, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    player.Creature.LoseHpInternal(3);
                     ZhijiPatcher.BypassStand = false;
                     ZLog.W("starvation surge: +2 pulse -3 hp (hunger=" + st.Hunger + ")");
                 }
@@ -625,7 +625,7 @@ namespace Zhiji
                 if (enemy == null || enemy.IsDead) continue;
                 int bleed = enemy.GetPowerAmount<BleedPower>();
                 if (bleed <= 0) continue;
-                enemy.LoseHpInternal(bleed, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                enemy.LoseHpInternal(bleed);
                 // 每回合只掉 1 层，而不是全部掉光
                 try
                 {
@@ -646,7 +646,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.57");
+                ZLog.W("entry build 3.3.58");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -997,7 +997,6 @@ namespace Zhiji
             catch (Exception eEI) { ZLog.W("energy icon patch fail " + eEI.Message); }
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.CardModel", "TryManualPlay", "ManualPlayPrefix");
             TryPatchPrefixEx(harmony, "MegaCrit.Sts2.Core.Entities.Creatures.Creature", "LoseHpInternal", "LoseHpPrefix");
-            TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Entities.Creatures.Creature", "LoseHpInternal", "LoseHpPostfix");
             // 3.3.3：黄金寿衣 —— 流血中的敌人无法回复生命
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Entities.Creatures.Creature", "HealInternal", "HealInternalPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Commands.CardCmd", "Exhaust", "ExhaustPrefix");
@@ -1530,12 +1529,20 @@ namespace Zhiji
                     try
                     {
                         string key = cmdText.Substring(6);
+                        // press:@<节点名> 按节点名称匹配（无文字的图标按钮，如 ConfirmButton）
+                        string nameKey = key.StartsWith("@") ? key.Substring(1) : null;
+                        if (nameKey != null) key = "";
                         var treeP = Godot.Engine.GetMainLoop() as Godot.SceneTree;
                         int hit = 0;
+                        bool NameHas(Godot.Node n, string k)
+                        {
+                            try { return !string.IsNullOrEmpty(k) && n.Name.ToString().ToLowerInvariant().Contains(k); }
+                            catch { return false; }
+                        }
                         bool LabelHas(Godot.Node n, string k)
                         {
-                            if (n is Godot.Label lb && !string.IsNullOrEmpty(lb.Text) && lb.Text.Contains(k)) return true;
-                            if (n is Godot.RichTextLabel rl && !string.IsNullOrEmpty(rl.Text) && rl.Text.Contains(k)) return true;
+                            if (n is Godot.Label lb && !string.IsNullOrEmpty(lb.Text) && lb.Text.ToLowerInvariant().Contains(k)) return true;
+                            if (n is Godot.RichTextLabel rl && !string.IsNullOrEmpty(rl.Text) && rl.Text.ToLowerInvariant().Contains(k)) return true;
                             foreach (var c in n.GetChildren()) { if (LabelHas(c, k)) return true; }
                             return false;
                         }
@@ -1560,19 +1567,49 @@ namespace Zhiji
                             if (n is Godot.BaseButton b && (b.Visible) && !b.Disabled && AncestorsVisible(b))
                             {
                                 string btext = (b as Godot.Button)?.Text;
-                                bool textHit = !string.IsNullOrEmpty(btext) && btext.Contains(key);
-                                bool labelHit = !textHit && LabelHas(b, key);
-                                if (textHit || labelHit)
+                                bool nameHit = nameKey != null && NameHas(b, nameKey);
+                                bool textHit = nameKey == null && !string.IsNullOrEmpty(btext) && btext.ToLowerInvariant().Contains(key);
+                                bool labelHit = nameKey == null && !textHit && LabelHas(b, key);
+                                if (nameHit || textHit || labelHit)
                                 {
                                     b.CallDeferred(Godot.BaseButton.MethodName.EmitSignal, Godot.BaseButton.SignalName.Pressed);
                                     hit++;
-                                    ZLog.W("debug: press hit " + b.GetType().Name + " label=" + labelHit);
+                                    ZLog.W("debug: press hit " + b.GetType().Name + " label=" + labelHit + " name=" + nameHit);
                                 }
                             }
-                            else if (n is Godot.Control ctl && ctl.Visible && AncestorsVisible(ctl) && LabelHas(n, key))
+                            else if (n is Godot.Control ctl && ctl.Visible && AncestorsVisible(ctl)
+                                && ((nameKey != null && NameHas(n, nameKey)) || (nameKey == null && LabelHas(n, key)))
+                                && !(n is Godot.Label) && !(n is Godot.RichTextLabel))
                             {
+                                // v0.115.0 的菜单/确认/免责声明按钮是 NClickableControl（NButton 等）：
+                                // 真实点击走 OnPressHandler -> OnReleaseHandler（内部调用 OnRelease 并发出 Released）。
+                                // 只调 OnRelease 不会触发菜单的 Released 监听。
+                                bool invoked = false;
+                                try
+                                {
+                                    System.Reflection.MethodInfo FindM(Type t0, string name)
+                                    {
+                                        for (var tt = t0; tt != null; tt = tt.BaseType)
+                                        {
+                                            var mi = tt.GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                                            if (mi != null && mi.GetParameters().Length == 0) return mi;
+                                        }
+                                        return null;
+                                    }
+                                    var pressH = FindM(n.GetType(), "OnPressHandler");
+                                    var releaseH = FindM(n.GetType(), "OnReleaseHandler");
+                                    if (pressH != null && releaseH != null)
+                                    {
+                                        pressH.Invoke(n, null);
+                                        releaseH.Invoke(n, null);
+                                        hit++;
+                                        invoked = true;
+                                        ZLog.W("debug: press ctl handlers " + n.GetType().Name);
+                                    }
+                                }
+                                catch (Exception es) { ZLog.W("debug: press handlers fail " + es.Message); }
                                 // 自定义控件（如事件选项 NEventOptionButton）：反射调用 OnRelease/Press
-                                foreach (var mn in new[] { "OnRelease", "Press", "OnPress", "Clicked" })
+                                foreach (var mn in invoked ? new string[0] : new[] { "OnRelease", "Press", "OnPress", "Clicked" })
                                 {
                                     var mi = n.GetType().GetMethod(mn, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
                                     if (mi == null || mi.GetParameters().Length != 0) continue;
@@ -2226,7 +2263,7 @@ namespace Zhiji
                         int nHurt = 0; int.TryParse(cmdText.Substring(5), out nHurt);
                         var plHu = DebugPlayer();
                         if (plHu != null && plHu.Creature != null && nHurt > 0)
-                        { plHu.Creature.LoseHpInternal(nHurt, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); ZLog.W("debug hurt " + nHurt); }
+                        { plHu.Creature.LoseHpInternal(nHurt); ZLog.W("debug hurt " + nHurt); }
                     }
                     catch (Exception eHu) { ZLog.W("debug hurt fail " + eHu.Message); }
                 }
@@ -2292,7 +2329,7 @@ namespace Zhiji
                         {
                             var rmT = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
                             var rT = rmT.OnEnded(false);
-                            ZLog.W("t:endrun returned " + (rT?.GetType().Name ?? "null"));
+                            ZLog.W("t:endrun returned " + rT.GetType().Name + " success=" + rT.success);
                         }
                         else if (which == "pending" && cmT != null)
                         {
@@ -2321,7 +2358,7 @@ namespace Zhiji
                                     if (eH == null || eH.IsDead) continue;
                                     int before = eH.CurrentHp;
                                     // 先扣 10 再回 10：能直观看出治疗是否被拦截
-                                    eH.LoseHpInternal(10, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                    eH.LoseHpInternal(10);
                                     int mid = eH.CurrentHp;
                                     eH.HealInternal(10);
                                     ZLog.W("t:heal enemy hp " + before + " -10 -> " + mid + " +10 -> " + eH.CurrentHp
@@ -2676,7 +2713,7 @@ namespace Zhiji
                     try
                     {
                         var plKM = DebugPlayer();
-                        if (plKM != null && plKM.Osty != null) { plKM.Osty.LoseHpInternal(plKM.Osty.CurrentHp + 1, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); ZLog.W("debug killminion"); }
+                        if (plKM != null && plKM.Osty != null) { plKM.Osty.LoseHpInternal(plKM.Osty.CurrentHp + 1); ZLog.W("debug killminion"); }
                     }
                     catch (Exception eKM) { ZLog.W("killminion fail " + eKM.Message); }
                 }
@@ -3567,7 +3604,7 @@ namespace Zhiji
                             if (loss2 > 0)
                             {
                                 ZhijiPatcher.BypassStand = true;
-                                plF2.Creature.LoseHpInternal(loss2, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                plF2.Creature.LoseHpInternal(loss2);
                                 ZhijiPatcher.BypassStand = false;
                                 if (loss2 >= hpB && !plF2.Creature.IsDead && (int)plF2.Creature.CurrentHp > 0)
                                 {
@@ -3592,7 +3629,7 @@ namespace Zhiji
                         else
                         {
                             ZhijiPatcher.BypassStand = true;
-                            plH.Creature.LoseHpInternal(nH, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                            plH.Creature.LoseHpInternal(nH);
                             ZhijiPatcher.BypassStand = false;
                             ZLog.W("t:hurt " + nH + " -> hp=" + plH.Creature.CurrentHp + "/" + plH.Creature.MaxHp + " dead=" + plH.Creature.IsDead);
                         }
@@ -3611,7 +3648,7 @@ namespace Zhiji
                             {
                                 if (e == null || e.IsDead) continue;
                                 decimal before = e.CurrentHp;
-                                e.LoseHpInternal(nD, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                e.LoseHpInternal(nD);
                                 ZLog.W("t:enemydmg " + nD + " -> " + before + " => " + e.CurrentHp);
                                 kD++;
                             }
@@ -3860,7 +3897,7 @@ namespace Zhiji
                             foreach (var ew in csW.Enemies)
                             {
                                 if (ew == null || ew.IsDead) continue;
-                                ew.LoseHpInternal(999999, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                ew.LoseHpInternal(999999);
                                 nw++;
                             }
                         ZLog.W("debug: win -> killed " + nw);
@@ -5756,8 +5793,10 @@ namespace Zhiji
 
         static decimal _lastStandUsed;
 
-        public static void LoseHpPrefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount)
+        public static void LoseHpPrefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount, bool dryRun)
         {
+            // v0.115.0 起 LoseHpInternal 会被伤害预览以 dryRun=true 调用；预览不得改状态或吸伤害
+            if (dryRun) return;
             _lastStandUsed = 0;
             // 3.3.31：观察 S7 —— 血肉（Osty）受到伤害时记录来源未知的伤害，用于判断 AoE 是否会打到召唤物
             try
@@ -5845,7 +5884,7 @@ namespace Zhiji
                                     var csE2 = plE.Creature != null ? plE.Creature.CombatState : null;
                                     if (csE2 != null && csE2.Enemies != null)
                                         foreach (var en2 in csE2.Enemies)
-                                            if (en2 != null && !en2.IsDead) en2.LoseHpInternal(boom, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                            if (en2 != null && !en2.IsDead) en2.LoseHpInternal(boom);
                                     ZLog.W("vassal death explosion=" + boom);
                                     try
                                     {
@@ -5929,7 +5968,7 @@ namespace Zhiji
                                 var csE = p.Creature != null ? p.Creature.CombatState : null;
                                 if (csE != null && csE.Enemies != null)
                                     foreach (var ee in csE.Enemies)
-                                        if (ee != null && !ee.IsDead) ee.LoseHpInternal(10, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                        if (ee != null && !ee.IsDead) ee.LoseHpInternal(10);
                                 ZLog.W("minion death explosion 10");
                             }
                             catch { }
@@ -5957,7 +5996,7 @@ namespace Zhiji
                                 var csE2 = p.Creature != null ? p.Creature.CombatState : null;
                                 if (csE2 != null && csE2.Enemies != null)
                                     foreach (var ee in csE2.Enemies)
-                                        if (ee != null && !ee.IsDead) ee.LoseHpInternal(10, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                        if (ee != null && !ee.IsDead) ee.LoseHpInternal(10);
                             }
                             catch { }
                         }
@@ -5981,8 +6020,9 @@ namespace Zhiji
             catch { }
         }
 
-        public static void LoseHpPostfix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance)
+        public static void LoseHpPostfix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, bool dryRun)
         {
+            if (dryRun) return;
             try
             {
                 if (!IsOurPlayer(__instance)) return;
@@ -6947,7 +6987,7 @@ namespace Zhiji
                 var rs = rm != null ? rm.DebugOnlyGetState() : null;
                 if (rm == null || rs == null) { ZLog.W("victory: no run state"); return false; }
                 var serialized = rm.OnEnded(true);
-                ZLog.W("victory(" + tag + "): OnEnded(true) -> " + (serialized != null ? "ok" : "null") + " gameOver=" + rm.IsGameOver);
+                ZLog.W("victory(" + tag + "): OnEnded(true) -> " + (serialized.success ? "ok" : "failed") + " gameOver=" + rm.IsGameOver);
                 var screen = MegaCrit.Sts2.Core.Nodes.Screens.GameOverScreen.NGameOverScreen.Create(rs, serialized);
                 var stack = MegaCrit.Sts2.Core.Nodes.Screens.Overlays.NOverlayStack.Instance;
                 if (screen == null || stack == null) { ZLog.W("victory: screen/stack null"); return false; }
@@ -7188,7 +7228,7 @@ namespace Zhiji
                 var rs = rm != null ? rm.DebugOnlyGetState() : null;
                 if (rm == null || rs == null) { ZLog.W("defeat: no run state"); return false; }
                 var serialized = rm.OnEnded(false);
-                ZLog.W("defeat: OnEnded(false) -> " + (serialized != null ? "ok" : "null") + " gameOver=" + rm.IsGameOver);
+                ZLog.W("defeat: OnEnded(false) -> " + (serialized.success ? "ok" : "failed") + " gameOver=" + rm.IsGameOver);
                 var screen = MegaCrit.Sts2.Core.Nodes.Screens.GameOverScreen.NGameOverScreen.Create(rs, serialized);
                 var stack = MegaCrit.Sts2.Core.Nodes.Screens.Overlays.NOverlayStack.Instance;
                 if (screen == null || stack == null) { ZLog.W("defeat: screen/stack null"); return false; }
@@ -7814,7 +7854,7 @@ namespace Zhiji
                 if (st.Debt > 0)
                 {
                     int d = st.Debt; st.Debt = 0;
-                    pl.Creature.LoseHpInternal(d, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                    pl.Creature.LoseHpInternal(d);
                     ZLog.W("feast debt paid hp=" + d);
                 }
                 // 猩红摇篮：回合结束敌人流血≥10 → +5 搏动（3.3.56：补回遗物判断；
@@ -7854,7 +7894,7 @@ namespace Zhiji
                             foreach (var e in cs.Enemies)
                             {
                                 if (e == null || e.IsDead) continue;
-                                e.LoseHpInternal(dmg, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                                e.LoseHpInternal(dmg);
                             }
                         }
                         ZLog.W("revert: heal=" + healAmt + " aoe=" + dmg);
@@ -7898,7 +7938,7 @@ namespace Zhiji
                     return;
                 }
                 if (pl.Relics == null || !pl.Relics.Any(r => r is CrimsonStage)) return;
-                pl.Creature.LoseHpInternal(4m, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                pl.Creature.LoseHpInternal(4m);
                 ZhijiPowers.Sync(pl);
             }
             catch (Exception e) { ZLog.W("endturn fail " + e.Message); }
@@ -8410,8 +8450,8 @@ namespace Zhiji
                     {"drive.title", "驱力"},
                     {"forage.title", "抄掠"},
                     {"forage.description", "造成{Damage}点伤害。\n若目标有易伤：抽1张牌，获得4点[gold]搏动[/gold]；否则获得2点搏动。"},
-                    {"brace.title", "蓄势"},
-                    {"brace.description", "获得{Block}点格挡，每点[gold]搏动[/gold]额外+2格挡（最多+18）。"},
+                    {"zhiji_brace.title", "蓄势"},
+                    {"zhiji_brace.description", "获得{Block}点格挡，每点[gold]搏动[/gold]额外+2格挡（最多+18）。"},
                     {"strength_offering.title", "力量献祭"},{"strengthoffering.title", "力量献祭"},
                     {"strength_offering.description", "消耗至多3点力量：每点换6[gold]搏动[/gold]与2[gold]自助餐[/gold]，并获得{Block}点格挡。\n没有力量时只获得3搏动。"},
                     {"greedy_search.title", "贪婪翻找"},{"greedysearch.title", "贪婪翻找"},

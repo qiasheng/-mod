@@ -410,9 +410,12 @@ namespace Zhiji
         {
             if (!(__instance is ZhijiCard)) return true;
             var t = (Texture2D)null;
+            // v0.115.0：类名 Brace→ZhijiBrace 后 ID 变为 ZHIJI_BRACE；卡图沿用 brace(_up).png
+            string artEntry = __instance.Id.Entry;
+            if (artEntry == "ZHIJI_BRACE") artEntry = "BRACE";
             // 升级后的卡用"_up"版本卡面（金色调 + 发光），让升级有视觉反馈
-            try { if (__instance.IsUpgraded) t = Art.Get(__instance.Id.Entry + "_up"); } catch { }
-            if (t == null) t = Art.Get(__instance.Id.Entry);
+            try { if (__instance.IsUpgraded) t = Art.Get(artEntry + "_up"); } catch { }
+            if (t == null) t = Art.Get(artEntry);
             if (t == null)
             {
                 // 镜像/衍生卡没有独立立绘时，退回主卡立绘，避免奖励界面拿到 null 纹理卡死
