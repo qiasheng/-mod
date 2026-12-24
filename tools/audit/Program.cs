@@ -165,6 +165,29 @@ class Program
             }
         }
 
+        // ---- 遗物图标审计（3.3.64）：RelicIconKey 是否映射到真实本地图、是否有 `_big` ----
+        if (ArtDir != null)
+        {
+            int relicMapped = 0, relicIconMissing = 0, relicNoBig = 0;
+            var missIconList = new List<string>();
+            var noBigList = new List<string>();
+            foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t)).OrderBy(t => t.Name))
+            {
+                RelicModel inst = null;
+                try { inst = (RelicModel)Activator.CreateInstance(t); } catch { }
+                if (inst == null) { missIconList.Add(t.Name + "(noinstance)"); continue; }
+                string rk = null;
+                try { rk = Zhiji.CharPatches.RelicIconKey(inst); } catch { }
+                if (string.IsNullOrEmpty(rk)) { missIconList.Add(t.Name + "(nomap)"); continue; }
+                if (!artFiles.Contains(rk)) { relicIconMissing++; missIconList.Add(t.Name + "->" + rk); continue; }
+                relicMapped++;
+                if (!artFiles.Contains(rk + "_big")) { relicNoBig++; noBigList.Add(t.Name + "->" + rk); }
+            }
+            Console.WriteLine($"RELICART mapped={relicMapped} missing={relicIconMissing} noBig={relicNoBig}"
+                + (missIconList.Count > 0 ? " MISSING[" + string.Join(",", missIconList) + "]" : "")
+                + (noBigList.Count > 0 ? " NOBIG[" + string.Join(",", noBigList) + "]" : ""));
+        }
+
         // ---- 文案/能力/遗物覆盖 ----
         int inline = 0, notes = 0;
         var noteM = asm.GetType("Zhiji.Loc").GetMethod("MechanicNote", BindingFlags.NonPublic | BindingFlags.Static);

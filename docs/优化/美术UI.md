@@ -219,3 +219,54 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 2. 其它遗物本地图在奖励页/商店/详情页（`NRelic.Create` 与 `BigIcon` 路径）的截图确认；`icon_bell` 在 1080p 顶栏和奖励节点中的可读性。
 3. HUD/卡面字号、对比度、色盲可读性系统审计（可做一次原版/模组同屏对照）。
 4. 事件初始页标题、手牌下缘裁切（原版行为）保持观察。
+
+## 10. 第 6 轮（2026-12-25，3.3.64）：红神之心/失控之心专属图标 + 遗物大图统一
+
+### 10.1 范围、备份与数量
+
+- **新增**：`pkg/zhiji/art/icon_redheart.png`（红神之心）、`pkg/zhiji/art/icon_unboundheart.png`（失控之心），均 128×128、8-bit RGBA、带透明圆角外缘。
+- **删除（隐藏测试卡孤儿图，非玩家可见）**：`test_osty_summon.png`、`test_osty_summon_up.png`（代码中的 `TestOstySummon` 已在本轮删除，见审计 R10-02）。删除前已备份到 `/home/firefly/zhiji-art-backup/20261228/removed-test-osty/`（两文件均保留原字节）。
+- **数量（净结果）**：根级 PNG **262**（+2 新图标 −2 测试图）；`_up` **92**；根级文件 **263**；整个 `art/` **866** 个文件；与 3.3.63 相比总数不变、内容换了两张。
+- **许可/来源**：两枚新图标均由本轮用 ImageMagick 7 基本图元程序化绘制（`draw circle/path`），**自有、不使用外部素材**；生成脚本 `tools/art/make-relic-icons.sh`（可重复执行，结果确定）。
+- **不改既有美术**：未覆盖任何已存在的玩家可见贴图；48 张 `_up`/`icon_bell` 等保持 3.3.63 状态。
+- **回滚**：`rm pkg/zhiji/art/icon_redheart.png pkg/zhiji/art/icon_unboundheart.png`；`cp -a /home/firefly/zhiji-art-backup/20261228/removed-test-osty/*.png pkg/zhiji/art/`；或将 `CharPatches.RelicIconKey` 的 RedGodHeart/UnboundHeart 分支恢复为 `vassal_idle`/`icon_bleed`。美术不入 git。
+
+### 10.2 图标设计与生成
+
+| 文件 | 视觉 | 尺寸/大小 | sha256 |
+|---|---|---|---|
+| `icon_redheart.png` | 暗红圆底（`#3a0c0c`/`#7a1010` 描边）+ 金边红心（`#b3121a` 填充、`#e2b53a` 4px 描边）+ 浅粉高光弧 + 金点 | 128×128 RGBA / 7001 B | `defb13f72066130625e632864532eabfdb63446ecbc50964e4680450c608f590` |
+| `icon_unboundheart.png` | 暗紫圆底（`#160a12`/`#3b0f28`）+ 暗紫心（`#3a0f1e`、`#ff4f86` 描边）+ 金色裂缝折线 + 浅粉高光 | 128×128 RGBA / 7935 B | `3ce480808cd51d767c81594e31f17c72dbde0cf28b83a6894d387bea42c559aa` |
+
+- 与 3.3.63 的 `icon_bell.png` 同一视觉语言（暗色圆底 + 金/亮色主体），在 1080p 顶栏 32px 槽位仍能区分：红神之心=金边红心；失控之心=粉色裂心。
+- 生成命令固化在 `tools/art/make-relic-icons.sh`（`ZHIJI_ART` 可指向其它美术目录）；重复执行两次 sha256 一致。
+
+### 10.3 遗物大图与映射（`src/CharPatches.cs`）
+
+- `RelicBigIcon`（详情页大图）改为与 `get_Icon`/`NRelic.Create` 共用 `RelicIconKey`：
+  1. `Art.Get(key + "_big")`；
+  2. 没有 `_big` 则 `Art.Get(key)`（128 小图回退）；
+  3. 仍无且类型在 `Zhiji.*` → `icon_hunger_big`/`icon_hunger` 兜底。
+  之前只有 FleshStilts/CrimsonStage/CrimsonCradle 三件配了 `*_big`，其余 25 件（含 Reapstone/DinnerBell/UnboundHeart/RedGodHeart 等）在详情页统一显示饥饿图。
+- 映射修正：
+  - `BlackNapkin`: `icon_bleed_big` → `icon_bleed`（大图误用为普通图标，顶栏/节点会加载 512 大图）；
+  - `RedGodHeart`: `vassal_idle`（171×300 立绘）→ `icon_redheart`；
+  - `UnboundHeart`: `icon_bleed` → `icon_unboundheart`。
+- 大图覆盖现状（`tools/audit` 新增 `RELICART`）：`mapped=28 missing=0 noBig=8`——没有 `_big` 的 8 件是 DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch，详情页会回退 128 小图。现有本地只有 11 张 `*_big`（512px，部分 256px），本轮不伪造放大。
+
+### 10.4 V2/V1 验证
+
+- **V2（r6b，3.3.64 剪枝版）**：在战斗中用 `relic:red_god_heart`、`relic:unbound_heart` 获得两件遗物后：
+  - `relics: ... RED_GOD_HEART UNBOUND_HEART`；
+  - `shots/r6b-heart-relics.png` / `shots/r6b-relicbar-crop.png`：顶栏末尾依次显示金边红心（红神之心）和粉色裂心（失控之心）；此前同位置分别是 vassal 立绘与血滴；
+  - `shots/r6b-relic-hover.png` 同时保留两枚图标。
+  - **未取到**：遗物详情弹窗的 BigIcon 截图（顶栏鼠标悬停/点击未弹出详情；本轮只验证了映射与文件，BigIcon 视觉留待下一轮）。
+- **V1（tools/audit）**：`RELICART mapped=28 missing=0 noBig=8 NOBIG[DinnerBell->icon_bell,Reapstone->icon_buff_reap,RedGodHeart->icon_redheart,ShadowCloak->icon_buff_dodge_chance,UnboundHeart->icon_unboundheart,VileCrown->icon_vile,VilePurse->icon_vile,VileWatch->icon_vile]`；`ART dir=... files=263 cards=92 baseOwn=92 upOwn=92`。
+- 证据：`evidence/r6b-3.3.64-core/`（含上述截图副本）、`evidence/r6c-3.3.64-core/`（最终构建回归）；`icon_redheart.png`/`icon_unboundheart.png` 由 `read_image` 目视检查，尺寸/通道由 `identify` 确认。
+
+### 10.5 下一轮美术/UI 待办
+
+1. 补 `RelicBigIcon` 的实机截图：优先从奖励页/商店节点或遗物详情弹窗进入；若 128 回退在详情页观感差，再评估是否为 8 件 noBig 遗物做 512 大图（需高分辨率源图或确认接受放大）。
+2. 奖励/商店里的新图标节点（`NRelic.Create` 路径）与 `icon_bell` 一同截图确认。
+3. 新公式 48 张 `_up` 的 V3 逐张风格复核仍待做。
+4. HUD/卡面字号、对比度、色盲可读性系统审计（沿用前轮待办）。

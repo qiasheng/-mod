@@ -6,8 +6,9 @@
 
 - **卡牌（92 个 `ZhijiCard`）**：标题/描述缺失、`{占位符}` 未定义变量、有变量卡的升级变化（`upNoVarChange` 视为提示，不失败）、重名卡。
 - **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
-- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留、机制词条数；遗物 27 个 / 能力 23 个的 Loc 描述缺失。
-- 输出 `AUDIT` / `ART` / `LOC` / `COVER` / `COUNTS` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/重名时为 1。
+- **遗物图标互审（3.3.64 起）**：`RELICART` 行——对每个 `RelicModel` 调用运行时 `CharPatches.RelicIconKey`，检查映射 key 的本地小图是否存在、是否有 `_big` 大图（没有 `_big` 时详情页回退小图）；`missing` 是真正缺图。
+- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留、机制词条数；遗物 28 个 / 能力 23 个的 Loc 描述缺失。
+- 输出 `AUDIT` / `ART` / `RELICART` / `LOC` / `COVER` / `COUNTS` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/重名时为 1。
 
 ## 前置
 

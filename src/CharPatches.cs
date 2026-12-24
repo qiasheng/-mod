@@ -371,14 +371,14 @@ namespace Zhiji
                 case "RationBag": return "icon_hunger";
                 case "OldScythe": return "icon_feast";
                 case "Reapstone": return "icon_buff_reap";
-                case "UnboundHeart": return "icon_bleed";
+                case "UnboundHeart": return "icon_unboundheart";
                 case "SatedStomach": return "icon_feast";
                 case "ShadowCloak": return "icon_buff_dodge_chance";
-                case "RedGodHeart": return "vassal_idle";
+                case "RedGodHeart": return "icon_redheart";
                 case "GuardSigil": return "icon_bleed";
                 case "BloodHourglass": return "icon_bleed";
                 case "VileWatch": return "icon_vile";
-                case "BlackNapkin": return "icon_bleed_big";
+                case "BlackNapkin": return "icon_bleed";
                 default: return null;
             }
         }
@@ -400,21 +400,26 @@ namespace Zhiji
         {
             try
             {
-                string key = null;
-                if (__instance is FleshStilts) key = "icon_stilts_big";
-                else if (__instance is CrimsonStage) key = "icon_stage_big";
-                else if (__instance is CrimsonCradle) key = "icon_cradle_big";
-                if (key == null)
+                // 3.3.64（W4）：详情页大图与顶栏/图标统一走 RelicIconKey：
+                // 优先 {key}_big（512px 现有大图），没有则回退 {key}（128px 本地小图）。
+                // 之前只有 FleshStilts/CrimsonStage/CrimsonCradle 三件有专属大图，其余 25 件
+                // 全部显示同一张 icon_hunger，玩家在遗物详情里看到的是错误图标。
+                var key = RelicIconKey(__instance);
+                if (key != null)
                 {
-                    // 我们自己的 Power 没单独配图时，统一用饥饿图标兜底，避免出现 NO PE 占位图
-                    var tn = __instance.GetType().FullName ?? "";
-                    if (tn.StartsWith("Zhiji.")) key = "icon_hunger";
-                    else return true;
+                    var big = Art.Get(key + "_big");
+                    if (big == null) big = Art.Get(key);
+                    if (big != null) { __result = big; return false; }
                 }
-                var t = Art.Get(key);
-                if (t == null) return true;
-                __result = t;
-                return false;
+                // 兜底：我们自己但未映射到本地图的遗物，用饥饿大图避免 NO PE 占位。
+                var tn = __instance.GetType().FullName ?? "";
+                if (tn.StartsWith("Zhiji."))
+                {
+                    var t = Art.Get("icon_hunger_big");
+                    if (t == null) t = Art.Get("icon_hunger");
+                    if (t != null) { __result = t; return false; }
+                }
+                return true;
             }
             catch { return true; }
         }

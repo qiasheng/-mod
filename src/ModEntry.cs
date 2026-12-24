@@ -695,7 +695,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.63");
+                ZLog.W("entry build 3.3.64");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2712,12 +2712,12 @@ namespace Zhiji
                             {
                                 System.Func<string, Action, string> timeIt = (name, act) =>
                                 {
-                                    long total = 0, max = 0; int n = 20;
+                                    double total = 0, max = 0; int n = 20;
                                     for (int i = 0; i < n; i++)
                                     {
                                         var sw2 = System.Diagnostics.Stopwatch.StartNew();
                                         try { act(); } catch { }
-                                        long ms = sw2.ElapsedMilliseconds;
+                                        double ms = sw2.Elapsed.TotalMilliseconds;
                                         total += ms;
                                         if (ms > max) max = ms;
                                     }
@@ -2733,6 +2733,8 @@ namespace Zhiji
                                 }
                                 parts.Add(timeIt("handRefresh", () => Visuals.RefreshHandValues()));
                                 parts.Add(timeIt("overlay", () => Visuals.SyncOverlayForRoom()));
+                                // 3.3.64（W5）：一次完整 UI 树遍历的未缓存成本；overlay 本身在同帧已命中缓存。
+                                parts.Add(timeIt("uiTop", () => Visuals.ScanUiTopNow()));
                                 parts.Add(timeIt("statPanel", () => Visuals.SyncStatPanel()));
                                 parts.Add(timeIt("eventArt", () => Visuals.EventArtTickPublic()));
                                 parts.Add(timeIt("ostySkin", () => Visuals.UpdateOstySkin()));
@@ -3711,7 +3713,7 @@ namespace Zhiji
                         if (csD != null && csD.Players != null && csD.Players.Count > 0)
                         {
                             var plD = csD.Players[0];
-                            var pilesD = new[] { MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw };
+                            var pilesD = new[] { MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw, MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard };
                             foreach (var ptD in pilesD)
                             {
                                 var pileD = MegaCrit.Sts2.Core.Entities.Cards.CardPile.Get(ptD, plD);
@@ -3726,6 +3728,20 @@ namespace Zhiji
                                     return;
                                 }
                             }
+                            // 3.3.64（测试台）：三堆都没找到时回退到模型原型，保证 desc:<ID> 在任何牌堆状态下都能审计文案。
+                            try
+                            {
+                                foreach (var pD in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                                {
+                                    if (pD == null || pD.Id.Entry != wantD) continue;
+                                    var keysP = string.Join(",", pD.DynamicVars.Keys);
+                                    var txtP = "";
+                                    try { txtP = pD.GetDescriptionForPile(MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand); } catch (Exception eDP) { txtP = "DESC FAIL " + eDP.Message; }
+                                    ZLog.W("desc " + wantD + " up=" + pD.IsUpgraded + " proto=True vars=[" + keysP + "] text=" + txtP.Replace("\n", " / "));
+                                    return;
+                                }
+                            }
+                            catch { }
                             ZLog.W("desc " + wantD + " not found");
                         }
                     }
@@ -6379,8 +6395,7 @@ namespace Zhiji
 
         static readonly Random _redRng = new Random();
 
-        // ===== 形态切换：用引擎原生 CardCmd.Transform 原位替换 =====
-        static bool _transforming;
+        // ===== 形态切换：3.3.64 起只保留 DrawInternal + RedDrawAsync 手牌重建；旧的原位 Transform 队列已删除 =====
         static bool _winResolved;
         static bool _enemyBuffed;   // 本场战斗是否已强化敌人
         // 卡片"数值签名"：费用 + 所有动态数值 + 是否已升级
@@ -6401,49 +6416,8 @@ namespace Zhiji
             = new System.Collections.Generic.Dictionary<object, int>();
         static bool _rebuilding;    // 正在重建红神手牌（期间禁止再替换）
         static int _redHandPending;
-        static int _convertPending;
         static readonly System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Models.CardModel> _exhausting = new System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Models.CardModel>();  // 已排队的重建次数（防重复）   // 本场战斗是否已主动结算过胜利
         static int _poolBuildDepth;  // >0 表示正在构建卡池（此时不过滤，否则 ModelDb 取不到牌）   // 本场战斗是否已主动结算过胜利
-        // 变身后"欠"玩家的幼年牌（entry 队列），回落时原样还回去
-        static readonly System.Collections.Generic.List<string> _kidBacklog = new System.Collections.Generic.List<string>();
-        // 红神牌实例 -> 它的原始幼年牌实例（还原时按原件 Transform，保升级）
-        static readonly System.Collections.Generic.Dictionary<MegaCrit.Sts2.Core.Models.CardModel, MegaCrit.Sts2.Core.Models.CardModel> _redOrigin
-            = new System.Collections.Generic.Dictionary<MegaCrit.Sts2.Core.Models.CardModel, MegaCrit.Sts2.Core.Models.CardModel>();
-        // 正在等待"认领"的原件（Transform 会产生新实例，靠 FIFO 配对）
-        // 延迟执行的转换任务（不在牌堆回调里直接 Transform，避免重入卡死）
-        static readonly System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel[]> _todo
-            = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel[]>();
-
-        public static void QueueTransform(MegaCrit.Sts2.Core.Models.CardModel card, MegaCrit.Sts2.Core.Models.CardModel to)
-        {
-            if (card == null || to == null) return;
-            _todo.Add(new[] { card, to });
-        }
-
-        /// 在安全时机统一执行排队的转换
-        public static void DrainTransforms()
-        {
-            if (_todo.Count == 0) return;
-            var batch = _todo.ToArray();
-            _todo.Clear();
-            int n = 0;
-            foreach (var pair in batch)
-            {
-                try
-                {
-                    var card = pair[0]; var to = pair[1];
-                    if (card == null || to == null) continue;
-                    TransformCard(card, to);
-                    n++;
-                }
-                catch (Exception e) { ZLog.W("drain fail " + e.Message); }
-            }
-            if (n > 0) ZLog.W("drain transforms=" + n);
-        }
-
-        static readonly System.Collections.Generic.Queue<MegaCrit.Sts2.Core.Models.CardModel> _pendingOrigin
-            = new System.Collections.Generic.Queue<MegaCrit.Sts2.Core.Models.CardModel>();
-
         // 安全取模型：取不到就退回到暴食，绝不让异常冒到引擎
         static MegaCrit.Sts2.Core.Models.CardModel SafeCard<T>(MegaCrit.Sts2.Core.Models.CardModel fallback) where T : MegaCrit.Sts2.Core.Models.CardModel
         {
@@ -6467,44 +6441,6 @@ namespace Zhiji
             if (r < 40) return SafeCard<Gluttony>(null);
             if (r < 70) return SafeCard<TheMissing>(SafeCard<Gluttony>(null));
             return SafeCard<BalanceBlade>(SafeCard<Gluttony>(null));
-        }
-
-        // 红神牌 → 对应幼年牌（可逆映射）
-        static MegaCrit.Sts2.Core.Models.CardModel KidFor(MegaCrit.Sts2.Core.Models.CardModel red)
-        {
-            string e = red != null ? red.Id.Entry : "";
-            if (e == "THE_MISSING") return MegaCrit.Sts2.Core.Models.ModelDb.Card<PulseAid>();
-            if (e == "GLUTTONY") return MegaCrit.Sts2.Core.Models.ModelDb.Card<Drive>();
-            return null;   // 收获等特殊牌不还原
-        }
-
-        /// 延后把手里幼年牌原位换成红神牌（Transform 是引擎原生接口，会同步处理节点）
-        public static void ScheduleConvertHand(MegaCrit.Sts2.Core.Entities.Players.Player pl)
-        {
-            try
-            {
-                if (pl == null || _convertPending > 0) return;
-                _convertPending++;
-                var tree = Godot.Engine.GetMainLoop() as Godot.SceneTree;
-                if (tree == null) { _convertPending--; return; }
-                var t = tree.CreateTimer(0.20);
-                t.Timeout += () =>
-                {
-                    try
-                    {
-                        if (ZhijiStore.Of(pl).Form == ZhijiForm.RedGod)
-                        {
-                            ConvertHandToRed(pl);   // 排队
-                            DrainTransforms();      // 立刻执行
-                            Visuals.RefreshHandLayout();
-                        }
-                    }
-                    catch (Exception e) { ZLog.W("sched convert fail " + e.Message); }
-                    finally { _convertPending--; }
-                };
-                ZLog.W("schedule convert in 0.2s");
-            }
-            catch (Exception e) { ZLog.W("schedule convert err " + e.Message); _convertPending = 0; }
         }
 
         /// 红神形态：只往手牌追加红神牌（不删除、不重建，避免 UI 幽灵/卡死）
@@ -6642,52 +6578,6 @@ namespace Zhiji
             _ = RebuildRedHandAsync(pl, count);
         }
 
-        public static void ConvertHandToRed(MegaCrit.Sts2.Core.Entities.Players.Player pl)
-        {
-            try
-            {
-                if (pl == null) return;
-                var hand = MegaCrit.Sts2.Core.Entities.Cards.CardPile.Get(
-                    MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand, pl);
-                if (hand == null) return;
-                int n = 0;
-                foreach (var c in hand.Cards.ToList())
-                {
-                    var z = c as ZhijiCard;
-                    if (c == null || z == null || z.RedGod) continue;
-                    _pendingOrigin.Enqueue(c);
-                    QueueTransform(c, RedFor(pl));
-                    n++;
-                }
-                ZLog.W("hand converted to red: " + n);
-            }
-            catch (Exception e) { ZLog.W("convert hand fail " + e.Message); }
-        }
-
-        static void TransformCard(MegaCrit.Sts2.Core.Models.CardModel card, MegaCrit.Sts2.Core.Models.CardModel replacement)
-        {
-            if (card == null || replacement == null || _transforming) return;
-            try
-            {
-                _transforming = true;
-                var t = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Commands.CardCmd", false) : null;
-                if (t == null) { ZLog.W("transform: no CardCmd"); return; }
-                foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
-                {
-                    if (m.Name != "Transform") continue;
-                    var ps = m.GetParameters();
-                    if (ps.Length != 3) continue;
-                    if (!ps[0].ParameterType.IsInstanceOfType(card)) continue;
-                    object style = ps[2].ParameterType.IsEnum ? System.Activator.CreateInstance(ps[2].ParameterType) : null;
-                    var res = m.Invoke(null, new object[] { card, replacement, style });
-                    ZLog.W("transform " + card.Id.Entry + " -> " + replacement.Id.Entry);
-                    break;
-                }
-            }
-            catch (Exception e) { ZLog.W("transform fail " + e.Message); }
-            finally { _transforming = false; }
-        }
-
         static object _hpInitRun;   // 记录已经做过"开局 72 血"的这次 run，避免每场战斗都重置
 
         static bool HasRelic(MegaCrit.Sts2.Core.Entities.Players.Player p, string entry)
@@ -6735,19 +6625,7 @@ namespace Zhiji
                     }
                     return;
                 }
-                if (__instance.Type != MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand) return;
-                var p = card.Owner;
-                if (p == null || p.Character == null || p.Character.Id.Entry != "ZHIJI") return;
-                // 红神牌进入手牌：认领它对应的原件
-                var zrNew = card as ZhijiCard;
-                if (zrNew != null && zrNew.RedGod && _pendingOrigin.Count > 0)
-                {
-                    var origin = _pendingOrigin.Dequeue();
-                    if (origin != null) { _redOrigin[card] = origin; ZLog.W("map " + card.Id.Entry + " <- " + origin.Id.Entry); }
-                }
-                var zc = card as ZhijiCard;
-                var zstate = ZhijiStore.Of(p);
-                // 红神手牌统一由回合开始重建（RebuildRedHand），这里不再逐张替换
+                // 手牌入口不再做逐张替换：红神手牌统一由回合开始的 DrawInternal/RedDrawAsync 重建。
             }
             catch (Exception e) { ZLog.W("pair hook fail " + e.Message); }
         }
@@ -7936,8 +7814,6 @@ namespace Zhiji
                     if (plG == null || plG.Character == null || plG.Character.Id.Entry != "ZHIJI") return;
                 }
                 catch { return; }
-                _redOrigin.Clear();
-                _pendingOrigin.Clear();
                 // 敌人基础血量缓存按场次存活：不清会一直持有旧战斗的 Creature（内存泄漏）
                 try { _enemyBaseHp.Clear(); } catch { }
                 _winResolved = false;
@@ -8147,7 +8023,6 @@ namespace Zhiji
                     }
                 }
                 catch { }
-                try { DrainTransforms(); } catch { }
                 try { Visuals.CleanupDeadEnemies(); } catch { }
                 if (st.Form != ZhijiForm.RedGod) return;
                 // 大招结束后：点击结束回合 → 回落幼年，造成一段伤害 + 回血
@@ -8291,7 +8166,6 @@ namespace Zhiji
                     // 非吱咿角色：不跑任何吱咿回合逻辑
                     try { if (pl.Character == null || pl.Character.Id.Entry != "ZHIJI") return; } catch { return; }
                     if (!_enemyBuffed) { _enemyBuffed = true; ApplyEnemyBuff(pl); }
-                    DrainTransforms();
                     Visuals.CleanupDeadEnemies();
                     var st = ZhijiStore.Of(pl);
                     if (st.Form == ZhijiForm.RedGod)

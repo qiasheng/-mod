@@ -13,6 +13,10 @@
 #   tools/v2.sh stop                     关闭并删除容器
 #   tools/v2.sh status                   容器与日志状态
 #   tools/v2.sh audit                    运行 tools/audit 反射/文案/卡图审计（V1，不进容器）
+#   tools/v2.sh oldsave ...              合成/修改隔离存档（转调 tools/oldsave.py，见 --help）
+#   tools/v2.sh regress [报告文件]        在当前会话跑固定回归序列（poolsizes/descallall/state/desc/tips/
+#                                        t:perf/t:mem/relics），每条按日志正则判定 PASS/FAIL 并写报告；
+#                                        有 FAIL 时退出码非 0。默认报告 testenv/evidence/regress-<session>-<时间>.txt
 #
 # 约定的日志/命令路径（容器内隔离 HOME = saves/<profile>）：
 #   <profile>/.local/share/SlayTheSpire2/zhiji_cmd
@@ -120,8 +124,51 @@ case "${1:-}" in
         shift
         ( cd "$ROOT" && "$DOTNET" run --project tools/audit -c Release -- "$@" )
         ;;
+    oldsave)
+        shift
+        python3 "$ROOT/tools/oldsave.py" --testenv "$TESTENV" "$@"
+        ;;
+    regress)
+        shift
+        need_profile
+        [ -f "$GAMELOG" ] || die "game not running: $GAMELOG missing（先 start，并确认进入 run）"
+        out="${1:-$TESTENV/evidence/regress-$SESSION-$(date +%Y%m%d-%H%M%S).txt}"
+        mkdir -p "$(dirname "$out")"
+        fail=0
+        {
+            echo "# zhiji V2 regress session=$SESSION profile=$PROFILE_NAME $(date '+%F %T')"
+            grep -E "entry build" "$GAMELOG" | tail -n 1 || true
+        } > "$out"
+        # 读档后 Loc.Ensure("cards") 会稍晚一点构建机制词条（r6c 实测 room entered 后 ~11s）；
+        # tips 命令依赖 MechanicNotes，先等它就位（已存在则立即返回）。
+        if ! grep -q "loc cards mechanic notes=" "$GAMELOG"; then
+            cmd_wait "loc cards mechanic notes=" 40 "$GAMELOG" 0 >/dev/null 2>&1 || true
+        fi
+        run_case() {
+            local name="$1" cmdtext="$2" pat="$3" timeout="${4:-40}"
+            local skip line
+            skip=$(wc -l < "$GAMELOG")
+            printf '%s' "$cmdtext" > "$CMD"
+            if line=$(cmd_wait "$pat" "$timeout" "$GAMELOG" "$skip"); then
+                printf 'PASS %-12s | %s\n' "$name" "$line" | tee -a "$out"
+            else
+                printf 'FAIL %-12s | %s\n' "$name" "$cmdtext" | tee -a "$out"
+                fail=1
+            fi
+        }
+        run_case poolsizes  "poolsizes"  "poolsizes cards="  30
+        run_case descallall "descallall" "descallall cards=.* bad=0" 60
+        run_case state      "state"      "state form="       30
+        run_case desc       "desc:GLEAN" "desc GLEAN up="   30
+        run_case tips       "tips:GLEAN" "tips GLEAN cards=1 withTips=1" 30
+        run_case perf       "t:perf"     "t:perf avg/max"   60
+        run_case mem        "t:mem"      "t:mem fps="       60
+        run_case relics     "relics"     "relics: "         30
+        if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
+        exit "$fail"
+        ;;
     *)
-        sed -n '2,24p' "$0"
+        sed -n '2,23p' "$0"
         exit 2
         ;;
 esac

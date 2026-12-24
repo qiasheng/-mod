@@ -129,9 +129,7 @@ namespace Zhiji
                     if (ms != null && GodotObject.IsInstanceValid(ms) && ms.Visible) uiOnTop = true;
                 }
                 catch { }
-                if (PileScreenVisible(tree.Root, 0)) uiOnTop = true;
-                if (ShopScreenVisible(tree.Root, 0)) uiOnTop = true;
-                if (OverlayScreenVisible(tree.Root, 0)) uiOnTop = true;
+                if ((CurrentUiLayers() & (UiLayerFlags.Pile | UiLayerFlags.Shop | UiLayerFlags.Overlay)) != 0) uiOnTop = true;
                 _sceneSprites.RemoveAll(sp => sp == null || !GodotObject.IsInstanceValid(sp));
                 foreach (var sp in _sceneSprites) sp.Visible = !uiOnTop;
             }
@@ -150,36 +148,79 @@ namespace Zhiji
             "NRewardsScreen"
         };
 
-        static bool OverlayScreenVisible(Node n, int depth)
+        [Flags]
+        enum UiLayerFlags { None = 0, Pile = 1, Shop = 2, Overlay = 4 }
+
+        // 3.3.64（W5）：一次 UI 树遍历同时得到牌堆/商店/全屏覆盖层状态，并按引擎帧缓存。
+        // 0.25s 的调试 pump 会连续调用 TickSceneCharacters/SyncOverlayForRoom/SyncOverlayForUI，
+        // 之前各自遍历整棵 UI 树（每拍最多 6 次）；现在每拍 1 次、同帧共享。
+        static readonly Dictionary<Type, UiLayerFlags> _uiLayerByType = new Dictionary<Type, UiLayerFlags>();
+        static UiLayerFlags _uiScanResult;
+        static ulong _uiScanFrame = ulong.MaxValue;
+
+        static UiLayerFlags UiLayerOfType(Type t)
         {
-            if (n == null || depth > 16) return false;
+            if (_uiLayerByType.TryGetValue(t, out var f)) return f;
+            f = UiLayerFlags.None;
+            string tn = t.Name;
+            if (tn == "NCardPileScreen") f = UiLayerFlags.Pile;
+            else if (tn.Contains("MerchantInventory")) f = UiLayerFlags.Shop;
+            else
+            {
+                foreach (var want in _fullScreenNames)
+                    if (tn == want) { f = UiLayerFlags.Overlay; break; }
+            }
+            _uiLayerByType[t] = f;
+            return f;
+        }
+
+        static UiLayerFlags ScanUiLayers(Node n, int depth)
+        {
+            if (n == null || depth > 16) return UiLayerFlags.None;
+            UiLayerFlags flags = UiLayerFlags.None;
             try
             {
-                if (n is CanvasItem ci && ci.Visible)
+                // 3.3.64：父节点不可见 → 整棵子树不可见（与 SyncUiOcclusion 的 FindVisibleUi 同一剪枝思路）。
+                // 旧写法不剪枝，完整扫描在战斗场景约 2.7ms/次；剪枝后隐藏界面不再被子树遍历拖累。
+                if (n is CanvasItem self && !self.Visible) return UiLayerFlags.None;
+                var layer = UiLayerOfType(n.GetType());
+                if (layer != UiLayerFlags.None)
                 {
-                    var tn = n.GetType().Name;
-                    foreach (var want in _fullScreenNames)
-                        if (tn == want) return true;
+                    var ci = n as CanvasItem;
+                    if (layer == UiLayerFlags.Pile)
+                    {
+                        if (ci != null && ci.IsVisibleInTree()) flags |= UiLayerFlags.Pile;
+                    }
+                    else if (ci != null && ci.Visible) flags |= layer;
                 }
             }
             catch { }
-            foreach (var c in n.GetChildren())
-                if (OverlayScreenVisible(c, depth + 1)) return true;
-            return false;
+            foreach (var c in n.GetChildren()) flags |= ScanUiLayers(c, depth + 1);
+            return flags;
         }
 
-        static bool ShopScreenVisible(Node n, int depth)
+        // 同一帧内复用结果；t:perf 用 ScanUiTopNow() 量未缓存的真实成本。
+        static UiLayerFlags CurrentUiLayers()
         {
-            if (n == null || depth > 14) return false;
+            var tree = Engine.GetMainLoop() as SceneTree;
+            if (tree == null) return UiLayerFlags.None;
+            ulong frame = Engine.GetProcessFrames();
+            if (frame != _uiScanFrame)
+            {
+                _uiScanFrame = frame;
+                _uiScanResult = ScanUiLayers(tree.Root, 0);
+            }
+            return _uiScanResult;
+        }
+
+        public static void ScanUiTopNow()
+        {
             try
             {
-                var tn = n.GetType().Name;
-                if (tn.Contains("MerchantInventory") && n is CanvasItem ci && ci.Visible) return true;
+                var tree = Engine.GetMainLoop() as SceneTree;
+                if (tree != null) ScanUiLayers(tree.Root, 0);
             }
             catch { }
-            foreach (var c in n.GetChildren())
-                if (ShopScreenVisible(c, depth + 1)) return true;
-            return false;
         }
 
         static void WalkScene(Node n)
@@ -1038,31 +1079,13 @@ namespace Zhiji
 
         static bool _overlayWanted;
 
-        static bool PileScreenVisible(Node n, int depth)
-        {
-            if (n == null || depth > 10) return false;
-            try
-            {
-                if (n.GetType().Name == "NCardPileScreen")
-                {
-                    var ci = n as CanvasItem;
-                    if (ci != null && ci.IsVisibleInTree()) return true;
-                }
-                foreach (var c in n.GetChildren()) if (PileScreenVisible(c, depth + 1)) return true;
-            }
-            catch { }
-            return false;
-        }
-
         /// 打开抽牌/弃牌/消耗堆界面时，把自己的立绘藏起来，避免盖住 UI
         public static void SyncOverlayForUI()
         {
             try
             {
                 if (_overlay == null || !GodotObject.IsInstanceValid(_overlay)) return;
-                var tree = Engine.GetMainLoop() as SceneTree;
-                if (tree == null) return;
-                bool pile = PileScreenVisible(tree.Root, 0);
+                bool pile = (CurrentUiLayers() & UiLayerFlags.Pile) != 0;
                 if (pile)
                 {
                     if (_overlay.Visible) { _overlay.Visible = false; ZLog.W("overlay hidden (pile screen)"); }
@@ -1113,8 +1136,7 @@ namespace Zhiji
                 {
                     var msTop = MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.Instance;
                     if (msTop != null && GodotObject.IsInstanceValid(msTop) && msTop.Visible) uiTop = true;
-                    var treeTop = Engine.GetMainLoop() as SceneTree;
-                    if (!uiTop && treeTop != null && (PileScreenVisible(treeTop.Root, 0) || OverlayScreenVisible(treeTop.Root, 0))) uiTop = true;
+                    if (!uiTop && (CurrentUiLayers() & (UiLayerFlags.Pile | UiLayerFlags.Overlay)) != 0) uiTop = true;
                 }
                 catch { }
                 if (showRoom && !uiTop)

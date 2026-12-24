@@ -1928,23 +1928,6 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
 
-    // 测试用：尝试召唤原版 Osty（验证能否复用骨妹召唤系统）
-    public sealed class TestOstySummon : ZhijiCard
-    {
-        public TestOstySummon() : base(0, CardType.Skill, CardRarity.Common, TargetType.Self, false) { }
-        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
-        {
-            try
-            {
-                var res = await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, 6m, this);
-                ZLog.W("test osty summon amount=" + (res != null ? res.Amount.ToString() : "null") + " hp=" + (Owner.Osty != null ? Owner.Osty.CurrentHp.ToString() : "-"));
-            }
-            catch (Exception e) { ZLog.W("test osty fail " + e.GetBaseException().Message); }
-            await Task.CompletedTask;
-        }
-    }
-
-
     /// 疾影（能力）：本场战斗闪避概率提高
     public sealed class DodgeInstinct : ZhijiCard
     {
