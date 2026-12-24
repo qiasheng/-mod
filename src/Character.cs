@@ -96,6 +96,7 @@ namespace Zhiji
                 C<BloodBank>(),
                 C<GluttonRite>(),
                 C<ReapRite>(),
+                C<Glean>(),
                 C<ThornBloom>(),
                 C<Nourish>(),
                 C<SanguineDebt>(),

@@ -463,13 +463,13 @@ namespace Zhiji
                 }
             }
             catch { }
-            // 旧镰刀：每场战斗第一次回合开始，收割 +10
+            // 旧镰刀：每场战斗第一次回合开始，收割 +15（3.3.62：10→15，配合收割流补强）
             try
             {
                 if (player.Relics != null && player.Relics.Any(r => r is OldScythe) && !ZhijiStore.Once(player, "old_scythe"))
                 {
-                    st.Reap = System.Math.Min(100, st.Reap + 10);
-                    ZLog.W("old scythe +10 reap (" + st.Reap + ")");
+                    st.Reap = System.Math.Min(100, st.Reap + 15);
+                    ZLog.W("old scythe +15 reap (" + st.Reap + ")");
                 }
             }
             catch { }
@@ -653,7 +653,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.61");
+                ZLog.W("entry build 3.3.62");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -8589,8 +8589,10 @@ namespace Zhiji
                     {"vile_resonance.description", "获得 1 层【卑贱共鸣】：每张卑贱卡额外 +1 层（升级 2）。"},
                     {"feast_fork.title", "血叉"},
                     {"feast_fork.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]；\n回复 3 点生命，另有等同于流血层数的治疗。"},
+                    {"glean.title", "拾穗"},
+                    {"glean.description", "造成{Damage}点伤害。\n获得{Reap}点[gold]收割[/gold]。"},
                     {"reap_scythe.title", "收割之镰"},
-                    {"reap_scythe.description", "消耗全部[gold]收割[/gold]值，造成其一半数值的伤害（至少4，最多60）。升级：费用 -1 且伤害 +35%。"},
+                    {"reap_scythe.description", "消耗全部[gold]收割[/gold]值，造成其 3/4 的伤害（至少 6，最多 75）。升级：费用 -1 且伤害 +35%。"},
                     {"blood_rain.title", "血雨"},
                     {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。"},
                     {"blood_vessel.title", "血之容器"},
@@ -8744,7 +8746,7 @@ namespace Zhiji
                     {"the_missing.title", "存在的缺失"},
                     {"the_missing.description", "对所有敌人造成{Damage}点伤害。\n消耗[gold]自助餐[/gold]增伤。\n命中：6层[gold]流血[/gold]，获得3点力量；每击杀一个敌人获得2点[gold]自助餐[/gold]。"},
                     {"flesh_rend.title", "血肉撕裂"},
-                    {"flesh_rend.description", "造成{Damage}点伤害（两段），每段回复2点生命。\n击杀：获得2点[gold]自助餐[/gold]。"},
+                    {"flesh_rend.description", "造成{Damage}点伤害（两段），每段回复2点生命。\n消耗[gold]自助餐[/gold]增伤（两段均计入）。\n击杀：获得2点[gold]自助餐[/gold]。"},
                     {"flesh_wall.title", "血肉壁障"},
                     {"flesh_wall.description", "获得{Block}点格挡，回复{Heal}点生命，给予全体敌人{Bleed}层[gold]流血[/gold]。"},
                     {"balance_blade.title", "均衡之刃"},
@@ -8787,7 +8789,7 @@ namespace Zhiji
                     {"unbound_heart.title", "失控之心"},
                     {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤（最多 10）。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；每回合开始若【[gold]血肉[/gold]】不在场则自动复活（持有红神之心时：每场首次免费，之后每次消耗 2 [gold]自助餐[/gold]）。"},
                     {"old_scythe.title", "旧镰刀"},
-                    {"old_scythe.description", "每场战斗开始时，获得 10 点[gold]收割[/gold]值。"},
+                    {"old_scythe.description", "每场战斗第一次回合开始时，获得 15 点[gold]收割[/gold]值。"},
                     {"ration_bag.title", "干粮袋"},
                     {"ration_bag.description", "战斗开始时：[gold]饥饿[/gold] -20，回复 4 点生命。"},
                     {"war_sigil.title", "战纹章"},

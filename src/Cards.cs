@@ -1144,7 +1144,7 @@ namespace Zhiji
         public ReapRite() : base(2, CardType.Skill, CardRarity.Rare, TargetType.Self) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
         {
-            new DynamicVar("Reap", 25m),
+            new DynamicVar("Reap", 30m),
             new DynamicVar("Draw", 1m)
         };
         protected override void OnCustomUpgrade()
@@ -2103,6 +2103,33 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
 
+    /// 拾穗（收割流入口）：小额伤害 + 稳定收割
+    // 3.3.62（第 4 轮）：幼年收割原本只有稀有「丰收仪典」与遗物「旧镰刀」两个来源，
+    // 每次战斗重置后很难把收割攒到可兑现的数值；补一张普通攻击作为可重复的入口。
+    public sealed class Glean : ZhijiCard
+    {
+        public Glean() : base(1, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DamageVar(6m, ValueProp.Move),
+            new DynamicVar("Reap", 10m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Reap")) DynamicVars["Reap"].UpgradeValueBy(5m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await Hit(ctx, play, play.Target, ScaleDamage(DV("Damage", 6), play.Target), "vfx/vfx_attack_slash");
+            OnKillBonus(play.Target);
+            GainReap(DV("Reap", 10));
+            ZLog.W("glean dmg=" + DV("Damage", 6) + " reap=" + St.Reap);
+            Sync(ctx);
+        }
+    }
+
+
     /// 收割之镰：消耗全部收割值，换取伤害
     public sealed class ReapScythe : ZhijiCard
     {
@@ -2112,7 +2139,9 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             CountUse(play);
             int reap = St.Reap;
             St.Reap = 0;
-            int dmg = System.Math.Max(4, System.Math.Min(60, reap / 2));
+            // 3.3.62：兑现系数由 1/2（上限 60）提高到 3/4（上限 75），下限 4→6。
+            // 配合新入口「拾穗」后，幼年收割 1 点收割≈0.75 伤害，满 100 时 2 费 75（升级 1 费 101）。
+            int dmg = System.Math.Max(6, System.Math.Min(75, reap * 3 / 4));
             bool mask = Up;
             if (mask) dmg = (int)(dmg * 1.35f);
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");

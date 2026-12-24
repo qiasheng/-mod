@@ -2,11 +2,13 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.61**（2026-12-25，5 天优化第 3 轮）。
+> 当前版本：**3.3.62**（2026-12-25，5 天优化第 4 轮）。
 
 ## 0. 备份与回滚
 
 - 基线备份：`/home/firefly/zhiji-art-backup/20261224/art/`（816 个文件，来源为 3.3.58 时点的 `pkg/zhiji/art/`）。
+- 最近全量基线：`/home/firefly/zhiji-art-backup/20261225/art/`（3.3.61 新增 47 张 `_up` 后的 863 个文件）。
+- 第 4 轮派生源备份：`/home/firefly/zhiji-art-backup/20261226/sources/`（`harvest.png`、`reap_rite.png` 与 `sha256.txt`；本轮只新增 2 个文件，未改源图）。
 - 恢复方式（仅本地）：`rsync -a /home/firefly/zhiji-art-backup/20261224/art/ /home/firefly/zhiji-project/pkg/zhiji/art/`（或 `cp -a`），不经过 git。
 - 本轮（3.3.59）**未修改/新增/删除任何美术文件**，因此无需从备份恢复；上表备份仍为最新基线。
 - 后续修改美术前，先在 `/home/firefly/zhiji-art-backup/` 下新建日期目录（如 `20261226/art/`）备份，再改本地 `pkg/zhiji/art/`，并在本文件记录变更范围。
@@ -123,3 +125,38 @@
 - **HUD 字体/对比度**：`_statLabel` 26px、`Color(1,0.92,0.92,0.95)`、8px 黑色描边 0.85；`_thoughtLabel` 24px 粉色；截图可读，未改。
 - **开饭铃图标**：`RelicKey` 复用原版 `calling_bell`（`DinnerBell` 映射），与饥饿相关遗物图标一致，未新增本地图；V2 截图 HUD 中可见。
 - **证据**：`/home/firefly/zhiji-testenv/evidence/r3-3.3.61/`（`r3c/` 最终冒烟）、`shots/r3b-*.png`；审计 §1.8、参数 §303。
+
+## 8. 第 4 轮（2026-12-25，3.3.62）：新卡「拾穗」卡图
+
+### 8.1 范围与备份
+
+- **只新增 2 个文件**：`pkg/zhiji/art/glean.png`、`pkg/zhiji/art/glean_up.png`；未修改、未删除任何既有美术；`anim/`、`transform/`、`transform_back/` 未动。
+- **源图未改**：派生源为本地 `harvest.png`（sha256 `99654508b6f68aa68818...`），`harvest_up.png` 等既有图未动；另把 `harvest.png`/`reap_rite.png` 复制到 `/home/firefly/zhiji-art-backup/20261226/sources/` 并写 `sha256.txt`，保留完整基线 `/home/firefly/zhiji-art-backup/20261225/art/`。
+- **数量**：根级 PNG 259→**261**（其中 `_up` 92→**93**）；根级文件 260→**262**；整个 `art/` 863→**865**。
+- **许可/来源**：全部由项目本地既有资产派生（自己的素材），未使用外部素材；来源与修改范围记录于此；美术资源仍**不提交 git**。
+- **回滚**：`rm pkg/zhiji/art/glean.png pkg/zhiji/art/glean_up.png`；或从 `20261225/art` 全量恢复（不含这两张）。
+
+### 8.2 生成方式（可复现）
+
+```bash
+A=/home/firefly/zhiji-project/pkg/zhiji/art
+# 基础图：harvest.png 水平翻转 + 提亮/降饱和 + 暖金着色（与红色的「收获」区分，贴近收割流的金色）
+magick "$A/harvest.png" -flop -modulate 118,90,105 -fill '#e8b020' -colorize 22% "$A/glean.png"
+# 升级图：沿用 3.3.61 的统一升级公式
+magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/glean_up.png"
+```
+
+`CharPatches.ArtCandidates("GLEAN", up)` 的首选即 `glean(_up)`，因此新卡不需要额外 alias；缺图时仍会退回既有 `zhiji_idle`/`drive` 链。
+
+### 8.3 验证
+
+- **V1（tools/audit）**：`ART dir=... files=262 cards=93 baseOwn=93 baseFallback=0 baseMissing=0 upOwn=93 upFallback=0 upMissing=0`；`AUDIT cards=93 ... upTested=72 upFail=0`。
+- **V2（session r4）**：`shots/r4-glean-hand.png`——右侧手牌可见「拾穗」橙金锁链镰刀卡图（与红色「收获」、金色「丰收仪典」可区分），费用 1、标题与描述正常；`shots/r4-glean-hover2.png`——悬停「搏动」显示机制词条窗（【空放】【搏动】）。
+- **未做**：Glean 升级卡面（`glean_up.png`）的游戏内截图；47+2 张图与既有 45 张独立升级图的风格逐张复核；开饭铃等复用原版图标的自绘。
+
+### 8.4 下一轮美术/UI 待办（沿用）
+
+1. 47+2 张批量/派生图风格抽查；`glean_up.png` 实际卡面 V2/V3 截图。
+2. 开饭铃（DinnerBell）图标复用原版 `calling_bell`，评估自绘。
+3. HUD/卡面字号与对比度系统审计；更多卡牌本体词条窗截图。
+4. 事件初始页标题、手牌下缘裁切（前轮已判定为原版 `HandPosHelper` 行为，不改）保持观察。
