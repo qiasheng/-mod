@@ -394,47 +394,64 @@ namespace Zhiji
         // 卡图：优先用 mod 自带贴图
         static readonly System.Collections.Generic.HashSet<string> _noArtIds = new System.Collections.Generic.HashSet<string>();
 
+        // 3.3.61：卡图候选链收敛成纯函数，运行时与 tools/audit 共用同一份映射，避免审计与实现漂移。
+        // 顺序：{ID}_up（仅升级）→ {ID} → 旧 alias/通用图 → drive → zhiji_idle。
+        public static System.Collections.Generic.List<string> ArtCandidates(string id, bool upgraded)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            if (string.IsNullOrEmpty(id)) return list;
+            // v0.115.0：类名 Brace→ZhijiBrace 后 ID 变为 ZHIJI_BRACE；卡图沿用 brace(_up).png
+            string entry = id == "ZHIJI_BRACE" ? "BRACE" : id;
+            entry = entry.ToLowerInvariant();
+            if (upgraded) list.Add(entry + "_up");
+            list.Add(entry);
+            // 镜像/衍生卡没有独立立绘时，退回主卡立绘，避免奖励界面拿到 null 纹理卡死
+            string alias = null;
+            switch (id)
+            {
+                case "DRIVE_GUARD": alias = "drive"; break;
+                case "PULSE_STRIKE": alias = "pulse_aid"; break;
+                case "ESCAPE_COVER": alias = "escape"; break;
+                case "HUNGER_FEAST": alias = "hunger_feast"; break;
+                case "BLOODBANK": alias = "suture"; break;
+                case "GLUTTONRITE": alias = "hunger_feast"; break;
+                case "REAPRITE": alias = "gluttony"; break;
+                case "THORNBLOOM": alias = "drive"; break;
+                case "NOURISH": alias = "suture"; break;
+                case "SANGUINEDEBT": alias = "siphon"; break;
+                case "FEASTFORK": alias = "hunger_feast"; break;
+                case "REND": case "FLESH_REND": alias = "gluttony"; break;
+                case "FLESHWALL": case "FLESH_WALL": alias = "suture"; break;
+                case "BALANCEBLADE": case "BALANCE_BLADE": alias = "drive"; break;
+                default: alias = "zhiji_idle"; break;
+            }
+            if (!string.IsNullOrEmpty(alias) && !list.Contains(alias)) list.Add(alias);
+            // 3.3.35：兜底链——衍生/两用卡如果没有独立立绘，依次退回通用图，
+            // 避免"卡面空白但仍占位"（玩家反馈：有概率出现一张空白牌）
+            if (!list.Contains("drive")) list.Add("drive");
+            if (!list.Contains("zhiji_idle")) list.Add("zhiji_idle");
+            return list;
+        }
+
         public static bool CardPortrait(CardModel __instance, ref Texture2D __result)
         {
             if (!(__instance is ZhijiCard)) return true;
             var t = (Texture2D)null;
-            // v0.115.0：类名 Brace→ZhijiBrace 后 ID 变为 ZHIJI_BRACE；卡图沿用 brace(_up).png
-            string artEntry = __instance.Id.Entry;
-            if (artEntry == "ZHIJI_BRACE") artEntry = "BRACE";
-            // 升级后的卡用"_up"版本卡面（金色调 + 发光），让升级有视觉反馈
-            try { if (__instance.IsUpgraded) t = Art.Get(artEntry + "_up"); } catch { }
-            if (t == null) t = Art.Get(artEntry);
-            if (t == null)
+            string idC = "?";
+            try
             {
-                // 镜像/衍生卡没有独立立绘时，退回主卡立绘，避免奖励界面拿到 null 纹理卡死
-                switch (__instance.Id.Entry)
+                idC = __instance.Id.Entry;
+                // 升级后的卡用"_up"版本卡面（金色调 + 发光），让升级有视觉反馈
+                foreach (var key in ArtCandidates(idC, __instance.IsUpgraded))
                 {
-                    case "DRIVE_GUARD": t = Art.Get("drive"); break;
-                    case "PULSE_STRIKE": t = Art.Get("pulse_aid"); break;
-                    case "ESCAPE_COVER": t = Art.Get("escape"); break;
-                    case "HUNGER_FEAST": t = Art.Get("hunger_feast"); break;
-                    case "BLOODBANK": t = Art.Get("suture"); break;
-                    case "GLUTTONRITE": t = Art.Get("hunger_feast"); break;
-                    case "REAPRITE": t = Art.Get("gluttony"); break;
-                    case "THORNBLOOM": t = Art.Get("drive"); break;
-                    case "NOURISH": t = Art.Get("suture"); break;
-                    case "SANGUINEDEBT": t = Art.Get("siphon"); break;
-                    case "FEASTFORK": t = Art.Get("hunger_feast"); break;
-                    case "REND": case "FLESH_REND": t = Art.Get("gluttony"); break;
-                    case "FLESHWALL": case "FLESH_WALL": t = Art.Get("suture"); break;
-                    case "BALANCEBLADE": case "BALANCE_BLADE": t = Art.Get("drive"); break;
-                    default: t = Art.Get("zhiji_idle"); break;
+                    t = Art.Get(key);
+                    if (t != null) break;
                 }
             }
-            // 3.3.35：兜底链——衍生/两用卡如果没有独立立绘，依次退回通用图，
-            // 避免"卡面空白但仍占位"（玩家反馈：有概率出现一张空白牌）
-            if (t == null) t = Art.Get("drive");
-            if (t == null) t = Art.Get("zhiji_idle");
+            catch { }
             if (t == null)
             {
-                string idB = "?";
-                try { idB = __instance.Id.Entry; } catch { }
-                if (_noArtIds.Add(idB)) ZLog.W("card art missing (no fallback): " + idB);
+                if (_noArtIds.Add(idC)) ZLog.W("card art missing (no fallback): " + idC);
                 return true;
             }
             __result = t;

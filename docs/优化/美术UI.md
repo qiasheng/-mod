@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.59**（2026-12-25，5 天优化第 1 轮）。
+> 当前版本：**3.3.61**（2026-12-25，5 天优化第 3 轮）。
 
 ## 0. 备份与回滚
 
@@ -88,3 +88,38 @@
   - `r2-shop-open.png`（持失控之心：商店出现召唤牌 唤醒血肉/增殖；商店 UI 正常）、`r2old-shop.png`（未持失控之心：无召唤牌）
   - `r2-after-endturn.png`、`r2-rewards.png`（HUD 机制悬停窗、敌人 Dead 状态）、`r2-reward2.png`（Loot 页）、`r2-map.png`
 - **下一轮美术/UI 待办（沿用 §4）**：卡图 alias/升级图审计（92 类 vs 137 张根级图）、新卡卡面与 `_up` 截图、手牌底部文本裁切、事件初始页标题、色盲/对比度、遗物图标一致性。
+
+## 7. 第 3 轮（2026-12-25，3.3.61）：47 张升级卡图补齐 + 悬停/卡面基线
+
+### 7.1 备份与范围
+
+- **改前备份**：`/home/firefly/zhiji-art-backup/20261225/art/`（改前 `pkg/zhiji/art` 全量 816 个文件，约 92MB）；上一份基线备份 `/home/firefly/zhiji-art-backup/20261224/art/` 仍在。
+- **本轮改动**：只在 `pkg/zhiji/art/` 根级**新增 47 张** `*_up.png`；**未修改/删除**任何已有美术文件，未动 `anim/`、`transform/`、`transform_back/`。
+- **数量**：根级 PNG 212→**259**（其中 `_up` 45→**92**）；根级文件 260（含 `summon_skill.webp`）；整个 `art/` 816→**863** 个文件，约 **104MB**（新增 47 张大图）。
+- **许可/来源**：全部由项目既有基础卡图经 ImageMagick 调色生成（金色调升级版），无外部素材、无版权变更；原始基础图仍保留。
+- **回滚**：`rsync -a /home/firefly/zhiji-art-backup/20261225/art/ /home/firefly/zhiji-project/pkg/zhiji/art/`（或删除 47 个新增 `_up.png`）；美术不入 git，仓库只提交生成脚本。
+
+### 7.2 生成方式（可复现）
+
+- 运行时与审计共用 `CharPatches.ArtCandidates(id, upgraded)`（候选链：`{ID}_up` → `{ID}` → alias → `drive` → `zhiji_idle`）。
+- 新增 `tools/art/make-up-art.sh`：调用 `tools/audit --ignore-up` 取得缺 `_up` 的 47 张卡清单，逐张执行
+  `magick <base>.png -modulate 108,108,100 -fill '#d4a017' -colorize 40% <base>_up.png`。
+  只补缺失；`--force` 重新生成。`ZHIJI_BRACE` 继续用已有 `brace_up.png`（映射别名）。
+- 当前清单（47）：`BLEED_INSTINCT, BLOOD_CLAW, BLOOD_ECHO, BLOOD_PACT, BLOOD_RAIN, BLOOD_REPAY, BLOOD_RESONANCE, BLOOD_SPIKE, BLOOD_SURGE, BLOOD_TIDE, BLOOD_VESSEL, COAGULATE, COMMAND_GUEST, DEVOUR_GUEST, DINE_TOGETHER, DISMEMBER, DODGE_INSTINCT, DODGE_STEP, FEAST_CALL, FEAST_EVE, FEAST_FINALE, FEED_GUEST, FLESH_POUNCE, GIANT_GROWTH, GLUTTON_INSTINCT, HUNGER_ECHO, HUNGER_PACT, HUNGER_RHYTHM, LEFTOVER_USE, LULLABY_GUEST, MULTIPLY_GUEST, PROTECT_GUEST, REAP_SCYTHE, RELENTLESS_BITE, SACRIFICE_GUEST, TEST_OSTY_SUMMON, UNBOUND_BITE, UNBOUND_FEAST, UNBOUND_GLUTTONY, UNBOUND_ROAR, VILE_BRAND, VILE_END, VILE_LOOP, VILE_OFFERING, VILE_RECKONING, VILE_RESONANCE, VILE_WHISPER`（`TEST_OSTY_SUMMON` 为调试卡，仅补齐审计覆盖，不进奖励池）。
+
+### 7.3 验证
+
+- **V1（tools/audit）**：`ART dir=/home/firefly/zhiji-project/pkg/zhiji/art files=260 cards=92 baseOwn=92 baseFallback=0 baseMissing=0 upOwn=92 upFallback=0 upMissing=0`。
+- **V2/截图**：
+  - `shots/r3b-bloodecho-hover.png`：升级卡「余响+」显示新生成的金色 `blood_echo_up.png`，完整卡面/描述与【流血】机制词条窗；同屏可见 HUD 的饱满度（91/132、开饭铃图标、血肉 26/26）。
+  - `shots/r3b-hover-echo.png`：原版展示的「蓄势」卡与【搏动】机制词条（Existing `brace_up.png`，确认未受新增文件影响）。
+  - `shots/r3b-bloodecho-single.png`、`r3b-hand.png`：升级卡在单卡/多卡手牌中的显示。
+- **未做**：47 张新图未逐张进游戏截图（同参数批量生成，抽查 2 张 + 审计覆盖）；与原有 45 张独立升级图（部分为完全不同的新画）的风格差异需 V3/美术复核。
+
+### 7.4 UI 复核（不改）
+
+- **手牌底部裁切**：未悬停手牌下缘出屏，悬停后完整显示；原版 `MegaCrit.Sts2.Core.Helpers.HandPosHelper` 自身即把未悬停手牌放在屏幕下缘（`_offsetY=-50` 等数据），不是 mod 引入；本轮不改。
+- **事件初始页标题**：孵化事件初始页仍为「孵化完成」，与“摇篮打开、合同推过来”的正文自洽；暂不改。若后续改成事件名需同步 `HATCH.title` 与 `DinnerTitlePrefix`。
+- **HUD 字体/对比度**：`_statLabel` 26px、`Color(1,0.92,0.92,0.95)`、8px 黑色描边 0.85；`_thoughtLabel` 24px 粉色；截图可读，未改。
+- **开饭铃图标**：`RelicKey` 复用原版 `calling_bell`（`DinnerBell` 映射），与饥饿相关遗物图标一致，未新增本地图；V2 截图 HUD 中可见。
+- **证据**：`/home/firefly/zhiji-testenv/evidence/r3-3.3.61/`（`r3c/` 最终冒烟）、`shots/r3b-*.png`；审计 §1.8、参数 §303。

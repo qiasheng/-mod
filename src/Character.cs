@@ -244,8 +244,9 @@ namespace Zhiji
                 // 3.3.59（O-03 决策）：两件定义已久但从未入池的遗物现在可正常获得；
                 // 饱食之胃的逐回合标记已改为 ZhijiState.SatedTurn（随战斗重置），见 ModEntry SatedStomach 钩子。
                 ModelDb.Relic<SatedStomach>(),
-                ModelDb.Relic<ShadowCloak>()
-                // ModelDb.Relic<DinnerBell>()   // 召唤流暂停：不进遗物池
+                ModelDb.Relic<ShadowCloak>(),
+                // 3.3.61（O-14/O-03）：召唤流统一到 Osty 后，开饭铃以正常召唤遗物回归（+10 生命 / 基础咬击 +4）
+                ModelDb.Relic<DinnerBell>()
             };
         }
     }

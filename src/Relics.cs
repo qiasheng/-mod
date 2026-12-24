@@ -173,7 +173,7 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Rare;
     }
 
-    /// 开饭铃（召唤流）：召唤物血量上限 +10、攻击 +4、每次挨打最多再挡 4 点
+    /// 开饭铃（召唤流）：召唤血肉时生命上限额外 +10；血肉每回合的基础咬击 +4（3.3.61 起重回遗物池）
     public sealed class DinnerBell : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Uncommon;

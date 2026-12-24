@@ -292,9 +292,6 @@ namespace Zhiji
 
         static CanvasLayer _statLayer;
         static Label _statLabel;
-        static Godot.TextureRect _summon1, _summon2;
-        static Godot.ColorRect _summon1Bg, _summon1Fill, _summon2Bg, _summon2Fill;
-        static Label _summon1Hp, _summon2Hp;
         static Label _thoughtLabel;
         static Godot.TextureRect _ostySkin;
         static Godot.ColorRect _ostyBg, _ostyFill;
@@ -342,8 +339,6 @@ namespace Zhiji
                     _statLayer.AddChild(_ostySkin);
                 }
                 catch { }
-                _summon1 = MakeSummonSlot(new Vector2(48, 700), out _summon1Bg, out _summon1Fill, out _summon1Hp);
-                _summon2 = MakeSummonSlot(new Vector2(228, 700), out _summon2Bg, out _summon2Fill, out _summon2Hp);
                 try
                 {
                     var tmr = new Godot.Timer();
@@ -634,13 +629,6 @@ namespace Zhiji
                 var pl = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
                 if (pl != null && pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { hasUH = true; break; }
                 if (_thoughtLabel == null || !GodotObject.IsInstanceValid(_thoughtLabel)) return;
-                bool inCombat2 = false;
-                try { inCombat2 = MegaCrit.Sts2.Core.Combat.CombatManager.Instance != null && MegaCrit.Sts2.Core.Combat.CombatManager.Instance.DebugOnlyGetState() != null; } catch { }
-                if (!inCombat2)
-                {
-                    UpdateSummonSlot(_summon1, _summon1Bg, _summon1Fill, _summon1Hp, 0, 0, 1);
-                    UpdateSummonSlot(_summon2, _summon2Bg, _summon2Fill, _summon2Hp, 0, 0, 2);
-                }
                 if (isMap && hasUH)
                 {
                     float t = (float)Godot.Time.GetTicksMsec() / 1000f;
@@ -671,128 +659,6 @@ namespace Zhiji
                 _thought = thoughts[_autoRngThought.Next(thoughts.Length)];
                 _thoughtLabel.Visible = true;
                 _thoughtLabel.Text = "她的想法：" + _thought;
-            }
-            catch { }
-        }
-
-        static void EnsureSummonSlots()
-        {
-            try
-            {
-                if (_statLayer == null || !GodotObject.IsInstanceValid(_statLayer)) return;
-                bool broken = _summon1 == null || !GodotObject.IsInstanceValid(_summon1)
-                    || _summon1Bg == null || !GodotObject.IsInstanceValid(_summon1Bg)
-                    || _summon1Fill == null || !GodotObject.IsInstanceValid(_summon1Fill)
-                    || _summon1Hp == null || !GodotObject.IsInstanceValid(_summon1Hp)
-                    || _summon2 == null || !GodotObject.IsInstanceValid(_summon2);
-                if (broken)
-                {
-                    _thoughtLabel = new Label();
-                _thoughtLabel.Position = new Vector2(18, 236);
-                _thoughtLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
-                var lsT = new LabelSettings();
-                lsT.FontSize = 24;
-                lsT.FontColor = new Color(1f, 0.55f, 0.55f, 0.95f);
-                lsT.OutlineSize = 7;
-                lsT.OutlineColor = new Color(0f, 0f, 0f, 0.9f);
-                _thoughtLabel.LabelSettings = lsT;
-                _thoughtLabel.Visible = false;
-                _statLayer.AddChild(_thoughtLabel);
-                try
-                {
-                    _ostySkin = new Godot.TextureRect();
-                    _ostySkin.MouseFilter = Control.MouseFilterEnum.Ignore;
-                    _ostySkin.StretchMode = Godot.TextureRect.StretchModeEnum.Scale;
-                    _ostySkin.ExpandMode = Godot.TextureRect.ExpandModeEnum.IgnoreSize;
-                    _ostySkin.Visible = false;
-                    _statLayer.AddChild(_ostySkin);
-                }
-                catch { }
-                _summon1 = MakeSummonSlot(new Vector2(48, 700), out _summon1Bg, out _summon1Fill, out _summon1Hp);
-                    _summon2 = MakeSummonSlot(new Vector2(228, 700), out _summon2Bg, out _summon2Fill, out _summon2Hp);
-                    ZLog.W("summon slots rebuilt");
-                }
-            }
-            catch { }
-        }
-
-        static Godot.TextureRect MakeSummonSlot(Vector2 pos, out Godot.ColorRect bg, out Godot.ColorRect fill, out Label hp)
-        {
-            var tex = new Godot.TextureRect();
-            tex.Position = pos;
-            tex.Size = new Vector2(120, 90);
-            tex.StretchMode = Godot.TextureRect.StretchModeEnum.Scale;
-            tex.ExpandMode = Godot.TextureRect.ExpandModeEnum.IgnoreSize;
-            tex.MouseFilter = Control.MouseFilterEnum.Ignore;
-            _statLayer.AddChild(tex);
-            bg = new Godot.ColorRect();
-            bg.Position = pos;
-            bg.Size = new Vector2(100, 9);
-            bg.Color = new Color(0f, 0f, 0f, 0.75f);
-            bg.MouseFilter = Control.MouseFilterEnum.Ignore;
-            _statLayer.AddChild(bg);
-            fill = new Godot.ColorRect();
-            fill.Position = bg.Position;
-            fill.Size = new Vector2(100, 9);
-            fill.Color = new Color(0.85f, 0.15f, 0.15f, 1f);
-            fill.MouseFilter = Control.MouseFilterEnum.Ignore;
-            _statLayer.AddChild(fill);
-            hp = new Label();
-            hp.Position = pos;
-            hp.MouseFilter = Control.MouseFilterEnum.Ignore;
-            var ls2 = new LabelSettings();
-            ls2.FontSize = 16;
-            ls2.FontColor = new Color(1f, 0.85f, 0.85f, 1f);
-            ls2.OutlineSize = 5;
-            ls2.OutlineColor = new Color(0f, 0f, 0f, 0.9f);
-            hp.LabelSettings = ls2;
-            _statLayer.AddChild(hp);
-            return tex;
-        }
-
-        // 按玩家站位摆放肉块（参考骨妹：站在角色右侧、脚底对齐）
-        static Vector2 SummonAnchor(int slot)
-        {
-            float px = 374f, py = 680f;
-            try
-            {
-                var cm = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
-                var cs = cm != null ? cm.DebugOnlyGetState() : null;
-                var pl = cs != null && cs.Players != null && cs.Players.Count > 0 ? cs.Players[0] : null;
-                var nc = pl != null && pl.Creature != null ? pl.Creature.GetCreatureNode() : null;
-                if (nc != null && GodotObject.IsInstanceValid(nc))
-                {
-                    var gp = nc.GetGlobalTransformWithCanvas().Origin;
-                    if (gp.X > 1 && gp.Y > 1) { px = gp.X; py = gp.Y; }
-                }
-            }
-            catch { }
-            float dx = slot == 1 ? 135f : 245f;
-            return new Vector2(px + dx, py);
-        }
-
-        static void UpdateSummonSlot(Godot.TextureRect tex, Godot.ColorRect bg, Godot.ColorRect fill, Label hp, int cur, int max, int slot)
-        {
-            try
-            {
-                bool on = cur > 0;
-                var anchor = SummonAnchor(slot);
-                float w = 120f, h = 90f;
-                if (tex != null)
-                {
-                    tex.Visible = on;
-                    tex.Position = new Vector2(anchor.X - w / 2f, anchor.Y - h);
-                    if (on && tex.Texture == null) tex.Texture = Art.Get("summon_idle");
-                }
-                if (bg != null) { bg.Visible = on; bg.Position = new Vector2(anchor.X - 50f, anchor.Y + 2f); }
-                if (fill != null)
-                {
-                    fill.Visible = on;
-                    float p = max > 0 ? System.Math.Clamp((float)cur / max, 0f, 1f) : 0f;
-                    fill.Position = new Vector2(anchor.X - 50f, anchor.Y + 2f);
-                    fill.Size = new Vector2(100f * p, 9f);
-                }
-                if (hp != null) { hp.Visible = on; hp.Position = new Vector2(anchor.X - 46f, anchor.Y + 12f); hp.Text = on ? ((slot == 1 ? "左手 " : "右手 ") + cur + "/" + max) : ""; }
             }
             catch { }
         }
@@ -884,8 +750,6 @@ namespace Zhiji
                         _thoughtLabel.Visible = true;
                         _thoughtLabel.Text = string.IsNullOrEmpty(_thought) ? "" : ("她的想法：" + _thought);
                     }
-                    UpdateSummonSlot(_summon1, _summon1Bg, _summon1Fill, _summon1Hp, 0, 0, 1);
-                    UpdateSummonSlot(_summon2, _summon2Bg, _summon2Fill, _summon2Hp, 0, 0, 2);
                     return;
                 }
                 if (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel)) _thoughtLabel.Visible = false;
@@ -912,26 +776,6 @@ namespace Zhiji
                     }
                 }
                 catch { }
-                EnsureSummonSlots();
-                bool anyAlive = false;
-                try
-                {
-                    var cmA = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
-                    var csA = cmA != null ? cmA.DebugOnlyGetState() : null;
-                    if (csA != null && csA.Enemies != null)
-                        foreach (var eA in csA.Enemies) if (eA != null && !eA.IsDead) { anyAlive = true; break; }
-                }
-                catch { }
-                if (anyAlive)
-                {
-                    UpdateSummonSlot(_summon1, _summon1Bg, _summon1Fill, _summon1Hp, z.MinionHp, z.MinionMax, 1);
-                    UpdateSummonSlot(_summon2, _summon2Bg, _summon2Fill, _summon2Hp, z.MinionHp2, z.MinionMax2, 2);
-                }
-                else
-                {
-                    UpdateSummonSlot(_summon1, _summon1Bg, _summon1Fill, _summon1Hp, 0, 0, 1);
-                    UpdateSummonSlot(_summon2, _summon2Bg, _summon2Fill, _summon2Hp, 0, 0, 2);
-                }
             }
             catch { }
         }

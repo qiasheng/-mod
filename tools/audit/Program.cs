@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using MegaCrit.Sts2.Core.Models;
+
+// 吱咿 Zhiji 反射审计（V1）：把原 /tmp/zhiji_verify 的程序迁入仓库，并加入卡图/升级图审计。
+// 用法（在仓库根目录）：
+//   /home/firefly/dotnet9/dotnet run --project tools/audit -c Release
+//   /home/firefly/dotnet9/dotnet run --project tools/audit -c Release -- --art=/path/to/art --verbose
+//   --ignore-up：生成升级卡图脚本用（把 _up 一律视作缺失，列出应生成清单）
+// 退出码：0=无结构性问题；1=有缺标题/描述/占位符/升级失败/重名。
+class Program
+{
+    static bool Verbose;
+    static bool IgnoreUp;
+    static string ArtDir;
+
+    static Dictionary<string, string> Build(string table)
+    {
+        var asm = typeof(Zhiji.ZhijiCard).Assembly;
+        var locT = asm.GetType("Zhiji.Loc");
+        return (Dictionary<string, string>)locT.GetMethod("Build", BindingFlags.NonPublic | BindingFlags.Static)
+            .Invoke(null, new object[] { table });
+    }
+
+    static string Snake(string s) => Regex.Replace(s, "(?<!^)([A-Z])", "_$1").ToLowerInvariant();
+
+    static string FindArtDir(string explicitDir)
+    {
+        var cands = new List<string>();
+        if (!string.IsNullOrEmpty(explicitDir)) cands.Add(explicitDir);
+        cands.Add(Path.Combine(Directory.GetCurrentDirectory(), "pkg", "zhiji", "art"));
+        cands.Add(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "pkg", "zhiji", "art"));
+        cands.Add("/home/firefly/zhiji-project/pkg/zhiji/art");
+        foreach (var d in cands)
+        {
+            try { if (Directory.Exists(d)) return Path.GetFullPath(d); } catch { }
+        }
+        return null;
+    }
+
+    static void Main(string[] args)
+    {
+        foreach (var a in args)
+        {
+            if (a == "--verbose" || a == "-v") Verbose = true;
+            if (a.StartsWith("--art=")) ArtDir = a.Substring(6);
+            if (a == "--ignore-up") IgnoreUp = true;
+        }
+        ArtDir = FindArtDir(ArtDir);
+
+        var asm = typeof(Zhiji.ZhijiCard).Assembly;
+        var cardsLoc = Build("cards");
+        var cardTypes = asm.GetTypes()
+            .Where(t => !t.IsAbstract && typeof(Zhiji.ZhijiCard).IsAssignableFrom(t))
+            .OrderBy(t => t.Name).ToList();
+
+        int missTitle = 0, missDesc = 0, missVar = 0, noVars = 0, upTested = 0, upFail = 0, upNoChange = 0;
+        var errors = new List<string>();
+        var noVarList = new List<string>();
+        var noChangeList = new List<string>();
+        var cardRows = new List<(string id, string title, bool hasBase, bool hasUp, string firstMissing)>();
+        var artFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (ArtDir != null)
+        {
+            foreach (var f in Directory.GetFiles(ArtDir, "*.*", SearchOption.TopDirectoryOnly))
+                artFiles.Add(Path.GetFileNameWithoutExtension(f).ToLowerInvariant());
+        }
+
+        foreach (var t in cardTypes)
+        {
+            var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t);
+            string id = c.Id.Entry;
+            string key = id.ToLowerInvariant();
+            cardsLoc.TryGetValue(key + ".title", out var title);
+            cardsLoc.TryGetValue(key + ".description", out var desc);
+            if (string.IsNullOrEmpty(title)) { missTitle++; errors.Add("no-title:" + id); }
+            if (string.IsNullOrEmpty(desc)) { missDesc++; errors.Add("no-desc:" + id); }
+            var keys = c.DynamicVars.Keys.ToList();
+            if (desc != null)
+                foreach (Match m in Regex.Matches(desc, @"\{([A-Za-z_][A-Za-z0-9_]*)\}"))
+                    if (!keys.Contains(m.Groups[1].Value)) { missVar++; errors.Add("var:" + id + ":" + m.Groups[1].Value); }
+            if (keys.Count == 0) { noVars++; noVarList.Add(id); }
+            else
+            {
+                try
+                {
+                    var before = keys.ToDictionary(k => k, k => c.DynamicVars[k].BaseValue);
+                    c.GetType().GetMethod("OnUpgrade", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).Invoke(c, null);
+                    upTested++;
+                    var ch = keys.Where(k => c.DynamicVars[k].BaseValue != before[k]).ToList();
+                    if (ch.Count == 0) { upNoChange++; noChangeList.Add(id); }
+                    if (Verbose && new[] { "PREPARE", "DISMEMBER", "DODGE_STEP" }.Contains(id))
+                        Console.WriteLine("UPGRADE " + id + " [" + string.Join(",", ch.Select(k => k + ":" + before[k] + "->" + c.DynamicVars[k].BaseValue)) + "]");
+                }
+                catch (Exception e) { upFail++; Console.WriteLine("UPFAIL " + id + " " + e.InnerException?.Message); }
+            }
+
+            // 卡图/升级图：与运行时共享 CharPatches.ArtCandidates 的候选链
+            bool hasBase = false, hasUp = false;
+            string firstMissing = "";
+            if (ArtDir != null)
+            {
+                var baseCands = Zhiji.CharPatches.ArtCandidates(id, false);
+                var upCands = Zhiji.CharPatches.ArtCandidates(id, true);
+                hasBase = baseCands.Any(k => artFiles.Contains(k));
+                hasUp = upCands.Any(k => artFiles.Contains(k));
+                if (!hasBase) firstMissing = "base:" + string.Join(">", baseCands);
+                else if (!hasUp) firstMissing = "up:" + string.Join(">", upCands);
+            }
+            cardRows.Add((id, title, hasBase, hasUp, firstMissing));
+
+            if (Verbose)
+            {
+                cardsLoc.TryGetValue(key + ".description", out var dEsc);
+                Console.WriteLine("CARD " + id + " | " + (title ?? "?") + " | baseArt=" + hasBase + " upArt=" + hasUp
+                    + (string.IsNullOrEmpty(dEsc) ? "" : " | " + dEsc.Replace("\n", "\\n")));
+            }
+        }
+
+        Console.WriteLine($"AUDIT cards={cardTypes.Count} missingTitle={missTitle} missingDesc={missDesc} missingVar={missVar} "
+            + $"noVars={noVars} upTested={upTested} upFail={upFail} upNoVarChange={upNoChange}");
+        Console.WriteLine("NOVARS " + string.Join(",", noVarList));
+        Console.WriteLine("UPNOCHANGE " + string.Join(",", noChangeList));
+        if (errors.Count > 0) Console.WriteLine("ERRORS " + string.Join(" ", errors));
+
+        // ---- 卡图审计 ----
+        if (ArtDir == null)
+        {
+            Console.WriteLine("ART skipped (art dir not found)");
+        }
+        else
+        {
+            int baseOwn = 0, baseFallback = 0, baseMissing = 0, upOwn = 0, upFallback = 0, upMissing = 0;
+            var noBase = new List<string>();
+            var noUp = new List<string>();
+            var upFallbackList = new List<string>();
+            foreach (var r in cardRows)
+            {
+                var baseCands = Zhiji.CharPatches.ArtCandidates(r.id, false);
+                var upCands = Zhiji.CharPatches.ArtCandidates(r.id, true);
+                string baseHit = baseCands.FirstOrDefault(k => artFiles.Contains(k));
+                string upHit = upCands.FirstOrDefault(k => artFiles.Contains(k));
+                if (baseHit == null) { baseMissing++; noBase.Add(r.id); }
+                else if (baseHit == baseCands[0]) baseOwn++;
+                else baseFallback++;
+                bool ownUpFile = artFiles.Contains(upCands[0]);
+                if (upHit == null) { upMissing++; noUp.Add(r.id + "(" + string.Join("/", upCands.Take(2)) + ")"); }
+                else if (ownUpFile && !IgnoreUp) upOwn++;
+                else { upFallback++; upFallbackList.Add(r.id); }
+            }
+            Console.WriteLine($"ART dir={ArtDir} files={artFiles.Count} cards={cardRows.Count} "
+                + $"baseOwn={baseOwn} baseFallback={baseFallback} baseMissing={baseMissing} "
+                + $"upOwn={upOwn} upFallback={upFallback} upMissing={upMissing}");
+            if (noBase.Count > 0) Console.WriteLine("ART_NOBASE " + string.Join(",", noBase));
+            if (upFallbackList.Count > 0) Console.WriteLine("ART_UPFALLBACK " + string.Join(",", upFallbackList));
+            if (noUp.Count > 0) Console.WriteLine("ART_NOUP " + string.Join(",", noUp));
+            if (Verbose)
+            {
+                foreach (var r in cardRows)
+                    Console.WriteLine("ART " + r.id + " base=" + r.hasBase + " up=" + r.hasUp + (r.firstMissing == "" ? "" : " missing=" + r.firstMissing));
+            }
+        }
+
+        // ---- 文案/能力/遗物覆盖 ----
+        int inline = 0, notes = 0;
+        var noteM = asm.GetType("Zhiji.Loc").GetMethod("MechanicNote", BindingFlags.NonPublic | BindingFlags.Static);
+        foreach (var kv in cardsLoc)
+        {
+            if (!kv.Key.EndsWith(".description", StringComparison.OrdinalIgnoreCase)) continue;
+            if (kv.Value.Contains("机制说明：")) inline++;
+            var note = noteM.Invoke(null, new object[] { kv.Value }) as string;
+            if (!string.IsNullOrEmpty(note)) notes++;
+        }
+        Console.WriteLine($"LOC entries={cardsLoc.Count} inline={inline} notes={notes}");
+        var relicsLoc = Build("relics");
+        var powersLoc = Build("powers");
+        var relicMissList = new List<string>();
+        var powerMissList = new List<string>();
+        foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t)).OrderBy(t => t.Name))
+        {
+            if (!relicsLoc.ContainsKey(Snake(t.Name) + ".description")) relicMissList.Add(t.Name);
+        }
+        foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t)).OrderBy(t => t.Name))
+            if (!powersLoc.ContainsKey(Snake(t.Name) + ".description")) powerMissList.Add(t.Name);
+        Console.WriteLine($"COVER relicsMissing={relicMissList.Count} [{string.Join(",", relicMissList)}] powersMissing={powerMissList.Count} [{string.Join(",", powerMissList)}]");
+        int relicCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t));
+        int powerCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t));
+        Console.WriteLine($"COUNTS cards={cardTypes.Count} relics={relicCount} powers={powerCount}");
+
+        // ---- 重名 ----
+        var dup = cardTypes
+            .Select(t => { var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t); cardsLoc.TryGetValue(c.Id.Entry.ToLowerInvariant() + ".title", out var title); return (id: c.Id.Entry, title); })
+            .Where(x => x.title != null)
+            .GroupBy(x => x.title).Where(g => g.Count() > 1);
+        foreach (var g in dup) Console.WriteLine("DUP " + g.Key + " -> " + string.Join(",", g.Select(x => x.id)));
+        Console.WriteLine("VERSION=" + typeof(Zhiji.ZhijiPatcher).Assembly.GetName().Version);
+
+        bool fail = missTitle + missDesc + missVar + upFail > 0 || errors.Count > 0 || dup.Any();
+        Environment.ExitCode = fail ? 1 : 0;
+    }
+}

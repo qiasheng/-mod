@@ -238,43 +238,29 @@ namespace Zhiji
 
             var state = player.Creature != null ? player.Creature.CombatState : null;
             if (state == null) return;
-            // 召唤物：回合开始咬第一个活着的敌人
+            // 3.3.61（O-14）：召唤物已统一为引擎 Osty「血肉」，旧 MinionHp 双槽删除。
+            // 卡面承诺的每回合咬击（开饭铃 +4）与资源回流在这里对 Osty 结算：+1 搏动 / -1 饥饿。
             try
             {
-                if (st.MinionHp > 0 && state.Enemies != null)
+                var osty = player.Osty;
+                if (osty != null && !osty.IsDead && osty.CurrentHp > 0 && state.Enemies != null)
                 {
                     int atk = 3;
-                    try { if (player.Relics != null && player.Relics.Any(r => r is DinnerBell)) atk += 4; } catch { }
+                    bool bell = false;
+                    try { bell = player.Relics != null && player.Relics.Any(r => r is DinnerBell); } catch { }
+                    if (bell) atk += 4;
                     foreach (var enemy in state.Enemies)
                     {
                         if (enemy == null || enemy.IsDead) continue;
                         enemy.LoseHpInternal(atk);
                         st.AddPulse(1);   // 3.3.19：召唤物输出计入搏动，召唤流也能过饥饿
                         st.AddHunger(-1);  // 3.3.20：咬一口也在"进食"，饥饿下降
-                        ZLog.W("minion attacked for " + atk + " (hp=" + st.MinionHp + ") pulse+1");
+                        ZLog.W("osty bite=" + atk + " hp=" + osty.CurrentHp + "/" + osty.MaxHp + (bell ? " dinner bell+4" : "") + " pulse+1 hunger-1");
                         break;
                     }
                 }
             }
-            catch (Exception eM) { ZLog.W("minion attack fail " + eM.Message); }
-            // 第二个肉块也咬一口
-            try
-            {
-                if (st.MinionHp2 > 0 && state.Enemies != null)
-                {
-                    int atk2 = 3;
-                    try { if (player.Relics != null && player.Relics.Any(r => r is DinnerBell)) atk2 += 4; } catch { }
-                    foreach (var enemy in state.Enemies)
-                    {
-                        if (enemy == null || enemy.IsDead) continue;
-                        enemy.LoseHpInternal(atk2);
-                        st.AddPulse(1);
-                        ZLog.W("minion2 attacked for " + atk2 + " (hp=" + st.MinionHp2 + ") pulse+1");
-                        break;
-                    }
-                }
-            }
-            catch (Exception eM2) { ZLog.W("minion2 attack fail " + eM2.Message); }
+            catch (Exception eM) { ZLog.W("osty bite fail " + eM.Message); }
 
             // 常态代价：按饥饿百分比自流血（每回合，寿衣/红神/回落中不触发）
             try
@@ -283,8 +269,7 @@ namespace Zhiji
                 {
                     int maxHp = (int)player.Creature.MaxHp;
                     double selfK = 0.06;   // 3.3.19：0.10 -> 0.06，减轻"必须对爆"的压力
-                    bool hasPet = (st.MinionHp > 0 || st.MinionHp2 > 0)
-                        || (player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0);
+                    bool hasPet = player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0;
                     if (hasPet) selfK *= 0.5;   // 有召唤物在场再减半：奖励召唤流派
                     int loss = (int)System.Math.Ceiling(maxHp * (st.Hunger / 100.0) * selfK);
                     // 3.3.20（U9）：封顶，避免"拖长战局被自损暴毙"的设计漏洞
@@ -344,6 +329,8 @@ namespace Zhiji
                         try { actIdx = player.RunState.CurrentActIndex; } catch { }
                         int actHp = 4 + (actIdx + 1) * 2;
                         int baseHp = System.Math.Max(actHp, System.Math.Min(20, actHp + st.Feast / 4));
+                        int bellHp = ZhijiStore.DinnerBellBonus(player);
+                        if (bellHp > 0) baseHp += bellHp;
                         if (!blocked)
                         {
                             try
@@ -666,7 +653,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.60");
+                ZLog.W("entry build 3.3.61");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1528,7 +1515,23 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("debug pump fail " + e.Message); }
         }
 
+        // 3.3.61（W5）：t:mem / t:fps 的统一内存后缀。Godot 的 MemoryStatic 在 Linux 上恒为 0，
+        // 补上进程 RSS/私有内存与 GC 次数，性能基线才有可比性。
+        static string PerfMemSuffix()
+        {
+            try
+            {
+                using var pr = System.Diagnostics.Process.GetCurrentProcess();
+                long rss = pr.WorkingSet64 / 1048576;
+                long priv = pr.PrivateMemorySize64 / 1048576;
+                return " rssMB=" + rss + " privMB=" + priv
+                    + " gc=" + System.GC.CollectionCount(0) + "/" + System.GC.CollectionCount(1) + "/" + System.GC.CollectionCount(2);
+            }
+            catch { return ""; }
+        }
+
         // 调试热键（仅当 user://zhiji_debug 存在）：F10 = 饥饿拉满并塞一张「童年的终结」
+        static long _lastCmdPollMs;
         static void DebugHotkeyTick()
         {
             try
@@ -1537,18 +1540,25 @@ namespace Zhiji
                 // 始终启用：避免"无存档+已解锁纪元"时单人模式被时间线按钮顶掉（原版逻辑）
                 bool cmd = false;
                 string cmdText = "";
-                try
+                // 3.3.61（W5）：命令文件轮询从每帧降到 200ms。原实现每帧 File.Exists + ReadAllText，
+                // 在 60fps 下每秒 60 次系统调用；0.25s debug pump 已经足以驱动 V2 命令。
+                long nowCmd = System.Environment.TickCount64;
+                if (nowCmd - _lastCmdPollMs >= 200)
                 {
-                    var cp = Godot.ProjectSettings.GlobalizePath("user://zhiji_cmd");
-                    if (System.IO.File.Exists(cp))
+                    _lastCmdPollMs = nowCmd;
+                    try
                     {
-                        cmd = true;
-                        try { cmdText = System.IO.File.ReadAllText(cp).Trim().ToLowerInvariant(); } catch { }
-                        try { System.IO.File.Delete(cp); } catch { }
-                        ZLog.W("debug: cmd '" + cmdText + "'");
+                        var cp = Godot.ProjectSettings.GlobalizePath("user://zhiji_cmd");
+                        if (System.IO.File.Exists(cp))
+                        {
+                            cmd = true;
+                            try { cmdText = System.IO.File.ReadAllText(cp).Trim().ToLowerInvariant(); } catch { }
+                            try { System.IO.File.Delete(cp); } catch { }
+                            ZLog.W("debug: cmd '" + cmdText + "'");
+                        }
                     }
+                    catch { }
                 }
-                catch { }
                 if (cmd && cmdText.StartsWith("press:"))
                 {
                     // 调试：按界面文字点击按钮（无头环境鼠标不可靠时用）
@@ -2564,7 +2574,8 @@ namespace Zhiji
                                     + " res=" + (long)res + " draws=" + (long)draws
                                     + " managedMB=" + (managed / 1048576)
                                     + " enemyHpCache=" + EnemyBaseHpCount()
-                                    + " logLines=" + ZLog.LinesWritten + " logFlushes=" + ZLog.FlushCount);
+                                    + " logLines=" + ZLog.LinesWritten + " logFlushes=" + ZLog.FlushCount
+                                    + PerfMemSuffix());
                             }
                             catch (Exception eM2) { ZLog.W("t:mem fail " + eM2.GetBaseException().Message); }
                         }
@@ -2577,7 +2588,7 @@ namespace Zhiji
                                 string driver = "-";
                                 try { driver = Godot.RenderingServer.GetVideoAdapterName(); } catch { }
                                 ZLog.W("t:fps fps=" + fps.ToString("0.0") + " staticMemMB=" + (staticMem / 1048576)
-                                    + " adapter=" + driver);
+                                    + " adapter=" + driver + PerfMemSuffix());
                             }
                             catch (Exception eF) { ZLog.W("t:fps fail " + eF.GetBaseException().Message); }
                         }
@@ -3080,7 +3091,13 @@ namespace Zhiji
                     try
                     {
                         var plM = DebugPlayer();
-                        if (plM != null) { var stM = ZhijiStore.Of(plM); ZLog.W("minions hp=" + stM.MinionHp + "/" + stM.MinionMax + " hp2=" + stM.MinionHp2 + "/" + stM.MinionMax2 + " form=" + stM.Form); }
+                        if (plM != null)
+                        {
+                            var stM = ZhijiStore.Of(plM);
+                            var ostyM = plM.Osty;
+                            ZLog.W("minions -> osty " + (ostyM != null ? (ostyM.CurrentHp + "/" + ostyM.MaxHp + " dead=" + ostyM.IsDead) : "none")
+                                + " form=" + stM.Form + " vassal=" + stM.Vassal);
+                        }
                     }
                     catch (Exception eM3) { ZLog.W("minions fail " + eM3.Message); }
                 }
@@ -3404,6 +3421,9 @@ namespace Zhiji
                             bool relic = false; try { relic = plS.Relics != null && plS.Relics.Any(r => r is GoldenShroud); } catch { }
                             ZLog.W("state form=" + stS.Form + " goldShroud=" + stS.GoldShroud + " relic=" + relic
                                 + " hunger=" + stS.Hunger + " pulse=" + stS.Pulse + " feast=" + stS.Feast
+                                + " stand=" + stS.Stand + " atk=" + stS.AtkCount + " def=" + stS.DefCount
+                                + " php=" + (plS.Creature != null ? (plS.Creature.CurrentHp + "/" + plS.Creature.MaxHp) : "-")
+                                + " energy=" + (plS.PlayerCombatState != null ? plS.PlayerCombatState.Energy.ToString() : "-")
                                 + " | enemy bleed=" + bl + " hp=" + hp);
                         }
                     }
@@ -3888,8 +3908,7 @@ namespace Zhiji
                             var stF2 = ZhijiStore.Of(plF2);
                             int maxHp2 = (int)plF2.Creature.MaxHp;
                             double k2 = 0.06;
-                            bool pet2 = (stF2.MinionHp > 0 || stF2.MinionHp2 > 0)
-                                || (plF2.Osty != null && !plF2.Osty.IsDead && plF2.Osty.CurrentHp > 0);
+                            bool pet2 = plF2.Osty != null && !plF2.Osty.IsDead && plF2.Osty.CurrentHp > 0;
                             if (pet2) k2 *= 0.5;
                             int loss2 = (int)System.Math.Ceiling(maxHp2 * (stF2.Hunger / 100.0) * k2);
                             int cap2 = (int)System.Math.Ceiling(maxHp2 * 0.08);
@@ -5410,7 +5429,7 @@ namespace Zhiji
         {
             {"PulsePower","pulse_aid"}, {"HungerPower","hunger_feast"}, {"FeastPower","blood_feast"},
             {"StandPower","escape"}, {"FaminePower","hunger_echo"}, {"BloodThirstPower","blood_let"},
-            {"DinerGuestPower","feast_call"}, {"ResonancePower","blood_resonance"}, {"LeftoverPower","leftover_use"},
+            {"ResonancePower","blood_resonance"}, {"LeftoverPower","leftover_use"},
             {"CommandPower","command_guest"}, {"DodgeChancePower","dodge_instinct"}, {"BloodTidePower","blood_tide"},
             {"BleedInstinctPower","bleed_instinct"}, {"HungerRhythmPower","hunger_rhythm"},
             {"VileResonancePower","vile_resonance"}, {"HungerPactPower","hunger_pact"},
@@ -6245,62 +6264,8 @@ namespace Zhiji
                 var p = PlayerOf(__instance);
                 if (p == null) return;
                 var st = ZhijiStore.Of(p);
-                // 召唤物先挨打（嘲讽）：每次最多挡 8 点，有开饭铃则 12 点
-                if (st.MinionHp > 0)
-                {
-                    int dmgM = (int)System.Math.Ceiling(amount);
-                    int soakCap = 8;
-                    try { if (p.Relics != null && p.Relics.Any(r => r is DinnerBell)) soakCap = 12; } catch { }
-                    int useM = System.Math.Min(System.Math.Min(st.MinionHp, dmgM), soakCap);
-                    if (useM > 0)
-                    {
-                        st.MinionHp -= useM;
-                        amount -= useM;
-                        ZLog.W("minion absorbed=" + useM + " left=" + st.MinionHp);
-                        if (st.MinionHp <= 0)
-                        {
-                            ZLog.W("minion died");
-                            // 食客死亡：残渣炸开，对全体敌人造成 10 点伤害
-                            try
-                            {
-                                var csE = p.Creature != null ? p.Creature.CombatState : null;
-                                if (csE != null && csE.Enemies != null)
-                                    foreach (var ee in csE.Enemies)
-                                        if (ee != null && !ee.IsDead) ee.LoseHpInternal(10);
-                                ZLog.W("minion death explosion 10");
-                            }
-                            catch { }
-                        }
-                        ZhijiPowers.Sync(p);
-                    }
-                }
-                // 第二个肉块同样可以承伤
-                if (st.MinionHp2 > 0 && amount > 0)
-                {
-                    int dmgM2 = (int)System.Math.Ceiling(amount);
-                    int soakCap2 = 8;
-                    try { if (p.Relics != null && p.Relics.Any(r => r is DinnerBell)) soakCap2 = 12; } catch { }
-                    int useM2 = System.Math.Min(System.Math.Min(st.MinionHp2, dmgM2), soakCap2);
-                    if (useM2 > 0)
-                    {
-                        st.MinionHp2 -= useM2;
-                        amount -= useM2;
-                        ZLog.W("minion2 absorbed=" + useM2 + " left=" + st.MinionHp2);
-                        if (st.MinionHp2 <= 0)
-                        {
-                            ZLog.W("minion2 died");
-                            try
-                            {
-                                var csE2 = p.Creature != null ? p.Creature.CombatState : null;
-                                if (csE2 != null && csE2.Enemies != null)
-                                    foreach (var ee in csE2.Enemies)
-                                        if (ee != null && !ee.IsDead) ee.LoseHpInternal(10);
-                            }
-                            catch { }
-                        }
-                        ZhijiPowers.Sync(p);
-                    }
-                }
+                // 3.3.61（O-14）：血肉的替伤完全交给引擎 DieForYouPower（引擎将强化攻击转到 Osty），
+                // 这里不再维护旧 MinionHp 的「每次最多 8/12 点」第二套承伤。
                 if (st.Stand <= 0) return;
                 int dmg = (int)System.Math.Ceiling(amount);
                 // 替身削弱：每次最多吸收伤害的一半（原来 1:1 全挡）
@@ -7984,8 +7949,6 @@ namespace Zhiji
                     z0.AtkCount = 0; z0.DefCount = 0;
                     z0.PendingRevert = false; z0.GotEndCard = false; z0.Restoring = false; z0.EndCardAllowed = true;
                     z0.BleedTicks = 0;      // 千刀成长按场重置
-                    z0.MinionHp = 0;        // 召唤物不跨战斗保留
-                    z0.MinionHp2 = 0;
                     z0.MinionDeathExploded = false;   // 每场战斗允许爆裂一次
                     z0.VassalFreeRevive = false;      // 每场战斗第一次复活免费
                     z0.DeathHandled = false;
@@ -8402,7 +8365,7 @@ namespace Zhiji
             ("流血", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限"),
             ("替身", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿"),
             ("失控", "附魔牌伤害 +50%，打出后反伤（最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌"),
-            ("血肉", "召唤物：替本体承伤（每次最多 8 点，开饭铃 12 点），每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿"),
+            ("血肉", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿"),
             ("眷属", "持红神之心的血肉：生命 +50%（上限 60），每回合攻击（最大生命 1/3），死亡时对全体造成最大生命一半的伤害"),
             ("收割", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现"),
             ("残渣", "【残渣利用】：血肉死亡时回复 6 生命并获得 3 自助餐"),
@@ -8840,9 +8803,7 @@ namespace Zhiji
                     {"crimson_cradle.title", "猩红摇篮"},
                     {"crimson_cradle.description", "每场战斗开始获得 3 点[gold]搏动[/gold]；红神形态每回合开始获得 2 点格挡。\n回合结束时若敌人[gold]流血[/gold]总层数 ≥10，获得 5 点[gold]搏动[/gold]。"},
                     {"dinner_bell.title", "开饭铃"},
-                    {"dinner_bell.description", "召唤物的生命上限+10、每回合攻击+4、每次替你挡伤最多12点。"},
-                    {"diner_guest_power.title", "食客"},
-                    {"diner_guest_power.description", "层数=剩余生命。敌人攻击时优先替你承受（每次最多8点）。每回合开始咬敌人。"},
+                    {"dinner_bell.description", "召唤【[gold]血肉[/gold]】时，其生命上限额外 +10；血肉每回合的基础咬击额外 +4 伤害。"},
                     {"bleed_board.title", "血肉砧板"},
                     {"bleed_board.description", "每次施加[gold]流血[/gold]额外 +2；【引爆】伤害提高 50%。"},
                     {"golden_shroud.title", "黄金寿衣"},
@@ -8880,8 +8841,6 @@ namespace Zhiji
                     {"die_for_you.title", "为你而死"},
                     {"blood_thirst_power.title", "越割越深"},
                     {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外 +50%（由【越割越深】叠加，最多 6 层）。"},
-                    {"diner_guest_power.title", "血肉"},
-                    {"diner_guest_power.description", "替本体承受伤害：层数 = 剩余生命，每次最多承受 8 点（开饭铃 12 点）；每回合开始时咬敌人 3 点（开饭铃 +4）。"},
                     {"resonance_power.title", "血神共鸣"},
                     {"resonance_power.description", "每回合开始时，【[gold]血肉[/gold]】追加一次攻击（最大生命 1/5）。"},
                     {"leftover_power.title", "残渣利用"},

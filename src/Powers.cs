@@ -51,13 +51,6 @@ namespace Zhiji
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
-    /// 召唤物：层数 = 剩余血量
-    public sealed class DinerGuestPower : PowerModel
-    {
-        public override PowerType Type => PowerType.Buff;
-        public override PowerStackType StackType => PowerStackType.Counter;
-    }
-
     /// 血之本能：每层使施加的流血额外 +1
     public sealed class ResonancePower : PowerModel
     {
@@ -189,7 +182,6 @@ namespace Zhiji
 
     public static class ZhijiPowers
     {
-        static readonly HashSet<string> BellRuns = new HashSet<string>();
         public static void Sync(Player p, PlayerChoiceContext ctx = null)
         {
             if (p == null || p.Creature == null) return;
@@ -201,37 +193,13 @@ namespace Zhiji
             Set<StandPower>(p, ctx, st.Stand);
             Set<CravingPower>(p, ctx, st.Craving);
             Set<ReapPower>(p, ctx, st.Reap);
-            try { SetOrClear<DinerGuestPower>(p, ctx, st.MinionHp); } catch { }
             // 黄金寿衣：永久封印变身与饥饿
             try
             {
                 bool shroud = false;
                 try { shroud = p.Relics != null && p.Relics.Any(r => r is GoldenShroud); } catch { }
-                // 开饭铃：换取召唤能力，本体最大生命 -25%（每局一次）
-                try
-                {
-                    bool bell = p.Relics != null && p.Relics.Any(r => r is DinnerBell);
-                    bool bellFirstRun = false;
-                    if (bell)
-                    {
-                        try
-                        {
-                            var keyB = "bell|" + (p.RunState != null ? p.RunState.GetHashCode().ToString() : "?");
-                            if (!BellRuns.Contains(keyB)) { BellRuns.Add(keyB); bellFirstRun = true; }
-                        }
-                        catch { bellFirstRun = !st.BellApplied; }
-                    }
-                    if (bell && bellFirstRun)
-                    {
-                        st.BellApplied = true;
-                        int oldMax = (int)p.Creature.MaxHp;
-                        int newMax = (int)System.Math.Ceiling(oldMax * 0.75);
-                        p.Creature.SetMaxHpInternal(newMax);
-                        try { int over = (int)p.Creature.CurrentHp - newMax; if (over > 0) p.Creature.LoseHpInternal(over); } catch { }
-                        ZLog.W("dinner bell: max hp " + oldMax + " -> " + newMax + " (fragile body)");
-                    }
-                }
-                catch (Exception eBell) { ZLog.W("bell fragile fail " + eBell.Message); }
+                // 3.3.61（O-14）：开饭铃改为正常的召唤遗物（+10 生命 / 基础咬击 +4），
+                // 删除旧版未写入描述、也不随存档持久化的「最大生命 -25%」隐藏代价。
                 if (shroud)
                 {
                     if (!st.GoldShroud)
@@ -265,8 +233,7 @@ namespace Zhiji
                     // 3.3.55：与 ZhijiHooks.OnPlayerTurnStart 的实际结算保持一致（系数 0.06 / 有召唤物减半 / 封顶 8%）
                     int maxHp = (int)p.Creature.MaxHp;
                     double selfK = 0.06;
-                    bool hasPet = (st.MinionHp > 0 || st.MinionHp2 > 0)
-                        || (p.Osty != null && !p.Osty.IsDead && p.Osty.CurrentHp > 0);
+                    bool hasPet = p.Osty != null && !p.Osty.IsDead && p.Osty.CurrentHp > 0;
                     if (hasPet) selfK *= 0.5;
                     loss = (int)System.Math.Ceiling(maxHp * (st.Hunger / 100.0) * selfK);
                     int capLoss = (int)System.Math.Ceiling(maxHp * 0.08);

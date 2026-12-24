@@ -101,18 +101,13 @@ namespace Zhiji
         public bool VileCrownApplied;
         public int BleedEchoTurn = -1;
         public int LastInitTurn = -1;
-        public int MinionHp;
-        public int MinionMax;
-        public int MinionHp2;
         public bool MinionDeathExploded;
         public bool Vassal;
         public bool RedHeartPending;   // 第二层「红神之心」事件待出现
         public bool RedHeartDone;      // 本局是否已完成红神之心事件
         public bool VassalFreeRevive;
         public bool DeathHandled;
-        public int MinionMax2;
-        public bool BellApplied;
-        public bool DinerSeen;     // 本局是否已经把阴暗饭馆塞进第一层事件位   // 开饭铃的"本体变脆"是否已生效（每局一次）     // 召唤物血量（>0 时替本体挨打，并每回合攻击）   // 本场战斗流血触发次数（千刀成长用）   // 黄金寿衣：永远保持幼年形态 + 金色立绘  // 本次"饥饿周期"是否还可以获得（回落重置饥饿后重新置 true）
+        public bool DinerSeen;     // 本局是否已经把阴暗饭馆塞进第一层事件位
         public bool Restoring;   // 回落幼年、正在归还手牌（此期间禁止红神牌转化）
         public bool HpInit;      // 开局 72/132：第一次进战斗时把当前血量压到 72
         public int AtkCount;      // 对敌人出牌次数
@@ -142,12 +137,6 @@ namespace Zhiji
         }
 
         public void AddFeast(int n) { Feast += n; }
-
-        /// 召唤/补给：加召唤物血量（默认上限 30，会由调用处传入实际上限）
-        public void Summon(int hp, int cap = 30)
-        {
-            MinionHp = System.Math.Min(cap, MinionHp + hp);
-        }
 
         public void Evolve(Player p = null)
         {
@@ -180,6 +169,17 @@ namespace Zhiji
         {
             if (p == null) return new ZhijiState();
             return Map.GetValue(p, _ => new ZhijiState());
+        }
+
+        // 3.3.61：开饭铃对召唤生命的加成（当前血肉统一为 Osty；卡牌召唤与失控自动召唤共用）
+        public static int DinnerBellBonus(Player p)
+        {
+            try
+            {
+                if (p != null && p.Relics != null && p.Relics.Any(r => r is DinnerBell)) return 10;
+            }
+            catch { }
+            return 0;
         }
 
         public static void Reset(Player p) { try { if (p != null) Map.Remove(p); } catch { } }

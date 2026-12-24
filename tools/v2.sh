@@ -12,6 +12,7 @@
 #   tools/v2.sh evidence <dir>            复制 zhiji_log/game.log/current_run.save 到证据目录
 #   tools/v2.sh stop                     关闭并删除容器
 #   tools/v2.sh status                   容器与日志状态
+#   tools/v2.sh audit                    运行 tools/audit 反射/文案/卡图审计（V1，不进容器）
 #
 # 约定的日志/命令路径（容器内隔离 HOME = saves/<profile>）：
 #   <profile>/.local/share/SlayTheSpire2/zhiji_cmd
@@ -28,6 +29,7 @@ LOGDIR="$PROFILE/.local/share/SlayTheSpire2"
 CMD="$LOGDIR/zhiji_cmd"
 LOG="$LOGDIR/zhiji_log.txt"
 GAMELOG="$TESTENV/runs/$SESSION/work/game.log"
+DOTNET="${DOTNET:-/home/firefly/dotnet9/dotnet}"
 
 die() { echo "v2: $*" >&2; exit 1; }
 
@@ -113,6 +115,10 @@ case "${1:-}" in
         ;;
     status)
         "$TESTENV/bin/status.sh" --session "$SESSION"
+        ;;
+    audit)
+        shift
+        ( cd "$ROOT" && "$DOTNET" run --project tools/audit -c Release -- "$@" )
         ;;
     *)
         sed -n '2,24p' "$0"

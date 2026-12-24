@@ -467,6 +467,9 @@ namespace Zhiji
             {
                 // 3.3.25：统一为单一召唤物「血肉」；拿到红神之心后升级成「眷属」
                 bool asc = Owner != null && Owner.Relics != null && Owner.Relics.Any(r => r is RedGodHeart);
+                // 3.3.61：开饭铃回到遗物池，召唤时生命上限额外 +10（与描述一致）；先加再套眷属 60 上限，保持卡面口径
+                int bellBonus = ZhijiStore.DinnerBellBonus(Owner);
+                if (bellBonus > 0) hp += bellBonus;
                 if (asc) { hp = System.Math.Min(60, hp + hp / 2); }
                 var res = await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, hp, this);
                 if (asc) ZLog.W("osty ascended (眷属) hp=" + hp);
@@ -474,7 +477,13 @@ namespace Zhiji
                 ZLog.W("osty summon hp=" + hp + " -> " + cur);
                 try
                 {
-                    Owner.Creature.LoseHpInternal(2);
+                    // 3.3.61（O-14）：召唤代价 2 点生命不可被戏服替身闪避/吸收（与旧 SummonMinion 一致）
+                    try
+                    {
+                        ZhijiPatcher.BypassStand = true;
+                        Owner.Creature.LoseHpInternal(2);
+                    }
+                    finally { ZhijiPatcher.BypassStand = false; }
                     ZLog.W("tear flesh -2 (osty)");
                 }
                 catch { }
@@ -485,37 +494,6 @@ namespace Zhiji
         }
 
         protected bool OstyAlive => Owner != null && Owner.Osty != null && !Owner.Osty.IsDead && Owner.Osty.CurrentHp > 0;
-
-        // 召唤食客：返回槽位（1/2），满则 0
-        protected int SummonMinion(int hp)
-        {
-            try
-            {
-                if (hp <= 0) hp = 1;
-                int slot = 0;
-                if (St.MinionHp <= 0) { St.MinionHp = hp; St.MinionMax = hp; slot = 1; }
-                else if (St.MinionHp2 <= 0) { St.MinionHp2 = hp; St.MinionMax2 = hp; slot = 2; }
-                if (slot > 0 && Owner != null && Owner.Creature != null)
-                {
-                    // 撕下一块自己的血肉：召唤代价 2 点生命（不吃替身）
-                    ZhijiPatcher.BypassStand = true;
-                    Owner.Creature.LoseHpInternal(2);
-                    ZhijiPatcher.BypassStand = false;
-                    ZLog.W("tear flesh -2 (slot " + slot + ")");
-                }
-                return slot;
-            }
-            catch { }
-            return 0;
-        }
-
-        protected int MinionCount()
-        {
-            int n = 0;
-            if (St.MinionHp > 0) n++;
-            if (St.MinionHp2 > 0) n++;
-            return n;
-        }
 
         // 卑贱之物叠层：受「卑贱怀表」影响，每回合第一张额外 +1
         protected async Task ApplyVile(PlayerChoiceContext ctx, int amt)
@@ -1827,20 +1805,20 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 暴食前夕：红神流铺垫卡，直接堆饥饿
+    /// 暴食前夕：红神流铺垫卡，直接堆饥饿（3.3.61 平衡：0 费 15/25 饥饿相对 4:1 转化过强 -> 1 费 12/20）
     public sealed class FeastEve : ZhijiCard
     {
-        public FeastEve() : base(0, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
-        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Hunger", 15m) };
+        public FeastEve() : base(1, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Hunger", 12m) };
         protected override void OnCustomUpgrade()
         {
-            if (DynamicVars.ContainsKey("Hunger")) DynamicVars["Hunger"].UpgradeValueBy(10m);
+            if (DynamicVars.ContainsKey("Hunger")) DynamicVars["Hunger"].UpgradeValueBy(8m);
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            St.AddHunger(DV("Hunger", 15));
-            ZLog.W("feast eve hunger +" + DV("Hunger", 15));
+            St.AddHunger(DV("Hunger", 12));
+            ZLog.W("feast eve hunger +" + DV("Hunger", 12));
             Sync(ctx);
             await Task.CompletedTask;
         }

@@ -1,0 +1,34 @@
+# tools/audit — 吱咿 Zhiji 反射/静态审计
+
+从 3.3.61 起，原先散落在 `/tmp/zhiji_verify` 的反射审计工程迁入本目录，成为可重复执行的 V1 审计工具。
+
+## 覆盖内容
+
+- **卡牌（92 个 `ZhijiCard`）**：标题/描述缺失、`{占位符}` 未定义变量、有变量卡的升级变化（`upNoVarChange` 视为提示，不失败）、重名卡。
+- **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
+- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留、机制词条数；遗物 27 个 / 能力 23 个的 Loc 描述缺失。
+- 输出 `AUDIT` / `ART` / `LOC` / `COVER` / `COUNTS` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/重名时为 1。
+
+## 前置
+
+- 已构建 `bin/zhiji.dll`（`/home/firefly/dotnet9/dotnet build zhiji.csproj`）。
+- `refs/` 下存在 `sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`（均 gitignore）以及从游戏目录复制来的
+  `System.IO.Hashing.dll`（`<游戏>/data_sts2_linuxbsd_x86_64/System.IO.Hashing.dll`；工具在无 Godot 引擎
+  的进程里加载模型程序集时需要它，不入库）。换机器时按此自行补齐。
+
+## 用法
+
+```bash
+cd /home/firefly/zhiji-project
+/home/firefly/dotnet9/dotnet run --project tools/audit -c Release
+# 详细输出（每张卡的标题/描述/卡图状态）：
+/home/firefly/dotnet9/dotnet run --project tools/audit -c Release -- --verbose
+# 指定美术目录 / 列出所有缺少自有 _up 图的卡（生成升级图脚本用）：
+/home/firefly/dotnet9/dotnet run --project tools/audit -c Release -- --art=/path/to/art --ignore-up
+```
+
+## 与 3.3.61 卡图脚本的关系
+
+`tools/art/make-up-art.sh` 调用本工具（`--ignore-up`）取得缺少 `_up` 的卡清单，再用 ImageMagick 从基础图
+生成金色调升级图。升级图是本地美术资源，**不提交 git**；脚本只进仓库，改动范围记录在
+`docs/优化/美术UI.md`。
