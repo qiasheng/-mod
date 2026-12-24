@@ -118,6 +118,7 @@ namespace Zhiji
         public int AtkCount;      // 对敌人出牌次数
         public int SummonBuff;    // 3.3.19：给召唤物加成的次数（用于「万灵盛宴」减费）
         public int VileExtraTurns; // 3.3.56：本场战斗已通过卑贱之物获得的额外回合数（上限 2）
+        public int SatedTurn = -1; // 3.3.59：饱食之胃本战斗最近一次触发回复的回合号（-1 未触发；逐战斗重置）
         public int DefCount;      // 对自己/空放出牌次数
         public RedForm RForm = RedForm.Balance;   // 当前红神形态（变身时按 Atk/Def 决定）
 
@@ -201,6 +202,7 @@ namespace Zhiji
                 st.VileWatchTurn = -1;
                 st.BleedEchoTurn = -1;
                 st.VileExtraTurns = 0;
+                st.SatedTurn = -1;
                 // 每场战斗重置「每次战斗一次」的遗物标记
                 try
                 {

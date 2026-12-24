@@ -533,16 +533,21 @@ namespace Zhiji
                 }
             }
             catch { }
-            // 血之沙漏：本场第一回合对所有敌人施加 2 层流血
+            // 血之沙漏：本场第一回合对当前生命最高的敌人施加 4 层流血
+            // 3.3.59（O-10）：与「漆黑餐巾」（全体 2 层）区分开，避免两件同稀有度遗物完全重复
             try
             {
                 if (player.Relics != null && player.Relics.Any(r => r is BloodHourglass) && !ZhijiStore.Once(player, "blood_hourglass"))
                 {
+                    MegaCrit.Sts2.Core.Entities.Creatures.Creature pick = null;
                     if (state.Enemies != null)
                         foreach (var e in state.Enemies)
-                            if (e != null && !e.IsDead)
-                                _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<BleedPower>(null, e, 2m, player.Creature, null, true);
-                    ZLog.W("blood hourglass: 2 bleed to all");
+                            if (e != null && !e.IsDead && (pick == null || e.CurrentHp > pick.CurrentHp)) pick = e;
+                    if (pick != null)
+                    {
+                        _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<BleedPower>(null, pick, 4m, player.Creature, null, true);
+                        ZLog.W("blood hourglass: 4 bleed to highest hp " + pick.Name);
+                    }
                 }
             }
             catch { }
@@ -646,7 +651,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.58");
+                ZLog.W("entry build 3.3.59");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1884,6 +1889,46 @@ namespace Zhiji
                     }
                     catch (Exception eD2) { ZLog.W("debug diner fail " + eD2.Message); }
                 }
+                if (cmd && cmdText == "relic:crimson_cradle")
+                {
+                    try
+                    {
+                        var plCc = DebugPlayer();
+                        if (plCc != null) { var trCc = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<CrimsonCradle>(plCc); _ = trCc.ContinueWith(x => ZLog.W("debug relic CRIMSON_CRADLE ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion))); }
+                        else ZLog.W("debug relic crimson_cradle: no player");
+                    }
+                    catch (Exception eCc) { ZLog.W("debug cradle fail " + eCc.Message); }
+                }
+                if (cmd && cmdText == "relic:shadow_cloak")
+                {
+                    try
+                    {
+                        var plSc = DebugPlayer();
+                        if (plSc != null) { var trSc = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<ShadowCloak>(plSc); _ = trSc.ContinueWith(x => ZLog.W("debug relic SHADOW_CLOAK ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion))); }
+                        else ZLog.W("debug relic shadow_cloak: no player");
+                    }
+                    catch (Exception eSc) { ZLog.W("debug shadow cloak fail " + eSc.Message); }
+                }
+                if (cmd && cmdText == "relic:crimson_stage")
+                {
+                    try
+                    {
+                        var plCs = DebugPlayer();
+                        if (plCs != null) { var trCs = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<CrimsonStage>(plCs); _ = trCs.ContinueWith(x => ZLog.W("debug relic CRIMSON_STAGE ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion))); }
+                        else ZLog.W("debug relic crimson_stage: no player");
+                    }
+                    catch (Exception eCs) { ZLog.W("debug crimson stage fail " + eCs.Message); }
+                }
+                if (cmd && cmdText == "relic:stigmata")
+                {
+                    try
+                    {
+                        var plStg = DebugPlayer();
+                        if (plStg != null) { var trStg = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<Stigmata>(plStg); _ = trStg.ContinueWith(x => ZLog.W("debug relic STIGMATA ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion))); }
+                        else ZLog.W("debug relic stigmata: no player");
+                    }
+                    catch (Exception eStg) { ZLog.W("debug stigmata fail " + eStg.Message); }
+                }
                 if (cmd && cmdText.StartsWith("bleed:"))
                 {
                     try
@@ -1939,17 +1984,49 @@ namespace Zhiji
                         var tNR = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", false) : null;
                         if (tNR != null)
                         {
-                            var instP = tNR.GetProperty("Instance", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)?.GetValue(null);
-                            if (instP != null)
+                            // 3.3.59：v0.115.0 的 NEventRoom.Proceed 是 static Task（旧命令按实例方法查找，
+                            // 日志一直是 "debug proceed: no method"）；带 Instances 的旧签名也保留兼容。
+                            var mP = tNR.GetMethod("Proceed", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                            if (mP != null)
                             {
-                                var mP = tNR.GetMethod("Proceed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
-                                if (mP != null) { mP.Invoke(instP, null); ZLog.W("debug proceed invoked"); }
+                                mP.Invoke(null, null);
+                                ZLog.W("debug proceed invoked (static)");
+                            }
+                            else
+                            {
+                                var instP = tNR.GetProperty("Instance", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)?.GetValue(null);
+                                var mP2 = tNR.GetMethod("Proceed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                                if (instP != null && mP2 != null) { mP2.Invoke(instP, null); ZLog.W("debug proceed invoked (instance)"); }
                                 else ZLog.W("debug proceed: no method");
                             }
-                            else ZLog.W("debug proceed: no room instance");
                         }
                     }
                     catch (Exception eP3) { ZLog.W("debug proceed fail " + eP3.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "endturn")
+                {
+                    // 3.3.59 测试台：直接调用当前战斗界面 EndTurnButton.CallReleaseLogic()。
+                    // 等价于真实点击「结束回合」，用于 V2 回合切换/额外回合/召唤/持续伤害验证。
+                    try
+                    {
+                        var treeEt = Godot.Engine.GetMainLoop() as Godot.SceneTree;
+                        Godot.Node btnEt = null;
+                        void FindEt(Godot.Node n)
+                        {
+                            if (btnEt != null || n == null) return;
+                            try { if (n.Name != null && n.Name.ToString() == "EndTurnButton") { btnEt = n; return; } } catch { }
+                            foreach (var c in n.GetChildren()) FindEt(c);
+                        }
+                        if (treeEt != null) FindEt(treeEt.Root);
+                        if (btnEt == null) ZLog.W("debug endturn: button not found");
+                        else
+                        {
+                            var mEt = btnEt.GetType().GetMethod("CallReleaseLogic", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                            if (mEt != null) { mEt.Invoke(btnEt, null); ZLog.W("debug endturn invoked"); }
+                            else ZLog.W("debug endturn: no CallReleaseLogic");
+                        }
+                    }
+                    catch (Exception eEt) { ZLog.W("debug endturn fail " + eEt.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "scene:off") { Visuals.SceneEnabled = false; ZLog.W("scene sprites off"); }
                 if (cmd && cmdText == "scene:on") { Visuals.SceneEnabled = true; ZLog.W("scene sprites on"); }
@@ -2266,6 +2343,28 @@ namespace Zhiji
                         { plHu.Creature.LoseHpInternal(nHurt); ZLog.W("debug hurt " + nHurt); }
                     }
                     catch (Exception eHu) { ZLog.W("debug hurt fail " + eHu.Message); }
+                }
+                if (cmd && cmdText.StartsWith("dryrun:"))
+                {
+                    // 3.3.59 测试台：以 dryRun=true 调用 LoseHpInternal（v0.115 伤害预览使用的路径），
+                    // 验证 LoseHpPrefix/Postfix 的 dryRun 早退——替身/闪避/血肉/搏动/饱食之胃等都不应变化。
+                    try
+                    {
+                        int nDry = 0; int.TryParse(cmdText.Substring(7), out nDry);
+                        var plDry = DebugPlayer();
+                        if (plDry != null && plDry.Creature != null && nDry > 0)
+                        {
+                            var stDry = ZhijiStore.Of(plDry);
+                            int hp0 = plDry.Creature.CurrentHp;
+                            int pulse0 = stDry.Pulse, stand0 = stDry.Stand, sated0 = stDry.SatedTurn;
+                            plDry.Creature.LoseHpInternal(nDry, true);
+                            ZLog.W("debug dryrun " + nDry + " hp " + hp0 + "->" + plDry.Creature.CurrentHp
+                                + " pulse " + pulse0 + "->" + stDry.Pulse
+                                + " stand " + stand0 + "->" + stDry.Stand
+                                + " satedTurn " + sated0 + "->" + stDry.SatedTurn);
+                        }
+                    }
+                    catch (Exception eDr) { ZLog.W("debug dryrun fail " + eDr.GetBaseException().Message); }
                 }
                 // 临时调试：逐个试引擎的「死亡/战败」入口（定案后删掉）
                 if (cmd && cmdText == "t:asstop")
@@ -3098,6 +3197,31 @@ namespace Zhiji
                     }
                     catch (Exception eRG) { ZLog.W("debug redgod fail " + eRG.GetBaseException().Message); }
                 }
+                if (cmd && cmdText.StartsWith("rform:"))
+                {
+                    // 3.3.59 测试台：指定红神形态（war/guard/balance）并确保处于红神形态，
+                    // 用于 R1-03 三形态抽牌池的 V2 验证。
+                    try
+                    {
+                        var plRf = DebugPlayer();
+                        if (plRf != null)
+                        {
+                            var stRf = ZhijiStore.Of(plRf);
+                            string wRf = cmdText.Substring(6).Trim();
+                            if (wRf == "war") stRf.RForm = RedForm.War;
+                            else if (wRf == "guard") stRf.RForm = RedForm.Guard;
+                            else stRf.RForm = RedForm.Balance;
+                            if (stRf.Form != ZhijiForm.RedGod)
+                            {
+                                stRf.Form = ZhijiForm.RedGod;
+                                Visuals.ShowOverlay(true);
+                            }
+                            ZLog.W("debug rform=" + stRf.RForm + " form=" + stRf.Form);
+                        }
+                        else ZLog.W("debug rform: no player");
+                    }
+                    catch (Exception eRf) { ZLog.W("debug rform fail " + eRf.GetBaseException().Message); }
+                }
                 if (cmd && cmdText.StartsWith("shrink:"))
                 {
                     // 3.3.53：给玩家挂 ShrinkPower，验证「缩小 buff 立绘是否跟随」（W4）
@@ -3250,6 +3374,46 @@ namespace Zhiji
                         }
                     }
                     catch (Exception eS) { ZLog.W("state fail " + eS.Message); }
+                }
+                if (cmd && cmdText == "powers")
+                {
+                    // 3.3.59 测试台：列出玩家/敌人当前全部 Power 与层数，便于 V2 核对
+                    // BloodThirst（Deepen）、VileThing、BleedCap、DodgeChance 等。
+                    try
+                    {
+                        var cmPw = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+                        var csPw = cmPw != null ? cmPw.DebugOnlyGetState() : null;
+                        if (csPw != null)
+                        {
+                            var sbPw = new System.Text.StringBuilder();
+                            if (csPw.Players != null)
+                                foreach (var pPw in csPw.Players)
+                                {
+                                    if (pPw == null) continue;
+                                    var stPw = ZhijiStore.Of(pPw);
+                                    sbPw.Append("player[" + (pPw.Character != null ? pPw.Character.Id.Entry : "?") + "]"
+                                        + " form=" + stPw.Form + " rform=" + stPw.RForm + " hunger=" + stPw.Hunger
+                                        + " pulse=" + stPw.Pulse + " feast=" + stPw.Feast + " reap=" + stPw.Reap
+                                        + " satedTurn=" + stPw.SatedTurn + " :");
+                                    if (pPw.Creature != null && pPw.Creature.Powers != null)
+                                        foreach (var pw in pPw.Creature.Powers)
+                                            if (pw != null) sbPw.Append(' ').Append(pw.Id.Entry).Append('=').Append(pw.Amount);
+                                    sbPw.Append(" || ");
+                                }
+                            if (csPw.Enemies != null)
+                                foreach (var ePw in csPw.Enemies)
+                                {
+                                    if (ePw == null || ePw.IsDead) continue;
+                                    sbPw.Append("enemy[" + ePw.Name + "] hp=" + ePw.CurrentHp + "/" + ePw.MaxHp + " :");
+                                    if (ePw.Powers != null)
+                                        foreach (var pw in ePw.Powers)
+                                            if (pw != null) sbPw.Append(' ').Append(pw.Id.Entry).Append('=').Append(pw.Amount);
+                                    sbPw.Append(" || ");
+                                }
+                            ZLog.W("powers " + sbPw.ToString());
+                        }
+                    }
+                    catch (Exception ePw) { ZLog.W("powers fail " + ePw.GetBaseException().Message); }
                 }
                 if (cmd && cmdText.StartsWith("deckadd:"))
                 {
@@ -5825,8 +5989,12 @@ namespace Zhiji
                         {
                             int turnS = -1;
                             try { turnS = pSs.PlayerCombatState != null ? pSs.PlayerCombatState.TurnNumber : -1; } catch { }
-                            if (!ZhijiStore.Once(pSs, "sated_" + turnS))
+                            // 3.3.59：旧实现用 Once("sated_"+turn) 记去重，该 Set 跨战斗不清理，
+                            // 第 2 场战斗的第 1 回合会继承第 1 场的 "sated_1" 而失效。改用随 ResetCombat 清零的字段。
+                            var stSs = ZhijiStore.Of(pSs);
+                            if (turnS >= 0 && stSs.SatedTurn != turnS)
                             {
+                                stSs.SatedTurn = turnS;
                                 int healS = (int)System.Math.Ceiling(amount * 0.5m);
                                 if (healS > 0) { __instance.HealInternal(healS); ZLog.W("sated stomach heal " + healS); }
                             }
@@ -8555,7 +8723,7 @@ namespace Zhiji
                     {"crimson_visor.title", "猩红面甲"},
                     {"crimson_visor.description", "变身时额外获得 10 点[gold]自助餐[/gold]。"},
                     {"blood_hourglass.title", "血之沙漏"},
-                    {"blood_hourglass.description", "战斗第一回合开始时，对所有敌人施加 2 层[gold]流血[/gold]。"},
+                    {"blood_hourglass.description", "战斗第一回合开始时，对当前生命最高的敌人施加 4 层[gold]流血[/gold]。"},
                     {"blood_nail.title", "血契之钉"},
                     {"blood_nail.description", "每场战斗第一次施加[gold]流血[/gold]时，额外 +2 层。"},
                     {"crimson_cradle.title", "猩红摇篮"},

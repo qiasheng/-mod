@@ -146,7 +146,8 @@ namespace Zhiji
             "NChooseACardSelectionScreen", "NSimpleCardSelectScreen",
             "NDeckCardSelectScreen", "NCombatPileCardSelectScreen",
             "NCardsViewScreen", "NSimpleCardsViewScreen", "NInspectCardScreen",
-            "NCardPileScreen", "NDeckViewScreen", "NCardGridScreen"
+            "NCardPileScreen", "NDeckViewScreen", "NCardGridScreen",
+            "NRewardsScreen"
         };
 
         static bool OverlayScreenVisible(Node n, int depth)
@@ -1216,7 +1217,19 @@ namespace Zhiji
                 // 由 TryReplacePlayerCreature 的场景替身负责。
                 bool showRoom = rt.Contains("Combat") || rt.Contains("Monster") || rt.Contains("Elite") || rt.Contains("Boss")
                     || rt.Contains("Shop") || rt.Contains("Merchant");
-                if (showRoom)
+                // 3.3.59（R5-03）：读档会停在「奖励/地图」界面，此时 CurrentRoom 仍是 Monster，
+                // 旧逻辑只认房间类型，会把覆盖层立绘重新弹到奖励页/地图上（读档复现）。
+                // 地图、奖励、牌堆、选牌等全屏界面在最上层时不自动显示立绘。
+                bool uiTop = false;
+                try
+                {
+                    var msTop = MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.Instance;
+                    if (msTop != null && GodotObject.IsInstanceValid(msTop) && msTop.Visible) uiTop = true;
+                    var treeTop = Engine.GetMainLoop() as SceneTree;
+                    if (!uiTop && treeTop != null && (PileScreenVisible(treeTop.Root, 0) || OverlayScreenVisible(treeTop.Root, 0))) uiTop = true;
+                }
+                catch { }
+                if (showRoom && !uiTop)
                 {
                     if (_overlaySuppressed) return;   // 战斗结算/死亡后不再自动重画（W5），直到换房间
                     bool need = !_overlayWanted || _overlay == null || !GodotObject.IsInstanceValid(_overlay) || !_overlay.Visible;

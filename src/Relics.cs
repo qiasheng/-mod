@@ -65,7 +65,7 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Rare;
     }
 
-    /// 饱食之胃：每回合第一次失去生命时，回复其一半
+    /// 饱食之胃：每回合第一次失去生命时，回复其一半（3.3.59 起入池，去重改用 ZhijiState.SatedTurn）
     public sealed class SatedStomach : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Uncommon;
@@ -161,7 +161,7 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Rare;
     }
 
-    /// 血之沙漏：战斗第一回合对所有敌人施加 2 层流血
+    /// 血之沙漏：战斗第一回合对当前生命最高的敌人施加 4 层流血（3.3.59 O-10：与漆黑餐巾区分）
     public sealed class BloodHourglass : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;

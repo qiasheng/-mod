@@ -237,7 +237,11 @@ namespace Zhiji
                 ModelDb.Relic<VileCrown>(),
                 ModelDb.Relic<VileWatch>(),
                 ModelDb.Relic<VilePurse>(),
-                ModelDb.Relic<HungerBell>()
+                ModelDb.Relic<HungerBell>(),
+                // 3.3.59（O-03 决策）：两件定义已久但从未入池的遗物现在可正常获得；
+                // 饱食之胃的逐回合标记已改为 ZhijiState.SatedTurn（随战斗重置），见 ModEntry SatedStomach 钩子。
+                ModelDb.Relic<SatedStomach>(),
+                ModelDb.Relic<ShadowCloak>()
                 // ModelDb.Relic<DinnerBell>()   // 召唤流暂停：不进遗物池
             };
         }
