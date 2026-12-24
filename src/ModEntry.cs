@@ -646,7 +646,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.56");
+                ZLog.W("entry build 3.3.57");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -8308,7 +8308,7 @@ namespace Zhiji
                     {"feast_fork.title", "血叉"},
                     {"feast_fork.description", "造成{Damage}点伤害，施加{Bleed}层[gold]流血[/gold]；\n回复 3 点生命，另有等同于流血层数的治疗。"},
                     {"reap_scythe.title", "收割之镰"},
-                    {"reap_scythe.description", "消耗全部[gold]收割[/gold]值，造成其一半数值的伤害（至少4，最多60）。"},
+                    {"reap_scythe.description", "消耗全部[gold]收割[/gold]值，造成其一半数值的伤害（至少4，最多60）。升级：费用 -1 且伤害 +35%。"},
                     {"blood_rain.title", "血雨"},
                     {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。"},
                     {"blood_vessel.title", "血之容器"},
@@ -8316,7 +8316,7 @@ namespace Zhiji
                     {"blood_echo.title", "余响"},
                     {"blood_echo.description", "获得 1 层【血之回响】：每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。"},
                     {"feast_finale.title", "万灵盛宴"},
-                    {"feast_finale.description", "对所有敌人造成 {Damage} 点伤害（+[gold]自助餐[/gold]/2 + 每次召唤加成×2）。\n每给【[gold]血肉[/gold]】加成一次，本牌费用 -1（最低 1）。"},
+                    {"feast_finale.description", "对所有敌人造成 {Damage} 点伤害（+[gold]自助餐[/gold]/2 + 每次召唤加成×2）。\n每用【开席】【喂食】【巨化】【增殖】强化一次[gold]血肉[/gold]，若本牌在手牌中，则费用 -1（最低 1）。"},
                     {"feast_call.title", "开席"},
                     {"feast_call.description", "撕下一块[gold]血肉[/gold]（失去 2 点生命），召唤【血肉】（生命 = {Base} + [gold]自助餐[/gold]/2，上限 50）；压 8 点[gold]饥饿[/gold]，手牌中的【万灵盛宴】费用 -1。"},
                     {"feed_guest.title", "喂食"},
@@ -8332,11 +8332,11 @@ namespace Zhiji
                     {"blood_resonance.title", "血神共鸣"},
                     {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始[gold]血肉[/gold]追加一次攻击（最大生命 1/5）。"},
                     {"giant_growth.title", "巨化"},
-                    {"giant_growth.description", "[gold]血肉[/gold]最大生命 +6，并回复 3 点生命。"},
+                    {"giant_growth.description", "[gold]血肉[/gold]最大生命 +6，并回复 3 点生命；手牌中的【万灵盛宴】费用 -1。"},
                     {"leftover_use.title", "残渣利用"},
                     {"leftover_use.description", "获得 1 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]死亡时回复 6 点生命、获得 3 [gold]自助餐[/gold]。"},
                     {"dismember.title", "断肢"},
-                    {"dismember.description", "[gold]血肉[/gold]失去 4 点生命（至少留 1），抽 2 张牌；若因此死亡则抽 3 张。"},
+                    {"dismember.description", "[gold]血肉[/gold]失去 4 点生命（至少留 1），抽 {Draw} 张牌；若因此死亡则再多抽 1 张。"},
                     {"flesh_pounce.title", "扑击"},
                     {"flesh_pounce.description", "[gold]血肉[/gold]失去至多 8 点生命，对目标造成失去量 2 倍的伤害。"},
                     {"relentless_bite.title", "连咬"},
@@ -8346,7 +8346,7 @@ namespace Zhiji
                     {"command_guest.title", "号令"},
                     {"command_guest.description", "获得 1 层【号令】：每回合开始[gold]血肉[/gold]自动攻击一次。"},
                     {"dodge_step.title", "侧步"},
-                    {"dodge_step.description", "本场战斗获得 5% 闪避概率；抽 1 张牌。"},
+                    {"dodge_step.description", "本场战斗获得 {Pct}% 闪避概率；抽 1 张牌。"},
                     {"shadow_cloak.title", "残影斗篷"},
                     {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"blood_tide.title", "血潮"},
@@ -8360,7 +8360,7 @@ namespace Zhiji
                     {"unbound_roar.title", "失控·咆哮"},
                     {"unbound_roar.description", "对全体敌人造成 {Damage} 点伤害并施加 2 层[gold]卑贱之物[/gold]；失去 3 点生命。"},
                     {"multiply_guest.title", "增殖"},
-                    {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命 +2 并回复 2，你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它。"},
+                    {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命 +2 并回复 2，你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它。\n手牌中的【万灵盛宴】费用 -1。"},
                     {"protect_guest.title", "护食"},
                     {"protect_guest.description", "获得 {Block} 点格挡；【[gold]血肉[/gold]】回复 3 点生命。"},
                     {"devour_guest.title", "暴食"},
@@ -8386,11 +8386,11 @@ namespace Zhiji
                     {"blood_thirst_power.title", "越割越深"},
                     {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外+50%（由【越割越深】叠加，最多 6 层）。"},
                     {"summon_guest.title", "唤醒血肉"},
-                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 12（升级 18），替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60）。"},
+                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 12（升级 18，费用 -1），替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60）。"},
                     {"second_helping.title", "加餐"},
                     {"second_helping.description", "【[gold]血肉[/gold]】获得 6 点最大生命与等量治疗（升级 10）；若尚未召唤则直接召唤。"},
                     {"grand_banquet.title", "群宴"},
-                    {"grand_banquet.description", "召唤【[gold]血肉[/gold]】：生命 24（升级 34）；已有则叠加。"},
+                    {"grand_banquet.description", "召唤【[gold]血肉[/gold]】：生命 24（升级 34，费用 -1）；已有则叠加。"},
                     {"thousand_blades.title", "千刀"},
                     {"thousand_blades.description", "造成{Damage}点伤害；本场每触发过一次[gold]流血[/gold]，额外+1（最多+{Max}）。"},
                     {"detonate.title", "引爆"},
@@ -8454,21 +8454,21 @@ namespace Zhiji
                     {"pulse_aid.title", "搏动"},
                     {"pulse_aid.description", "造成{Damage}点伤害；消耗最多6点[gold]搏动[/gold]，每点额外+{Extra}伤害。\n[gold]空放[/gold]（拖到空白/自己）：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"prepare.title", "预备"},
-                    {"prepare.description", "获得3点[gold]搏动[/gold]，抽2张牌。"},
+                    {"prepare.description", "获得{Pulse}点[gold]搏动[/gold]，抽{Draw}张牌。"},
                     {"childhood_end.title", "童年的终结"},
                     {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n使用后能量补满，手牌替换为红神牌。"},
                     {"gluttony.title", "贪食"},
-                    {"gluttony.description", "造成{Damage}点伤害（随骰点浮动），消耗[gold]自助餐[/gold]增伤。\n骰点≥9 时：施加8层[gold]流血[/gold]并回复6点生命；击杀：额外获得7点[gold]自助餐[/gold]。"},
+                    {"gluttony.description", "造成{Damage}点伤害（随骰点浮动），消耗[gold]自助餐[/gold]增伤。\n骰点≥9 时：施加8层[gold]流血[/gold]并回复6点生命。\n击杀：额外获得7点[gold]自助餐[/gold]。"},
                     {"the_missing.title", "存在的缺失"},
-                    {"the_missing.description", "对所有敌人造成{Damage}点伤害。\n消耗[gold]自助餐[/gold]增伤。\n命中：6层[gold]流血[/gold]，获得3点力量。"},
+                    {"the_missing.description", "对所有敌人造成{Damage}点伤害。\n消耗[gold]自助餐[/gold]增伤。\n命中：6层[gold]流血[/gold]，获得3点力量；每击杀一个敌人获得2点[gold]自助餐[/gold]。"},
                     {"flesh_rend.title", "血肉撕裂"},
-                    {"flesh_rend.description", "造成{Damage}点伤害（两段），每段回复2点生命。"},
+                    {"flesh_rend.description", "造成{Damage}点伤害（两段），每段回复2点生命。\n击杀：获得2点[gold]自助餐[/gold]。"},
                     {"flesh_wall.title", "血肉壁障"},
                     {"flesh_wall.description", "获得{Block}点格挡，回复{Heal}点生命，给予全体敌人{Bleed}层[gold]流血[/gold]。"},
                     {"balance_blade.title", "均衡之刃"},
-                    {"balance_blade.description", "造成{Damage}点伤害，按[gold]自助餐[/gold]与攻防计数增伤。"},
+                    {"balance_blade.description", "造成{Damage}点伤害，按[gold]自助餐[/gold]与攻防计数增伤。\n击杀：获得2点[gold]自助餐[/gold]。"},
                     {"harvest.title", "收获"},
-                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐/2 + 当前生命/8，回复4生命。\n击杀目标：额外获得7点[gold]自助餐[/gold]。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
+                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐/2 + 当前生命/8，回复4生命。\n每击杀一个敌人：额外获得7点[gold]自助餐[/gold]。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
                 };
                 case "characters": return new Dictionary<string, string>
                 {

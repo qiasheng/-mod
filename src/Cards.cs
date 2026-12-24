@@ -757,11 +757,22 @@ namespace Zhiji
 
                 // 3.3.34（W6）：0 费抽 2 在小牌组里会变成永动燃料（同「愤怒」），加消耗限一场一次
         public override IEnumerable<CardKeyword> CanonicalKeywords => new[] { CardKeyword.Exhaust };
-protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        // 3.3.57：升级 3/2 → 4/3 此前只在代码里生效，描述与卡面不显示；改为 DynamicVar 让升级可见（O-13）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DynamicVar("Pulse", 3m),
+            new DynamicVar("Draw", 2m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Pulse")) DynamicVars["Pulse"].UpgradeValueBy(1m);
+            if (DynamicVars.ContainsKey("Draw")) DynamicVars["Draw"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            St.AddPulse(Up ? 4 : 3);
-            await CardPileCmd.Draw(ctx, Up ? 3m : 2m, Owner);
+            St.AddPulse(DV("Pulse", 3));
+            await CardPileCmd.Draw(ctx, DV("Draw", 2), Owner);
             Sync(ctx);
         }
     }
@@ -935,8 +946,9 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
             {
                 await ApplyBleed(ctx, play.Target, 8);
                 await CreatureCmd.Heal(Owner.Creature, 6m, true);
-                if (play.Target.CurrentHp <= 0) { St.Feast += 5; OnKillBonus(play.Target); }
             }
+            // 3.3.57：卡面写“击杀：额外获得 7 点自助餐”，此前只在骰点≥9 分支结算；改为任何击杀都结算（O-17）
+            if (play.Target != null && (play.Target.IsDead || play.Target.CurrentHp <= 0)) { St.Feast += 5; OnKillBonus(play.Target); }
             Sync(ctx);
         }
     }
@@ -959,7 +971,10 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
             }
             foreach (var e in enemies)
             {
-                if (e == null || e.IsDead || e.CurrentHp <= 0) continue;
+                if (e == null) continue;
+                // 3.3.57：被这张 AoE 打死的敌人此前在 ApplyBleed 前被 continue 跳过，
+                // 通用红神击杀 +2 永远漏结算；击杀奖励与是否继续施加流血分开处理（O-17）
+                if (e.IsDead || e.CurrentHp <= 0) { OnKillBonus(e); continue; }
                 await ApplyBleed(ctx, e, 6);
                 OnKillBonus(e);
             }
@@ -1012,6 +1027,8 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
                     try { Visuals.HarvestHit(gi++, e); } catch { }
                     await DamageCmd.Attack(aoe).FromCard(this, play).Targeting(e).WithHitFx("vfx/vfx_attack_blunt").Execute(ctx);
                     await ZhijiPatcher.WaitSec(0.08f);
+                    // 3.3.57：守/均形态无单体目标，AoE 击杀也按每个敌人结算击杀奖励（O-17）
+                    if (e.IsDead || e.CurrentHp <= 0) { St.Feast += 5; OnKillBonus(e); }
                 }
                 await CreatureCmd.Heal(Owner.Creature, 5m, true);
                 try { Visuals.HarvestEnd(); } catch { }
@@ -1032,6 +1049,8 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
                         if (e == null || e.IsDead || e.CurrentHp <= 0) continue;
                         try { Visuals.HarvestHit(bi++, e); } catch { }
                         await DamageCmd.Attack(per).FromCard(this, play).Targeting(e).WithHitFx("vfx/vfx_attack_slash").Execute(ctx);
+                        // 3.3.57：均形态 AoE 击杀也结算；每个敌人只结算一次（后续轮次跳过尸体）（O-17）
+                        if (e.IsDead || e.CurrentHp <= 0) { St.Feast += 5; OnKillBonus(e); }
                     }
                     await ZhijiPatcher.WaitSec(0.10f);
                 }
@@ -1257,6 +1276,8 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
                 await Hit(ctx, play, play.Target, ScaleDamage(DV("Damage", 8) + bonus, play.Target), "vfx/vfx_attack_slash");
                 await CreatureCmd.Heal(Owner.Creature, 2m, true);
             }
+            // 3.3.57：补通用红神击杀奖励（+2 自助餐），多段只结算一次（O-17）
+            if (play.Target != null && (play.Target.IsDead || play.Target.CurrentHp <= 0)) OnKillBonus(play.Target);
             Sync(ctx);
         }
     }
@@ -1306,6 +1327,8 @@ protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
             int grow = St.AtkCount + St.DefCount;
             int dmg = DV("Damage", 10) + FeastBonus() + grow;
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
+            // 3.3.57：补通用红神击杀奖励（+2 自助餐）（O-17）
+            OnKillBonus(play.Target);
             ZLog.W("balance blade dmg=" + dmg + " grow=" + grow);
             Sync(ctx);
         }
@@ -1934,12 +1957,18 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class DodgeStep : ZhijiCard
     {
         public DodgeStep() : base(0, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+        // 3.3.57：此前升级没有任何效果（0 费无变量且 OnPlay 未读 Up）；升级后闪避 5%→8%（O-13）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Pct", 5m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Pct")) DynamicVars["Pct"].UpgradeValueBy(3m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<DodgeChancePower>(ctx, Owner.Creature, 5, Owner.Creature, this, false);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<DodgeChancePower>(ctx, Owner.Creature, DV("Pct", 5), Owner.Creature, this, false);
             try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(ctx, 1, Owner); } catch { }
-            ZLog.W("sidestep +5% dodge");
+            ZLog.W("sidestep +" + DV("Pct", 5) + "% dodge");
             Sync(ctx);
         }
     }
@@ -2306,15 +2335,21 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class Dismember : ZhijiCard
     {
         public Dismember() : base(0, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+        // 3.3.57：此前 0 费无变量、升级完全不生效；升级抽牌 2→3（血肉死亡仍再 +1）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Draw", 2m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Draw")) DynamicVars["Draw"].UpgradeValueBy(1m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            int draw = 2;
+            int draw = DV("Draw", 2);
             if (OstyAlive)
             {
                 int cost = System.Math.Min(4, System.Math.Max(0, (int)Owner.Osty.CurrentHp - 1));
                 if (cost > 0) { try { Owner.Osty.LoseHpInternal(cost, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered); } catch { } }
-                if (Owner.Osty.IsDead || Owner.Osty.CurrentHp <= 0) draw = 3;
+                if (Owner.Osty.IsDead || Owner.Osty.CurrentHp <= 0) draw += 1;
             }
             try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(ctx, draw, Owner); } catch { }
             ZLog.W("dismember draw=" + draw);
