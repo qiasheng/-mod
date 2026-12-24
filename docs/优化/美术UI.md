@@ -270,3 +270,52 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 2. 奖励/商店里的新图标节点（`NRelic.Create` 路径）与 `icon_bell` 一同截图确认。
 3. 新公式 48 张 `_up` 的 V3 逐张风格复核仍待做。
 4. HUD/卡面字号、对比度、色盲可读性系统审计（沿用前轮待办）。
+
+## 11. 第 7 轮（2026-12-25，3.3.65）：红神三形态新卡图 + 均衡纹章图标
+
+### 11.1 范围、来源与备份
+
+- **新增 6 张卡图**（不入 git）：`blood_rage.png`/`blood_rage_up.png`、`blood_lance.png`/`blood_lance_up.png`、`poise.png`/`poise_up.png`，均 512×512、8-bit RGB、约 100–470KB。
+- **新增 1 件遗物图标**（不入 git）：`icon_balance.png`（128×128 RGBA）与 `icon_balance_big.png`（512×512 RGBA），暗红圆底 + 金色天平。
+- **来源/许可**：三张基础卡图由项目**既有本地卡图**派生（水平翻转 + 灰度 + 双色调着色），不使用外部素材：
+  - `blood_rage.png` ← `gluttony.png`（红 `#c1272d`，战形态·血怒）；
+  - `blood_lance.png` ← `the_missing.png`（蓝 `#3a8fd6`，守形态·血矛）；
+  - `poise.png` ← `balance_blade.png`（蓝 `#2f8fb3`，均形态·均势）。
+  三张升级图沿用 `tools/art/make-up-art.sh` 的保留黑底公式：`-modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8% -depth 8 -strip`。
+  遗物图标为本轮用 ImageMagick 7 基本图元程序化绘制（暗红圆底 + 金色天平，自有）；128/512 用同一套几何按 4px 基准放大。
+- **未覆盖既有美术**：没有改写任何既有 `.png`；`gluttony.png`/`the_missing.png`/`balance_blade.png` 仅作为只读源图。更早基线备份 `/home/firefly/zhiji-art-backup/20261224/art/` 仍保留。
+- **可复现脚本**：新增 `tools/art/make-redform-art.sh`（3 张基础图 + 3 张升级图）；`tools/art/make-relic-icons.sh` 追加 `icon_balance.png`/`icon_balance_big.png` 生成段。
+- **数量**：根级 PNG 262→**270**，`_up` 92→**95**，根级文件 263→**271**，整个 `art/` 866→**874** 个文件；美术**不入 git**。
+- **回滚**：删除 6 张新卡图 + 2 张均衡纹章图标；代码侧把 `RedFor`/`Character.cs` 的新卡与 `BalanceSigil` 项移除（或只回滚版本提交 `3.3.65`）；不影响既有 92 张卡牌与既有遗物的贴图。
+
+### 11.2 新文件尺寸与 sha256
+
+| 文件 | 尺寸 | 字节 | sha256 |
+|---|---|---|---|
+| `blood_rage.png` | 512×512 | 470561 | `336d5a6982fae1fdcfba43af13cc3c16ecb68b1da2257a2894536fff4255fcdf` |
+| `blood_rage_up.png` | 512×512 | 419009 | `34c77484024c5c3ae86233af5012beea5582fa0c424252f4aa68ef89d83ead87` |
+| `blood_lance.png` | 512×512 | 428246 | `6a251add02e43cc890ae0351b1cc463cc1404e649098d267eefc025f76a44d21` |
+| `blood_lance_up.png` | 512×512 | 349568 | `61463c1e3104d44b2f29f6a18be64dc2cc36fd57e23293c95bc416a3e4cbd8e5` |
+| `poise.png` | 512×512 | 385554 | `20f9edd35064543044616714b95054af6a1d56422ab924bf108062180bde3a0f` |
+| `poise_up.png` | 512×512 | 325975 | `dca077887c5a2fd7e3cee6b6474ac5fc45d5e322bdd85b1e9af185cf927c76c4` |
+| `icon_balance.png` | 128×128 | 2398 | `318e450562b27bdb303041c22131965f5229c5c16f33c8c6f8ca031ad732e5ea` |
+| `icon_balance_big.png` | 512×512 | 3497 | `2479346f3bed3b9e4c45f1a1b8e2880e19d3d50e30e7b44360b53656bca2f709` |
+
+### 11.3 映射与 UI
+
+- 卡图走现有 `CharPatches.ArtCandidates`：`BLOOD_RAGE`/`BLOOD_LANCE`/`POISE` 直接命中同名基础/升级图；另外为它们补了本地图缺失时的同形态回退（`BLOOD_RAGE→gluttony`、`BLOOD_LANCE→the_missing`、`POISE→balance_blade`），最后仍有 `drive`/`zhiji_idle` 兜底。
+- 遗物：`RelicIconKey` 新增 `BalanceSigil → icon_balance`；`RelicBigIcon` 会自动命中 `icon_balance_big`（因此新遗物空闲大图，`RELICART noBig` 仍为 8 件）。
+- 卡面视觉：`blood_rage` 为 Gluttony 的红调双色版（战）；`blood_lance` 为 TheMissing 的蓝调双色版（守）；`poise` 为 BalanceBlade 的蓝调双色版（均）；升级图统一金色调。手牌里三张新牌和均衡之刃可以同屏区分。
+
+### 11.4 验证
+
+- **V1（tools/audit）**：`ART dir=... files=271 cards=95 baseOwn=95 baseFallback=0 baseMissing=0 upOwn=95 upFallback=0 upMissing=0`；`RELICART mapped=29 missing=0 noBig=8`；新卡 95/95 都有自有基础图与升级图。
+- **V2（r7b 最终构建）**：`shots/r7b-redform-hand.png` 可见手牌“血矛 / 均势 / 血怒 / 均衡之刃”的新卡图；`shots/r7b-hand-crop.png` 为手牌区裁剪；`shots/r7b-relicbar-crop.png` 顶栏末尾显示金底天平（均衡纹章），`relics` 列表含 `BALANCE_SIGIL`。截图副本在 `evidence/r7b-3.3.65-core/`。
+- **未做/V3**：稀有度/奖励页/商店节点里的新卡图与均衡纹章节点观感（红神牌不进普通奖励，均衡纹章可随机出）；三张派生图与既有原创插画风格的逐张 V3 评审；`RelicBigIcon` 详情页大图截图仍待做。
+
+### 11.5 下一轮美术/UI 待办
+
+1. 均衡纹章（`icon_balance`）在奖励/商店节点与详情页的 V2/ V3 观感；如有需要再考虑与既有 11 张 `*_big` 风格统一。
+2. 8 件 noBig 遗物（DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）的 512 大图评估（本轮新遗物已有 512 大图）。
+3. 3 张新红神牌派生插画的 V3 风格复核；若后续有原创插画可替换。
+4. HUD/卡面字号、对比度、色盲可读性系统审计（沿用）。
