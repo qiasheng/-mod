@@ -195,7 +195,7 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - **HUD 自伤预告修复（R9-04，见构建报告 §14.3）**：旧 HUD 用 10% 公式，实际为 6%（有存活 Osty ×0.5）、封顶 8% MaxHp，且寿衣/回落/归还时不触发。修复后：
   - `shots/r5-hud-selfloss2.png`：饥饿 51/100，无 pet，HUD“下回合自伤 -5”；同时刻日志 `hunger bleed: hunger=51 loss=5`；旧公式应显示 8。
-  - `shots/r5c-hud-selfloss.png`：有眷属 24/24、饥饿 50/100，HUD“下回合自伤 -3”（139×0.5×0.06=4.17→3）；旧公式为 7。
+  - `shots/r5c-hud-selfloss.png`：有眷属 24/24、饥饿 50/100，HUD“下回合自伤 -3”（`ceil(139 × 0.50 × 0.06 × 0.5) = ceil(2.085) = 3`）；旧 10% 公式 `ceil(139 × 0.50 × 0.10)=7`。
 - **HUD 字号/对比度**：26px 白字 + 8px 黑描边、24px 粉字在 1080p 截图中可读，本轮不改；`SyncStatPanel` 改为签名缓存（见构建报告 §14.3），不改变显示内容。
 - **悬停/词条**：`shots/r5c-glean-up-hover.png` 显示「拾穗+」升级卡图（新黑底金色调）、描述“造成8点伤害。获得15点收割。”以及「机制说明—收割」悬停窗；`shots/r5c-glean-up-hand.png` 手牌中标题为「拾穗+」。旧 `r4-glean-hover2.png` 的【搏动】词条窗未变化。
 - **新公式卡面**：`r5c-glean-up-hover.png` 同时验证 `glean_up.png` 新公式在游戏内加载正常。
