@@ -331,19 +331,44 @@ namespace Zhiji
                         int baseHp = System.Math.Max(actHp, System.Math.Min(20, actHp + st.Feast / 4));
                         int bellHp = ZhijiStore.DinnerBellBonus(player);
                         if (bellHp > 0) baseHp += bellHp;
+                        // 3.3.63（R9-02）：自动复活也是“召唤血肉”，应与卡牌召唤一致吃红神之心的 +50%（上限60）
+                        // 与一次性的 +10 进化成长；否则同一条规则在复活动线上消失（V2 复现：Osty 16/16 而非 34/34）。
+                        bool hasRedHeart = player.Relics != null && player.Relics.Any(r => r is RedGodHeart);
+                        bool growInSummon = false;
+                        if (hasRedHeart)
+                        {
+                            baseHp = System.Math.Min(60, baseHp + baseHp / 2);
+                            if (!ZhijiRun.Has(player, ZhijiRun.VassalGrown))
+                            {
+                                baseHp += 10;
+                                growInSummon = true;
+                            }
+                        }
                         if (!blocked)
                         {
                             try
                             {
                                 MegaCrit.Sts2.Core.GameActions.Multiplayer.PlayerChoiceContext ctxA = new MegaCrit.Sts2.Core.GameActions.Multiplayer.ThrowingPlayerChoiceContext();
+                                st.OstySummonPending = true;
                                 var tA = MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctxA, player, baseHp, null);
-                                _ = tA.ContinueWith(x => ZLog.W("unbound osty auto summon hp=" + baseHp + " ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                                _ = tA.ContinueWith(x =>
+                                {
+                                    st.OstySummonPending = false;
+                                    ZLog.W("unbound osty auto summon hp=" + baseHp + " ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion));
+                                });
+                                if (growInSummon)
+                                {
+                                    ZhijiRun.Set(player, ZhijiRun.VassalGrown);
+                                    st.Vassal = true;
+                                    ZLog.W("vassal grow +10 baked into auto revive");
+                                }
                             }
-                            catch (Exception eOA) { ZLog.W("unbound osty summon fail " + eOA.GetBaseException().Message); }
+                            catch (Exception eOA) { st.OstySummonPending = false; ZLog.W("unbound osty summon fail " + eOA.GetBaseException().Message); }
                         }
                     }
                     else if (player.Osty.MaxHp < 40)
                     {
+                        st.OstySummonPending = false;
                         player.Osty.SetMaxHpInternal(player.Osty.MaxHp + 1);
                         player.Osty.HealInternal(1);
                         ZLog.W("unbound osty grow +1 max=" + player.Osty.MaxHp);
@@ -356,17 +381,24 @@ namespace Zhiji
                             st.Vassal = true;
                             if (!ZhijiRun.Has(player, ZhijiRun.VassalGrown))
                             {
+                                bool grownNow = false;
                                 try
                                 {
                                     if (player.Osty != null && !player.Osty.IsDead)
                                     {
                                         player.Osty.SetMaxHpInternal(player.Osty.MaxHp + 10);
                                         player.Osty.HealInternal(10);
+                                        grownNow = true;
                                     }
                                 }
                                 catch { }
-                                ZhijiRun.Set(player, ZhijiRun.VassalGrown);
-                                ZLog.W("vassal evolved: flesh -> red god vassal (+10 max)");
+                                // 3.3.63（R9-02）：只有真的加到血肉身上才记“已领取”；没有活着的血肉时留给下次召唤并入 +10。
+                                if (grownNow)
+                                {
+                                    ZhijiRun.Set(player, ZhijiRun.VassalGrown);
+                                    ZLog.W("vassal evolved: flesh -> red god vassal (+10 max)");
+                                }
+                                else ZLog.W("vassal evolve pending (no living osty), +10 will bake into next summon");
                             }
                             else
                             {
@@ -374,7 +406,7 @@ namespace Zhiji
                                 ZLog.W("vassal already grown (persisted), skip +10 max");
                             }
                         }
-                        if (st.Vassal && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
+                        if (st.Vassal && !st.OstySummonPending && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
                         {
                             var csV = player.Creature != null ? player.Creature.CombatState : null;
                             if (csV != null && csV.Enemies != null)
@@ -387,7 +419,7 @@ namespace Zhiji
                                     break;
                                 }
                         }
-                        if (st.Vassal && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
+                        if (st.Vassal && !st.OstySummonPending && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
                         {
                             player.Osty.LoseHpInternal(2);
                             ZLog.W("vassal hunger -2");
@@ -398,7 +430,7 @@ namespace Zhiji
                     try
                     {
                         int resN = player.Creature != null ? player.Creature.GetPowerAmount<ResonancePower>() : 0;
-                        if (resN > 0 && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
+                        if (resN > 0 && !st.OstySummonPending && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
                         {
                             var csR = player.Creature.CombatState;
                             if (csR != null && csR.Enemies != null)
@@ -417,7 +449,7 @@ namespace Zhiji
                     try
                     {
                         int cmdN = player.Creature != null ? player.Creature.GetPowerAmount<CommandPower>() : 0;
-                        if (cmdN > 0 && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
+                        if (cmdN > 0 && !st.OstySummonPending && player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0)
                         {
                             var csA = player.Creature.CombatState;
                             if (csA != null && csA.Enemies != null)
@@ -470,6 +502,16 @@ namespace Zhiji
                 {
                     st.Reap = System.Math.Min(100, st.Reap + 15);
                     ZLog.W("old scythe +15 reap (" + st.Reap + ")");
+                }
+            }
+            catch { }
+            // 回刃石（3.3.63/R9-01）：每场战斗第一次回合开始 +10 收割；收割之镰的保留效果见 ReapScythe
+            try
+            {
+                if (player.Relics != null && player.Relics.Any(r => r is Reapstone) && !ZhijiStore.Once(player, "reapstone"))
+                {
+                    st.Reap = System.Math.Min(100, st.Reap + 10);
+                    ZLog.W("reapstone +10 reap (" + st.Reap + ")");
                 }
             }
             catch { }
@@ -653,7 +695,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.62");
+                ZLog.W("entry build 3.3.63");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2686,10 +2728,12 @@ namespace Zhiji
                                 {   // 原始遍历开销（去掉节流）
                                     long saved = Visuals.OcclusionIntervalMs;
                                     Visuals.OcclusionIntervalMs = 0;
-                                    parts.Add(timeIt("occlusionRaw", () => Visuals.SyncUiOcclusion()));
+                                parts.Add(timeIt("occlusionRaw", () => Visuals.SyncUiOcclusion()));
                                     Visuals.OcclusionIntervalMs = saved;
                                 }
                                 parts.Add(timeIt("handRefresh", () => Visuals.RefreshHandValues()));
+                                parts.Add(timeIt("overlay", () => Visuals.SyncOverlayForRoom()));
+                                parts.Add(timeIt("statPanel", () => Visuals.SyncStatPanel()));
                                 parts.Add(timeIt("eventArt", () => Visuals.EventArtTickPublic()));
                                 parts.Add(timeIt("ostySkin", () => Visuals.UpdateOstySkin()));
                                 var plP = DebugPlayer();
@@ -2857,7 +2901,15 @@ namespace Zhiji
                     try
                     {
                         var plKM = DebugPlayer();
-                        if (plKM != null && plKM.Osty != null) { plKM.Osty.LoseHpInternal(plKM.Osty.CurrentHp + 1); ZLog.W("debug killminion"); }
+                        // 3.3.63（O-23）：测试命令绕过 Osty 的闪避判定，保证“击杀→首次死亡爆裂→下回合复活”可复现。
+                        // 只影响该调试命令，不改正常战斗里的闪避概率。
+                        if (plKM != null && plKM.Osty != null)
+                        {
+                            ZhijiPatcher.BypassOstyDodge = true;
+                            try { plKM.Osty.LoseHpInternal(plKM.Osty.CurrentHp + 1); }
+                            finally { ZhijiPatcher.BypassOstyDodge = false; }
+                            ZLog.W("debug killminion");
+                        }
                     }
                     catch (Exception eKM) { ZLog.W("killminion fail " + eKM.Message); }
                 }
@@ -2934,6 +2986,15 @@ namespace Zhiji
                         if (plOS != null) { _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<OldScythe>(plOS); ZLog.W("debug relic old scythe"); }
                     }
                     catch (Exception eOS) { ZLog.W("debug old scythe fail " + eOS.Message); }
+                }
+                if (cmd && cmdText == "relic:reapstone")
+                {
+                    try
+                    {
+                        var plRS = DebugPlayer();
+                        if (plRS != null) { _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<Reapstone>(plRS); ZLog.W("debug relic reapstone"); }
+                    }
+                    catch (Exception eRS) { ZLog.W("debug reapstone fail " + eRS.Message); }
                 }
                 if (cmd && cmdText == "relic:ration_bag")
                 {
@@ -4738,37 +4799,7 @@ namespace Zhiji
             try
             {
                 if (relic == null || __result == null) return;
-                string key = null;
-                switch (relic.GetType().Name)
-                {
-                    case "GoldenShroud": key = "icon_shroud"; break;
-                    case "FleshStilts": key = "icon_stilts"; break;
-                    case "CrimsonStage": key = "icon_stage"; break;
-                    case "BloodGoblet": key = "icon_craving"; break;
-                    case "CarvingKnife": key = "icon_bleed"; break;
-                    case "EndlessPlate": key = "icon_feast"; break;
-                    case "BleedBoard": key = "icon_bleed"; break;
-                    case "DinnerBell": key = "icon_hunger"; break;
-                    case "CrimsonCradle": key = "icon_cradle"; break;
-                    case "BloodNail": key = "icon_bleed"; break;
-                    case "Stigmata": key = "icon_feast"; break;
-                    case "BloodFunnel": key = "icon_bleed"; break;
-                    case "VilePurse": key = "icon_vile"; break;
-                    case "HungerBell": key = "icon_hunger"; break;
-                    case "VileCrown": key = "icon_vile"; break;
-                    case "CrimsonVisor": key = "icon_feast"; break;
-                    case "WarSigil": key = "icon_feast"; break;
-                    case "RationBag": key = "icon_hunger"; break;
-                    case "OldScythe": key = "icon_feast"; break;
-                    case "UnboundHeart": key = "icon_bleed"; break;
-                    case "SatedStomach": key = "icon_feast"; break;
-                    case "ShadowCloak": key = "icon_dodge"; break;
-                    case "RedGodHeart": key = "vassal_idle"; break;
-                    case "GuardSigil": key = "icon_bleed"; break;
-                    case "BloodHourglass": key = "icon_bleed"; break;
-                    case "VileWatch": key = "icon_vile"; break;
-                    case "BlackNapkin": key = "icon_bleed_big"; break;
-                }
+                string key = CharPatches.RelicIconKey(relic);
                 if (key == null) return;
                 var tex = Art.Get(key);
                 if (tex == null) return;
@@ -4805,6 +4836,7 @@ namespace Zhiji
                 case "WarSigil": return "burning_blood";
                 case "RationBag": return "gold_plated_cables";
                 case "OldScythe": return "book_repair_knife";
+                case "Reapstone": return "book_repair_knife";
                 case "UnboundHeart": return "burning_blood";
                 case "SatedStomach": return "gold_plated_cables";
                 case "ShadowCloak": return "burning_blood";
@@ -6170,7 +6202,7 @@ namespace Zhiji
                             }
                             catch { }
                             if (chanceD2 > 60) chanceD2 = 60;
-                            if (_autoRng.Next(100) < chanceD2)
+                            if (!BypassOstyDodge && _autoRng.Next(100) < chanceD2)
                             {
                                 amount = 0;
                                 Visuals.Dodge();
@@ -7796,6 +7828,8 @@ namespace Zhiji
         }
 
         public static bool BypassStand;
+        // 3.3.63（O-23）：调试命令 killminion 临时绕过 Osty 闪避；正常战斗始终为 false。
+        public static bool BypassOstyDodge;
         static bool _twinDone;
         static int _redCycle;
         static bool _overflowBusy;
@@ -8790,6 +8824,8 @@ namespace Zhiji
                     {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤（最多 10）。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；每回合开始若【[gold]血肉[/gold]】不在场则自动复活（持有红神之心时：每场首次免费，之后每次消耗 2 [gold]自助餐[/gold]）。"},
                     {"old_scythe.title", "旧镰刀"},
                     {"old_scythe.description", "每场战斗第一次回合开始时，获得 15 点[gold]收割[/gold]值。"},
+                    {"reapstone.title", "回刃石"},
+                    {"reapstone.description", "每场战斗第一次回合开始时，获得 10 点[gold]收割[/gold]值。\n打出【收割之镰】后，保留其结算时收割值的 1/3（向下取整），而不是清空。"},
                     {"ration_bag.title", "干粮袋"},
                     {"ration_bag.description", "战斗开始时：[gold]饥饿[/gold] -20，回复 4 点生命。"},
                     {"war_sigil.title", "战纹章"},

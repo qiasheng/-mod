@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.62**（2026-12-25，5 天优化第 4 轮）。
+> 当前版本：**3.3.63**（2026-12-25，5 天优化第 5 轮）。
 
 ## 0. 备份与回滚
 
@@ -160,3 +160,62 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 2. 开饭铃（DinnerBell）图标复用原版 `calling_bell`，评估自绘。
 3. HUD/卡面字号与对比度系统审计；更多卡牌本体词条窗截图。
 4. 事件初始页标题、手牌下缘裁切（前轮已判定为原版 `HandPosHelper` 行为，不改）保持观察。
+
+## 9. 第 5 轮（2026-12-25，3.3.63）：保留黑底的升级图重生成 + icon_bell + 遗物图标统一
+
+### 9.1 范围、备份与数量
+
+- **改前备份**：`/home/firefly/zhiji-art-backup/20261227/art-before-regen/`（48 张 `_up.png` + `list.txt`）；`/home/firefly/zhiji-art-backup/20261227/sources/`（`icon_hunger.png`、`icon_feast.png`、`icon_buff_reap.png`、`sha256.txt`）。更早基线 `20261225/art/`（816 文件）仍在。
+- **新增**：`pkg/zhiji/art/icon_bell.png`（128×128，8-bit RGBA，约 1.8KB）——开饭铃（DinnerBell）专属本地图标。
+- **内容更新（不增删文件）**：48 张派生 `_up`（第 3 轮 47 张批量 + `glean_up.png`）用新公式重生成；45 张既有独立升级图未动。
+- **数量**：根级 PNG 261→**262**（其中 `_up` 仍 **93**）；根级文件 263；整个 `art/` 865→**866** 个文件。
+- **许可/来源**：`icon_bell.png` 为本轮用 ImageMagick 基本图元程序化绘制（自有，不使用外部素材）；48 张 `_up` 全部由项目自有基础图派生。美术**不入 git**；仓库只提交源码与生成脚本。
+- **回滚**：`rsync -a /home/firefly/zhiji-art-backup/20261227/art-before-regen/ /home/firefly/zhiji-project/pkg/zhiji/art/`（恢复 48 张 `_up`）；`rm pkg/zhiji/art/icon_bell.png`；或从 `20261225/art/` 全量恢复（不含 icon_bell）。
+
+### 9.2 派生升级图新公式（R9-06）
+
+- **旧问题**：旧公式 `magick base.png -modulate 108,108,100 -fill '#d4a017' -colorize 40% up.png` 会把整幅图的纯黑背景也染成橄榄棕；对比样张 `shots/r5-upstyle-pairs.png`（基础 vs 旧升级）与 `r5-upstyle-montage.png`，与 45 张独立升级图的黑底/彩色风格不一致。
+- **新公式**（`tools/art/make-up-art.sh` 已同步）：
+  `magick base.png -modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8% -depth 8 -strip up.png`
+  `-tint` 按亮度着色，黑色保持黑色；`-modulate 122,112,100` 提亮；`-colorize 8%` 统一暖色黑位；输出 8-bit RGB PNG。
+- **可复现**：对 `docs/优化/美术UI.md` §8 的 47 张清单 + `glean_up` 共 48 张逐一执行；或未来 `tools/art/make-up-art.sh` 对缺失 `_up` 自动按新公式生成。
+- **V1 复核**：93/93 `_up` 仍为 512×512、与对应基础图均存在差异（无相同/空白/全黑）；`tools/audit`：`ART ... files=263 cards=93 baseOwn=93 upOwn=93 baseMissing=0 upMissing=0`。
+- **风格复核结论**：新公式保留黑底、红色/金色高光更接近既有独立升级图；仍为“基础图 + 金色调”派生，不替代逐张重绘。抽样 `shots/r5-upstyle-variants.png`；完整 93 张 V3 逐张复核仍在待办。
+
+### 9.3 icon_bell 与遗物图标统一（R9-06）
+
+- **新图**：`icon_bell.png`，128×128 RGBA：暗红圆底 + 金色铃身/铃舌/高光（ImageMagick draw/path 程序化生成，`-depth 8 -strip`）。来源/许可见 §9.1。
+- **映射修复**：
+  - 新增 `CharPatches.RelicIconKey`（`src/CharPatches.cs:349`），把遗物类型映射到本地 key；`RelicModel.get_Icon` 前缀（`CharPatches.cs:331` 起）与 `NRelic.Create` 后置（`ModEntry.cs:4802`）共用。
+  - `DinnerBell → icon_bell`；`ShadowCloak → icon_buff_dodge_chance`（旧映射 `icon_dodge` 文件不存在，实际一直回落原版）；`Reapstone → icon_buff_reap`（复用本地图，不新增文件）。
+  - 修复前顶栏为原版 `calling_bell`（银色）；修复后 `shots/r5old-topbar.png` / `r5old-relicbar-crop.png` 显示红底金铃。`get_Icon` 统一映射也覆盖其它遗物的本地图。
+- **验证**：r5old（最终构建，v0.115.0 隔离容器）截图；`icon_bell.png` 由 `read_image`/文件检查 128×128 RGBA 8-bit。注意：顶栏验证不依赖新存档（r5-old 为合成旧档），说明加载路径也生效。
+
+### 9.4 HUD/UI 审计与本轮截图
+
+- **HUD 自伤预告修复（R9-04，见构建报告 §14.3）**：旧 HUD 用 10% 公式，实际为 6%（有存活 Osty ×0.5）、封顶 8% MaxHp，且寿衣/回落/归还时不触发。修复后：
+  - `shots/r5-hud-selfloss2.png`：饥饿 51/100，无 pet，HUD“下回合自伤 -5”；同时刻日志 `hunger bleed: hunger=51 loss=5`；旧公式应显示 8。
+  - `shots/r5c-hud-selfloss.png`：有眷属 24/24、饥饿 50/100，HUD“下回合自伤 -3”（139×0.5×0.06=4.17→3）；旧公式为 7。
+- **HUD 字号/对比度**：26px 白字 + 8px 黑描边、24px 粉字在 1080p 截图中可读，本轮不改；`SyncStatPanel` 改为签名缓存（见构建报告 §14.3），不改变显示内容。
+- **悬停/词条**：`shots/r5c-glean-up-hover.png` 显示「拾穗+」升级卡图（新黑底金色调）、描述“造成8点伤害。获得15点收割。”以及「机制说明—收割」悬停窗；`shots/r5c-glean-up-hand.png` 手牌中标题为「拾穗+」。旧 `r4-glean-hover2.png` 的【搏动】词条窗未变化。
+- **新公式卡面**：`r5c-glean-up-hover.png` 同时验证 `glean_up.png` 新公式在游戏内加载正常。
+- **事件初始页标题/手牌下缘裁切**：沿用前轮结论（原版 `HandPosHelper` 行为/暂不改），本轮未改。
+
+### 9.5 本轮截图清单（均在 `/home/firefly/zhiji-testenv/shots/`，副本在 `evidence/r5c-3.3.63-core/` 与 `r5-old-3.3.63/`）
+
+| 文件 | 内容 |
+|---|---|
+| `r5c-hud-selfloss.png` | 有 pet、hunger 50 的 HUD（-3）+ 眷属 24/24 + 新卡图 |
+| `r5-hud-selfloss2.png` | 无 pet、hunger 51 的 HUD（-5），日志对照 |
+| `r5c-glean-up-hand.png` | 手牌「拾穗+」 |
+| `r5c-glean-up-hover.png` | 悬停升级卡图/8-15/机制词条窗 |
+| `r5old-topbar.png` / `r5old-relicbar-crop.png` | 旧档顶栏：DinnerBell 本地 `icon_bell` 生效 |
+| `r5c-glean-up-hand.png`、`r5c-hud-selfloss.png` | 新公式 `glean_up.png` 实机 |
+| `r5-upstyle-pairs.png` / `r5-upstyle-variants.png` / `r5-upstyle-montage.png` | 旧公式 vs 新公式 vs 基础图风格对照 |
+
+### 9.6 下一轮美术/UI 待办
+
+1. 新公式 48 张 `_up` 的 V3 逐张风格复核（现只抽查 4 张样张 + 1 张实机）。
+2. 其它遗物本地图在奖励页/商店/详情页（`NRelic.Create` 与 `BigIcon` 路径）的截图确认；`icon_bell` 在 1080p 顶栏和奖励节点中的可读性。
+3. HUD/卡面字号、对比度、色盲可读性系统审计（可做一次原版/模组同屏对照）。
+4. 事件初始页标题、手牌下缘裁切（原版行为）保持观察。

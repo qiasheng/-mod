@@ -293,6 +293,8 @@ namespace Zhiji
         static CanvasLayer _statLayer;
         static Label _statLabel;
         static Label _thoughtLabel;
+        static int _lastStatSig;
+        static string _lastStatText;
         static Godot.TextureRect _ostySkin;
         static Godot.ColorRect _ostyBg, _ostyFill;
         static Label _ostyHp;
@@ -672,9 +674,10 @@ namespace Zhiji
                 var st = cm != null ? cm.DebugOnlyGetState() : null;
                 var pl = st != null && st.Players != null && st.Players.Count > 0 ? st.Players[0] : null;
                 if (pl == null || !(pl.Character is Zhiji)) { if (_statLabel != null) _statLabel.Visible = false; return; }
-                string roomNow = "";
-                try { var rmS = MegaCrit.Sts2.Core.Runs.RunManager.Instance; var rsS = rmS != null ? rmS.DebugOnlyGetState() : null; var crS = rsS != null ? rsS.CurrentRoom : null; roomNow = crS != null ? crS.GetType().Name : ""; } catch { }
-                if (roomNow != "CombatRoom") { if (_statLabel != null) _statLabel.Visible = false; return; }
+                // 3.3.63（W5）：用类型判断替代每拍 GetType().Name 字符串分配。
+                bool inCombatRoom = false;
+                try { var rmS = MegaCrit.Sts2.Core.Runs.RunManager.Instance; var rsS = rmS != null ? rmS.DebugOnlyGetState() : null; var crS = rsS != null ? rsS.CurrentRoom : null; inCombatRoom = crS is MegaCrit.Sts2.Core.Rooms.CombatRoom; } catch { }
+                if (!inCombatRoom) { if (_statLabel != null) _statLabel.Visible = false; return; }
                 bool fighting = false;
                 try { fighting = MegaCrit.Sts2.Core.Combat.CombatManager.Instance.IsInProgress; } catch { }
                 if (!fighting) { if (_statLabel != null) _statLabel.Visible = false; return; }
@@ -684,41 +687,82 @@ namespace Zhiji
                 string formName = z.Form == ZhijiForm.RedGod
                     ? (z.RForm == RedForm.War ? "红神·战" : (z.RForm == RedForm.Guard ? "红神·守" : "红神·均"))
                     : "幼年";
-                _statLabel.Visible = true;
                 int selfLoss = 0;
                 try
                 {
-                    if (z.Form == ZhijiForm.Normal && z.Hunger > 0)
-                        selfLoss = (int)System.Math.Ceiling((double)pl.Creature.MaxHp * (z.Hunger / 100.0) * 0.10);
+                    // 3.3.63（W4）：HUD 自伤预告此前仍用旧 10% 系数，且没算血肉半减与 8% 上限；
+                    // 对齐 ModEntry.OnPlayerTurnStart 的真实结算：6%（有血肉时再 ×0.5），封顶 8% MaxHp。
+                    // 寿衣/回落/归还手牌期间不会自伤，也不显示预告。
+                    if (z.Form == ZhijiForm.Normal && z.Hunger > 0 && !z.GoldShroud && !z.PendingRevert && !z.Restoring)
+                    {
+                        double selfK = 0.06;
+                        bool hasPet = pl.Osty != null && !pl.Osty.IsDead && pl.Osty.CurrentHp > 0;
+                        if (hasPet) selfK *= 0.5;
+                        int maxHpLoss = (int)pl.Creature.MaxHp;
+                        int lossPreview = (int)System.Math.Ceiling(maxHpLoss * (z.Hunger / 100.0) * selfK);
+                        int lossCap = (int)System.Math.Ceiling(maxHpLoss * 0.08);
+                        if (lossPreview > lossCap) lossPreview = lossCap;
+                        selfLoss = lossPreview;
+                    }
                 }
                 catch { }
-                _statLabel.Text = formName
-                    + "    搏动 " + z.Pulse
-                    + "    饥饿 " + z.Hunger + "/100"
-                    + "\n自助餐 " + z.Feast
-                    + "    收割 " + z.Reap + "/100"
-                    + (selfLoss > 0 ? ("    下回合自伤 -" + selfLoss) : "")
-                    + (z.Form == ZhijiForm.Normal && z.Hunger >= 75 ? "    饥饿反噬：+2搏动/-3生命" : "")
-                    + (z.AtkCount + z.DefCount > 0 ? ("    攻" + z.AtkCount + "/守" + z.DefCount) : "");
+                int dodgeP = 10;
                 try
                 {
-                    int dodgeP = 10;
                     bool hasCloak = false;
                     if (pl.Relics != null) foreach (var r in pl.Relics) if (r is ShadowCloak) { hasCloak = true; break; }
                     if (hasCloak) dodgeP += 5;
                     if (pl.Creature != null) dodgeP += pl.Creature.GetPowerAmount<DodgeChancePower>();
                     if (dodgeP > 60) dodgeP = 60;
-                    _statLabel.Text += "    闪避 " + dodgeP + "%";
-                    // 3.3.28：HUD 上显示变身演出状态（玩家至少能看到当前是开/关）
-                    try
-                    {
-                        ZhijiPrefs.Load();
-                        if (!ZhijiPrefs.AnimOn) _statLabel.Text += "    变身演出 关";
-                        else if (ZhijiPrefs.AnimSpeed >= 2) _statLabel.Text += "    变身演出 2x";
-                    }
-                    catch { }
                 }
                 catch { }
+                // 3.3.28：HUD 上显示变身演出状态（玩家至少能看到当前是开/关）
+                int animCode = 1;
+                try
+                {
+                    ZhijiPrefs.Load();
+                    animCode = !ZhijiPrefs.AnimOn ? 0 : (ZhijiPrefs.AnimSpeed >= 2 ? 2 : 1);
+                }
+                catch { }
+                int maxHpNow = 0;
+                try { if (pl.Creature != null) maxHpNow = (int)pl.Creature.MaxHp; } catch { }
+                // 3.3.63（W5）：0.25s 每拍重建 HUD 字符串会持续产生拼接/装箱分配；
+                // 改用签名缓存，仅在形态/资源/攻防/血量/闪避/演出/心声变化时重建文本。
+                int sig = 17;
+                unchecked
+                {
+                    sig = sig * 31 + (int)z.Form;
+                    sig = sig * 31 + (int)z.RForm;
+                    sig = sig * 31 + z.Pulse;
+                    sig = sig * 31 + z.Hunger;
+                    sig = sig * 31 + z.Feast;
+                    sig = sig * 31 + z.Reap;
+                    sig = sig * 31 + z.AtkCount;
+                    sig = sig * 31 + z.DefCount;
+                    sig = sig * 31 + selfLoss;
+                    sig = sig * 31 + dodgeP;
+                    sig = sig * 31 + animCode;
+                    sig = sig * 31 + maxHpNow;
+                    sig = sig * 31 + (_thought != null ? _thought.GetHashCode() : 0);
+                }
+                if (sig != _lastStatSig || _lastStatText == null)
+                {
+                    string textS = formName
+                        + "    搏动 " + z.Pulse
+                        + "    饥饿 " + z.Hunger + "/100"
+                        + "\n自助餐 " + z.Feast
+                        + "    收割 " + z.Reap + "/100"
+                        + (selfLoss > 0 ? ("    下回合自伤 -" + selfLoss) : "")
+                        + (z.Form == ZhijiForm.Normal && z.Hunger >= 75 ? "    饥饿反噬：+2搏动/-3生命" : "")
+                        + (z.AtkCount + z.DefCount > 0 ? ("    攻" + z.AtkCount + "/守" + z.DefCount) : "")
+                        + "    闪避 " + dodgeP + "%";
+                    if (animCode == 0) textS += "    变身演出 关";
+                    else if (animCode == 2) textS += "    变身演出 2x";
+                    _lastStatSig = sig;
+                    _lastStatText = textS;
+                }
+                _statLabel.Text = _lastStatText;
+                _statLabel.Visible = true;
                 // 失控心声：地图上显示她的想法（纯反馈），并隐藏战斗用的肉块 UI
                 bool inCombatNow = true;
                 try
@@ -1343,11 +1387,9 @@ namespace Zhiji
                 var pl = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
                 if (pl == null) return;
                 var st = ZhijiStore.Of(pl);
-                // 3.3.47（W5）：逐帧按房间类型决定立绘是否显示——
-                // 战斗/精英/Boss/商店/事件显示，其余（地图、休息处等）隐藏。
-                // 3.3.52（W4）：门控抽成 SyncOverlayForRoom()，由可靠的 debug pump（0.25s）每拍驱动，
-                // 不再依赖 OverlayWatcher._Process（该节点在部分加载路径下不 tick）与战斗期 Powers.Sync。
-                SyncOverlayForRoom();
+                // 3.3.63（W5）：立绘门控已由 debug pump 每 0.25s 调用 SyncOverlayForRoom() 驱动
+                // （StartAutoTestWatcher 起始终装载）；OverlayWatcher._Process 每帧经 300ms 节流再调一次
+                // 会重复遍历场景树，故这里不再重复调用。
                 int sig = st.Pulse * 31 + st.Hunger * 13 + st.Feast * 17 + st.Stand * 7 + st.Craving * 3;
                 if (sig == _lastSig) return;
                 _lastSig = sig;

@@ -471,8 +471,18 @@ namespace Zhiji
                 int bellBonus = ZhijiStore.DinnerBellBonus(Owner);
                 if (bellBonus > 0) hp += bellBonus;
                 if (asc) { hp = System.Math.Min(60, hp + hp / 2); }
+                // 3.3.63（R9-02）：红神之心的首次进化 +10 也是一次性成长。
+                // 旧实现只在回合开始给“已存在的 Osty”+10，异步召唤（引擎召唤）时 Osty 尚未落地会丢掉这 +10。
+                // 现在把尚未领取的 +10 直接并入召唤生命，并在此后标记已领取。
+                bool growVassal = asc && !ZhijiRun.Has(Owner, ZhijiRun.VassalGrown);
+                if (growVassal) hp += 10;
                 var res = await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, hp, this);
                 if (asc) ZLog.W("osty ascended (眷属) hp=" + hp);
+                if (growVassal)
+                {
+                    ZhijiRun.Set(Owner, ZhijiRun.VassalGrown);
+                    ZLog.W("vassal grow +10 baked into summon");
+                }
                 int cur = Owner.Osty != null ? (int)Owner.Osty.CurrentHp : -1;
                 ZLog.W("osty summon hp=" + hp + " -> " + cur);
                 try
@@ -2138,7 +2148,17 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         {
             CountUse(play);
             int reap = St.Reap;
-            St.Reap = 0;
+            // 3.3.63（第 5 轮）：回刃石让收割之镰结算后保留 1/3 收割值（向下取整），
+            // 使“攒满一次”之后还能续接下一张镰刀。没有回刃石时仍按原逻辑清空。
+            bool reapstone = false;
+            try
+            {
+                if (Owner != null && Owner.Relics != null)
+                    foreach (var r in Owner.Relics) if (r is Reapstone) { reapstone = true; break; }
+            }
+            catch { }
+            int keep = reapstone ? reap / 3 : 0;
+            St.Reap = keep;
             // 3.3.62：兑现系数由 1/2（上限 60）提高到 3/4（上限 75），下限 4→6。
             // 配合新入口「拾穗」后，幼年收割 1 点收割≈0.75 伤害，满 100 时 2 费 75（升级 1 费 101）。
             int dmg = System.Math.Max(6, System.Math.Min(75, reap * 3 / 4));
@@ -2146,7 +2166,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             if (mask) dmg = (int)(dmg * 1.35f);
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
             OnKillBonus(play.Target);
-            ZLog.W("reap scythe reap=" + reap + " dmg=" + dmg);
+            ZLog.W("reap scythe reap=" + reap + " dmg=" + dmg + (reapstone ? " keep=" + keep : ""));
             Sync(ctx);
         }
     }

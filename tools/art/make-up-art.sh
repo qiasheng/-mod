@@ -34,7 +34,10 @@ for id in "${arr[@]}"; do
     base="$ART/$key.png"; up="$ART/${key}_up.png"
     if [ ! -f "$base" ]; then echo "skip $id (no $base)"; skipped=$((skipped+1)); continue; fi
     if [ -f "$up" ] && [ "$FORCE" != 1 ]; then kept=$((kept+1)); continue; fi
-    magick "$base" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$up"
+    # 3.3.63（R9-06）：改用「保留黑底」的亮度着色公式。
+    # 旧公式 `-colorize 40%` 会把纯黑背景整体染成橄榄棕（与 45 张独立升级图的黑底风格不一致）；
+    # `-tint` 按亮度着色，黑色仍是黑色，再用轻微 `-colorize` 统一暖色黑位。
+    magick "$base" -modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8% -depth 8 -strip "$up"
     made=$((made+1))
 done
 echo "upgrade art: made=$made kept=$kept skipped=$skipped (list=$ids)"

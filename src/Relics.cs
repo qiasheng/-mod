@@ -89,6 +89,12 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Common;
     }
 
+    /// 回刃石（收割流）：每场战斗第一次回合开始 +10 收割；收割之镰结算后保留 1/3 收割值（向下取整）
+    public sealed class Reapstone : RelicModel
+    {
+        public override RelicRarity Rarity => RelicRarity.Rare;
+    }
+
     /// 干粮袋：战斗开始饥饿 -20，回复 4 生命（稳一手，不急着变身）
     public sealed class RationBag : RelicModel
     {

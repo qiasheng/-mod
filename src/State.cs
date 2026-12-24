@@ -102,6 +102,7 @@ namespace Zhiji
         public int BleedEchoTurn = -1;
         public int LastInitTurn = -1;
         public bool MinionDeathExploded;
+        public bool OstySummonPending; // 3.3.63：失控自动复活的引擎召唤是异步的，完成前不要把陈旧的 1 血占位 Osty 当真
         public bool Vassal;
         public bool RedHeartPending;   // 第二层「红神之心」事件待出现
         public bool RedHeartDone;      // 本局是否已完成红神之心事件
@@ -193,6 +194,7 @@ namespace Zhiji
                 if (p == null) return;
                 var st = Of(p);
                 st.MinionDeathExploded = false;
+                st.OstySummonPending = false;
                 st.GotEndCard = false;
                 st.EndCardAllowed = true;
                 st.DeathHandled = false;
@@ -207,7 +209,7 @@ namespace Zhiji
                 try
                 {
                     var pfx = p.GetHashCode() + "|";
-                    foreach (var key in new[] { "old_scythe", "ration_bag", "vile_purse", "blood_hourglass", "black_napkin", "blood_nail" })
+                    foreach (var key in new[] { "old_scythe", "reapstone", "ration_bag", "vile_purse", "blood_hourglass", "black_napkin", "blood_nail" })
                         OnceFlags.Remove(pfx + key);
                 }
                 catch { }

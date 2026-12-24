@@ -332,27 +332,55 @@ namespace Zhiji
         {
             try
             {
-                if (__instance is GoldenShroud)
-                {
-                    var tg = Art.Get("icon_shroud");
-                    if (tg == null) return true;
-                    __result = tg; return false;
-                }
-                if (__instance is CrimsonCradle)
-                {
-                    var tc = Art.Get("icon_cradle");
-                    if (tc == null) return true;
-                    __result = tc; return false;
-                }
-                if (!(__instance is FleshStilts) && !(__instance is CrimsonStage)) return true;
-                var keyName = __instance is FleshStilts ? "icon_stilts" : "icon_stage";
+                // 3.3.63（R9-06）：遗物图标此前只在 NRelic.Create 节点上换成本地贴图；
+                // 顶栏/提示等走 RelicModel.Icon 的路径仍显示原版占位（如开饭铃一直是 calling_bell）。
+                // 统一走同一张本地映射表，让所有获得本地图的遗物在每条 UI 路径上一致。
+                var keyName = RelicIconKey(__instance);
+                if (keyName == null) return true;
                 var t = Art.Get(keyName);
-                ZLog.W("relic icon " + __instance.GetType().Name + " key=" + keyName + " tex=" + (t != null));
                 if (t == null) return true;
                 __result = t;
                 return false;
             }
             catch { return true; }
+        }
+
+        /// 遗物 → 本地图标 key（3.3.63 起 get_Icon 与 NRelic.Create 共用；找不到本地图时由调用方回退原版）。
+        public static string RelicIconKey(MegaCrit.Sts2.Core.Models.RelicModel relic)
+        {
+            if (relic == null) return null;
+            switch (relic.GetType().Name)
+            {
+                case "GoldenShroud": return "icon_shroud";
+                case "FleshStilts": return "icon_stilts";
+                case "CrimsonStage": return "icon_stage";
+                case "BloodGoblet": return "icon_craving";
+                case "CarvingKnife": return "icon_bleed";
+                case "EndlessPlate": return "icon_feast";
+                case "BleedBoard": return "icon_bleed";
+                case "DinnerBell": return "icon_bell";
+                case "CrimsonCradle": return "icon_cradle";
+                case "BloodNail": return "icon_bleed";
+                case "Stigmata": return "icon_feast";
+                case "BloodFunnel": return "icon_bleed";
+                case "VilePurse": return "icon_vile";
+                case "HungerBell": return "icon_hunger";
+                case "VileCrown": return "icon_vile";
+                case "CrimsonVisor": return "icon_feast";
+                case "WarSigil": return "icon_feast";
+                case "RationBag": return "icon_hunger";
+                case "OldScythe": return "icon_feast";
+                case "Reapstone": return "icon_buff_reap";
+                case "UnboundHeart": return "icon_bleed";
+                case "SatedStomach": return "icon_feast";
+                case "ShadowCloak": return "icon_buff_dodge_chance";
+                case "RedGodHeart": return "vassal_idle";
+                case "GuardSigil": return "icon_bleed";
+                case "BloodHourglass": return "icon_bleed";
+                case "VileWatch": return "icon_vile";
+                case "BlackNapkin": return "icon_bleed_big";
+                default: return null;
+            }
         }
 
         // 遗物的动态描述：跳过原版的变量/图标前缀处理，避免选人界面 NRE

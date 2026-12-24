@@ -235,6 +235,7 @@ namespace Zhiji
                 ModelDb.Relic<GuardSigil>(),
                 ModelDb.Relic<RationBag>(),
                 ModelDb.Relic<OldScythe>(),
+                ModelDb.Relic<Reapstone>(),
                 ModelDb.Relic<Stigmata>(),
                 ModelDb.Relic<BloodFunnel>(),
                 ModelDb.Relic<BlackNapkin>(),
