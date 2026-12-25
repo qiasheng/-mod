@@ -736,7 +736,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.82");
+                ZLog.W("entry build 3.3.83");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2768,10 +2768,29 @@ namespace Zhiji
                                     var zHt = ZhijiStore.Of(plHt);
                                     ZLog.W("t:hudtext form=" + zHt.Form + " rform=" + zHt.RForm
                                         + " atk=" + zHt.AtkCount + " def=" + zHt.DefCount
-                                        + " debt=" + zHt.Debt + " hint=[" + Visuals.StatFormHint(zHt) + "]");
+                                        + " debt=" + zHt.Debt + " stand=" + zHt.Stand
+                                        + " standHint=[" + Visuals.StatStandHint(zHt.Stand) + "]"
+                                        + " hint=[" + Visuals.StatFormHint(zHt) + "]");
                                 }
                             }
                             catch (Exception eHt) { ZLog.W("t:hudtext fail " + eHt.GetBaseException().Message); }
+                        }
+                        else if (which == "standhud")
+                        {
+                            // 3.3.83（W4）：替身 HUD 提示纯函数回归（0 隐藏 / 常规 / 上限 / 超限按上限显示 / 负数隐藏）
+                            try
+                            {
+                                ZLog.W("t:standhud zero=[" + Visuals.StatStandHint(0) + "] neg=[" + Visuals.StatStandHint(-3)
+                                    + "] one=[" + Visuals.StatStandHint(1) + "] nine=[" + Visuals.StatStandHint(9)
+                                    + "] full=[" + Visuals.StatStandHint(ZhijiState.StandCap) + "] over=[" + Visuals.StatStandHint(25) + "]");
+                            }
+                            catch (Exception eSh) { ZLog.W("t:standhud fail " + eSh.GetBaseException().Message); }
+                        }
+                        else if (which == "uistate")
+                        {
+                            // 3.3.83（W4 诊断）：地图/HUD 层/遮挡全屏界面/心声标签可见性
+                            try { ZLog.W("t:uistate " + Visuals.DebugUiState()); }
+                            catch (Exception eUs) { ZLog.W("t:uistate fail " + eUs.GetBaseException().Message); }
                         }
                         else if (which == "hudtest")
                         {

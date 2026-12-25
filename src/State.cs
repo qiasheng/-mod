@@ -113,6 +113,7 @@ namespace Zhiji
         public bool HpInit;      // 开局 72/132：第一次进战斗时把当前血量压到 72
         public int AtkCount;      // 对敌人出牌次数
         public int SummonBuff;    // 3.3.19：给召唤物加成的次数（用于「万灵盛宴」减费）
+        public const int StandCap = 20; // 3.3.83：戏服替身上限（HUD 与 AddPulse 共用同一常量）
         public int VileExtraTurns; // 3.3.56：本场战斗已通过卑贱之物获得的额外回合数（上限 2）
         public int SatedTurn = -1; // 3.3.59：饱食之胃本战斗最近一次触发回复的回合号（-1 未触发；逐战斗重置）
         public int DodgeChimeTurn = -1; // 3.3.72：残影风铃本战斗最近一次触发抽牌的回合号（-1 未触发；逐战斗重置）
@@ -122,7 +123,7 @@ namespace Zhiji
         public void AddPulse(int n)
         {
             Pulse += n;
-            if (n > 0) Stand = Math.Min(20, Stand + System.Math.Max(1, n / 2));   // 替身积累减速：随搏动半速增长（消耗搏动时不再增长）
+            if (n > 0) Stand = Math.Min(StandCap, Stand + System.Math.Max(1, n / 2));   // 替身积累减速：随搏动半速增长（消耗搏动时不再增长）
             int gained = Pulse / 4;   // 每 4 点搏动转 1 点饥饿
             if (gained > 0)
             {

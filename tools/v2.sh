@@ -210,6 +210,8 @@ case "${1:-}" in
         run_case desc_child "desc:CHILDHOOD_END" "desc CHILDHOOD_END up=.*变身形态由攻防计数决定" 30
         run_case tips_count "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1.*攻防计数—" 30
         run_case hudtest    "t:hudtest" "t:hudtest war=\[下次变身→红神·战（攻3/守0） +变身就绪\] guard=\[下次变身→红神·守（攻0/守3）\] balance=\[下次变身→红神·均（攻1/守1）\] shroud=\[黄金寿衣：永久幼年\] red=\[攻3/守1\]" 30
+        # 3.3.83（W4/HUD）：替身可见化纯函数（0/负数隐藏、常规、上限、超限按上限显示）
+        run_case standhud   "t:standhud" "t:standhud zero=\[\] neg=\[\] one=\[替身 1/20\] nine=\[替身 9/20\] full=\[替身 20/20\] over=\[替身 20/20\]" 30
         # 3.3.71：闪避流补全（回旋/影袭/影返）之文案、变量与「闪避」机制词条
         run_case desc_whirl  "desc:DODGE_WHIRL" "desc DODGE_WHIRL up=.*vars=\[Block,Pct\] text=.*获得 5 点格挡" 30
         run_case desc_strike "desc:SHADOW_STRIKE" "desc SHADOW_STRIKE up=.*vars=\[Damage\] text=.*闪避概率至少 20%" 30

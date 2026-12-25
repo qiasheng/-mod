@@ -149,7 +149,7 @@ namespace Zhiji
         };
 
         [Flags]
-        enum UiLayerFlags { None = 0, Pile = 1, Shop = 2, Overlay = 4, RelicInspect = 8 }
+        enum UiLayerFlags { None = 0, Pile = 1, Shop = 2, Overlay = 4, RelicInspect = 8, Pause = 16 }
 
         // 3.3.64（W5）：一次 UI 树遍历同时得到牌堆/商店/全屏覆盖层状态，并按引擎帧缓存。
         // 0.25s 的调试 pump 会连续调用 TickSceneCharacters/SyncOverlayForRoom/SyncOverlayForUI，
@@ -158,12 +158,24 @@ namespace Zhiji
         static UiLayerFlags _uiScanResult;
         static ulong _uiScanFrame = ulong.MaxValue;
 
+        // 3.3.83：地图界面是否正在显示（含战斗/事件后从奖励页 Skip 回来的常规地图）。
+        static bool MapScreenVisible()
+        {
+            try
+            {
+                var ms = MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen.Instance;
+                return ms != null && GodotObject.IsInstanceValid(ms) && ms.Visible;
+            }
+            catch { return false; }
+        }
+
         static UiLayerFlags UiLayerOfType(Type t)
         {
             if (_uiLayerByType.TryGetValue(t, out var f)) return f;
             f = UiLayerFlags.None;
             string tn = t.Name;
             if (tn == "NInspectRelicScreen") f = UiLayerFlags.RelicInspect;
+            else if (tn == "NPauseMenu") f = UiLayerFlags.Pause;
             else if (tn == "NCardPileScreen") f = UiLayerFlags.Pile;
             else if (tn.Contains("MerchantInventory")) f = UiLayerFlags.Shop;
             else
@@ -185,6 +197,10 @@ namespace Zhiji
                 // 旧写法不剪枝，完整扫描在战斗场景约 2.7ms/次；剪枝后隐藏界面不再被子树遍历拖累。
                 if (n is CanvasItem self && !self.Visible) return UiLayerFlags.None;
                 var layer = UiLayerOfType(n.GetType());
+                // 3.3.83：奖励页在 Skip 后仍可能留在覆盖层栈里（Visible=true）并被地图压住；
+                // 地图可见时它不再算“挡住 HUD/立绘”的前台覆盖层（否则地图心声与 HUD 遮挡判断都会误判）。
+                if (layer == UiLayerFlags.Overlay && n.GetType().Name == "NRewardsScreen" && MapScreenVisible())
+                    layer = UiLayerFlags.None;
                 if (layer != UiLayerFlags.None)
                 {
                     var ci = n as CanvasItem;
@@ -233,6 +249,79 @@ namespace Zhiji
                 if (tree != null) ScanUiLayers(tree.Root, 0);
             }
             catch { }
+        }
+
+        // 3.3.83：UI 状态诊断（t:uistate）。输出遮挡用的全屏 UI 类名、UI 层标志、地图界面/
+        // HUD 层/心声标签的当前可见性，供无头会话定位“心声该显示却没显示”这类层级问题。
+        static void CollectBlockingUi(Godot.Node n, int depth, System.Text.StringBuilder sb)
+        {
+            if (n == null || depth > 14) return;
+            try
+            {
+                if (n is Godot.CanvasItem ci && !ci.Visible) return;
+                string tn = n.GetType().Name;
+                // 3.3.83：地图打开时跳过被压在下面的 NRewardsScreen 子树（Skip 后仍留在覆盖层栈中）。
+                if (tn == "NRewardsScreen" && MapScreenVisible()) return;
+                foreach (var t in BlockingUiTypes)
+                    if (tn == t)
+                    {
+                        if (sb.Length > 0) sb.Append(',');
+                        sb.Append(tn);
+                        // 诊断：附上祖先链的类型与可见性（CanvasItem/CanvasLayer），定位“已关闭界面仍被当成可见”。
+                        var p = n.GetParent();
+                        int g = 0;
+                        while (p != null && g++ < 8)
+                        {
+                            bool pv = true;
+                            try
+                            {
+                                if (p is Godot.CanvasItem pci) pv = pci.Visible;
+                                else if (p is Godot.CanvasLayer pcl) pv = pcl.Visible;
+                            }
+                            catch { }
+                            sb.Append('<').Append(p.GetType().Name).Append(':').Append(pv ? '1' : '0').Append('>');
+                            p = p.GetParent();
+                        }
+                        break;
+                    }
+                int cc = n.GetChildCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var c = n.GetChild(i);
+                    if (c != null) CollectBlockingUi(c, depth + 1, sb);
+                }
+            }
+            catch { }
+        }
+
+        public static string DebugUiState()
+        {
+            try
+            {
+                var tree = Engine.GetMainLoop() as SceneTree;
+                bool mapVis = MapScreenVisible();
+                var sbB = new System.Text.StringBuilder();
+                if (tree != null) CollectBlockingUi(tree.Root, 0, sbB);
+                string thoughtText = _thought ?? "";
+                string toastInfo = "-";
+                try
+                {
+                    if (_toastLabel != null && GodotObject.IsInstanceValid(_toastLabel))
+                        toastInfo = (_toastLabel.Visible ? "1" : "0") + ":"
+                            + (int)_toastLabel.Size.X + "x" + (int)_toastLabel.Size.Y + "@"
+                            + (int)_toastLabel.Position.X + "," + (int)_toastLabel.Position.Y + ":"
+                            + (_toastLabel.Text ?? "");
+                }
+                catch { }
+                return "layers=" + (int)CurrentUiLayers()
+                    + " map=" + mapVis
+                    + " blocking=" + (sbB.Length > 0 ? sbB.ToString() : "-")
+                    + " statLayer=" + (_statLayer != null && GodotObject.IsInstanceValid(_statLayer) && _statLayer.Visible)
+                    + " thought=" + (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel) && _thoughtLabel.Visible)
+                    + " thoughtText=" + thoughtText
+                    + " toast=" + toastInfo;
+            }
+            catch (Exception e) { return "err=" + e.Message; }
         }
 
         static void WalkScene(Node n)
@@ -691,11 +780,22 @@ namespace Zhiji
                 var rs = rm != null ? rm.DebugOnlyGetState() : null;
                 var room = rs != null ? rs.CurrentRoom : null;
                 bool isMap = room != null && room.GetType().Name == "MapRoom";
+                // 3.3.83：战斗/事件/商店结束后回到地图时 CurrentRoom 仍是刚完成的房间（RunManager.Proceed
+                // 只调用 NMapScreen.Open），MapRoom 仅在幕开端/读档无已访问节点时进入。旧判断只看
+                // CurrentRoom 类型，导致 UnboundHeart 的地图心声在常规选路地图上从不出现。
+                // 现在以地图界面本身是否可见为准，并在任何全屏覆盖层（牌堆/详情/奖励等）打开时隐藏。
+                bool mapVisible = MapScreenVisible();
+                bool mapCovered = false;
+                try
+                {
+                    mapCovered = (CurrentUiLayers() & (UiLayerFlags.Pile | UiLayerFlags.Shop | UiLayerFlags.Overlay | UiLayerFlags.RelicInspect | UiLayerFlags.Pause)) != 0;
+                }
+                catch { }
                 bool hasUH = false;
                 var pl = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
                 if (pl != null && pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { hasUH = true; break; }
                 if (_thoughtLabel == null || !GodotObject.IsInstanceValid(_thoughtLabel)) return;
-                if (isMap && hasUH)
+                if ((mapVisible || isMap) && hasUH && !mapCovered)
                 {
                     float t = (float)Godot.Time.GetTicksMsec() / 1000f;
                     if (t - _lastThoughtAt > 12f || string.IsNullOrEmpty(_thought))
@@ -747,6 +847,18 @@ namespace Zhiji
             }
             catch { }
             return "";
+        }
+
+        /// 替身 HUD 提示（3.3.83）：HUD 与 t:standhud 共用；0 层不显示，超过上限按上限显示。
+        public static string StatStandHint(int stand)
+        {
+            try
+            {
+                if (stand <= 0) return "";
+                int shown = System.Math.Min(stand, ZhijiState.StandCap);
+                return "替身 " + shown + "/" + ZhijiState.StandCap;
+            }
+            catch { return ""; }
         }
 
         /// 卑贱流 HUD 提示（3.3.73）：HUD 与 t:vilehud 共用；卑贱层数 ≥10 时预告回合结束的额外回合，
@@ -869,6 +981,9 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.83：读档直接落在奖励页/地图（或幕开地图）时本局可能从未进过战斗，
+                // 旧路径不会创建 HUD 层与 0.7s 心声定时器，导致 UnboundHeart 心声永远不出现。
+                try { if (MapScreenVisible()) EnsureStatPanel(); } catch { }
                 var cm = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
                 var st = cm != null ? cm.DebugOnlyGetState() : null;
                 var pl = st != null && st.Players != null && st.Players.Count > 0 ? st.Players[0] : null;
@@ -888,6 +1003,7 @@ namespace Zhiji
                     if ((CurrentUiLayers() & UiLayerFlags.RelicInspect) != 0)
                     {
                         if (_statLabel != null) _statLabel.Visible = false;
+                        if (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel)) _thoughtLabel.Visible = false;
                         return;
                     }
                 }
@@ -948,6 +1064,8 @@ namespace Zhiji
                 // 文本由 StatFormHint 统一生成（HUD 与 t:hudtext 调试/回归共用，避免两处口径漂移）。
                 string hintText = StatFormHint(z);
                 string formHint = hintText.Length > 0 ? ("    " + hintText) : "";
+                // 3.3.83（W4）：戏服替身是核心资源（变身时按 Stand/4 转自助餐），旧 HUD 只在力量图标里可见。
+                string standHint = StatStandHint(z.Stand);
                 // 3.3.63（W5）：0.25s 每拍重建 HUD 字符串会持续产生拼接/装箱分配；
                 // 改用签名缓存，仅在形态/资源/攻防/血量/闪避/演出/心声变化时重建文本。
                 int sig = 17;
@@ -956,6 +1074,7 @@ namespace Zhiji
                     sig = sig * 31 + (int)z.Form;
                     sig = sig * 31 + (int)z.RForm;
                     sig = sig * 31 + z.Pulse;
+                    sig = sig * 31 + z.Stand;
                     sig = sig * 31 + z.Hunger;
                     sig = sig * 31 + z.Feast;
                     sig = sig * 31 + z.Reap;
@@ -976,6 +1095,7 @@ namespace Zhiji
                     string textS = formName
                         + "    搏动 " + z.Pulse
                         + "    饥饿 " + z.Hunger + "/100"
+                        + (standHint.Length > 0 ? ("    " + standHint) : "")
                         + "\n自助餐 " + z.Feast
                         + "    收割 " + z.Reap + "/100"
                         + (selfLoss > 0 ? ("    下回合自伤 -" + selfLoss) : "")
@@ -991,54 +1111,23 @@ namespace Zhiji
                 }
                 _statLabel.Text = _lastStatText;
                 _statLabel.Visible = true;
-                // 失控心声：地图上显示她的想法（纯反馈），并隐藏战斗用的肉块 UI
-                bool inCombatNow = true;
-                try
-                {
-                    var cmI = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
-                    inCombatNow = cmI != null && cmI.DebugOnlyGetState() != null;
-                }
-                catch { }
-                if (!inCombatNow)
-                {
-                    try
-                    {
-                        bool hasUH = false;
-                        if (pl.Relics != null) foreach (var rl2 in pl.Relics) if (rl2 is UnboundHeart) { hasUH = true; break; }
-                        if (hasUH)
-                        {
-                            float t2 = (float)Godot.Time.GetTicksMsec() / 1000f;
-                            if (t2 - _lastThoughtAt > 12f || string.IsNullOrEmpty(_thought))
-                            {
-                                _lastThoughtAt = t2;
-                                string[] thoughts2 = { "「这条路闻起来更香。」", "「左边那个，能吃。」", "「别拦我。」", "「还有一个胃是空的。」" };
-                                _thought = thoughts2[_autoRngThought.Next(thoughts2.Length)];
-                            }
-                        }
-                    }
-                    catch { }
-                    if (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel))
-                    {
-                        _thoughtLabel.Visible = true;
-                        _thoughtLabel.Text = string.IsNullOrEmpty(_thought) ? "" : ("她的想法：" + _thought);
-                    }
-                    return;
-                }
+                // 3.3.83：地图上的心声改由 UpdateMapThought 按 NMapScreen 可见性负责（旧实现在这里
+                // 以 `!inCombatNow` 分支显示，但 SyncStatPanel 在非战斗/非战斗房早已提前 return，
+                // 而 0.7s 的 UpdateMapThought 又只认 CurrentRoom==MapRoom，导致常规地图上从不出现）。
                 if (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel)) _thoughtLabel.Visible = false;
-                // 失控心声：战斗中偶尔显示（纯反馈，不强制选路）
+                // 失控心声：战斗中偶尔显示（纯反馈，不强制选路）。旧条件 `csL == null` 在本分支
+                // （正在战斗）永不成立，等于从未显示；现在按是否持有 UnboundHeart 判断。
                 try
                 {
                     bool unboundLine = false;
-                    var cmL = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
-                    var csL = cmL != null ? cmL.DebugOnlyGetState() : null;
-                    if (csL == null && pl.Relics != null)
+                    if (pl.Relics != null)
                     {
                         foreach (var rl in pl.Relics) if (rl is UnboundHeart) { unboundLine = true; break; }
                     }
                     if (unboundLine)
                     {
                         float t = (float)Godot.Time.GetTicksMsec() / 1000f;
-                        if (t - _lastThoughtAt > 12f)
+                        if (t - _lastThoughtAt > 12f || string.IsNullOrEmpty(_thought))
                         {
                             _lastThoughtAt = t;
                             string[] thoughts = { "「这条路闻起来更香。」", "「左边那个，能吃。」", "「别拦我。」", "「还有一个胃是空的。」" };
@@ -1573,7 +1662,8 @@ namespace Zhiji
             "NCardPileScreen","NCardsViewScreen","NDeckViewScreen","NSimpleCardsViewScreen",
             "NChooseACardSelectionScreen","NCardRewardSelectionScreen","NDeckCardSelectScreen",
             "NDeckUpgradeSelectScreen","NDeckTransformSelectScreen","NDeckEnchantSelectScreen",
-            "NInspectCardScreen","NRewardsScreen","NCardGridSelectionScreen","NChooseARelicSelection"
+            "NInspectCardScreen","NRewardsScreen","NCardGridSelectionScreen","NChooseARelicSelection",
+            "NPauseMenu"
         };
 
         static bool FindVisibleUi(Godot.Node n, int depth)
@@ -1583,6 +1673,8 @@ namespace Zhiji
             if (n is Godot.CanvasItem ci)
             {
                 if (!ci.Visible) return false;      // 父节点不渲染，子树也看不到 → 直接剪枝
+                // 3.3.83：地图打开时被压在下面的奖励页不算遮挡。
+                if (tn == "NRewardsScreen" && MapScreenVisible()) return false;
                 foreach (var t in BlockingUiTypes) if (tn == t) return true;
             }
             // 3.3.74（O-55）：零分配遍历（同 ScanUiLayers）
