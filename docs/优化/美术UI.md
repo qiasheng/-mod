@@ -802,3 +802,35 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 真实鼠标：`bin/input.sh --session r22a mousemove 1300 640`（截图见上）后 `click 1`，真实点击「留下旧牌」→ 日志 `red afterfeast: luggage removed=STRIKE_IRONCLAD basics=5 deck=10 gold=373`（点击前 deck 11 / gold 313），验证事件选项的真实鼠标点击路径（此前只用 `press:` 调试命令）；W4 真实鼠标点击/悬停事件选项就此关闭。
 - 布局/可读性观察：事件页 1920×1080 下标题、正文（约 5 行）、3 个选项（各 2 行标题+描述）都在原版安全区，选项与 HUD/顶栏无重叠；文字沿用游戏中文字体；结果页在 llvmpipe 下淡入慢（已与 3.3.76 的 5~7s 观察一致，非新问题）；「留下血肉」的升级卡预览会短暂盖住结果页正文（引擎自带升级预览，可接受；正常 GPU 下时间更短）。
 - 仍开放：W4 卡牌/关键词真实鼠标悬停；非 16:9 分辨率下事件页/toast/HUD；奖励/商店节点缩略图；`UnboundHeart` 心声与 HUD 第三行同屏；原版事件场景与其它自建事件文案意象匹配。本轮复用的红心底图与被强制劫持的第三层宿主场景（如 `ThisOrThat`、`RoundTeaParty`）在截图中未出现明显残留，但“任意宿主”的极端场景（如带粒子/自定义布局的事件）仍未逐一验证。
+
+## 27. 第 23 轮（3.3.81）：收割流新卡图/能力图标 + 力量栏资源归零/回合开始同步修正
+
+### 27.1 范围与本地美术资源（不入 git）
+
+- 新增 5 个本地派生文件（`pkg/zhiji/art/` 顶层文件 **287→292**）：`reap_guard.png`、`reap_guard_up.png`、`autumn_harvest.png`、`autumn_harvest_up.png`、`icon_buff_autumn_harvest.png`。**未覆盖/未修改/未删除任何既有美术文件**，因此无需对既有资源做备份；源文件（`reap_scythe.png`、`reap_rite.png`、`icon_buff_reap.png`）保持原样、未改动。
+- 来源/许可：全部派生自项目既有本地卡图/图标（自有/已在 mod 内使用的素材），不使用外部素材；生成脚本 `tools/art/make-reapwave-art.sh`（仓库内，可复现）：
+  - `reap_guard.png` ← `reap_scythe.png`（`-flop -colorspace Gray -fill '#3f8f6a' -tint 100%`，冷绿双色调；取原六边形卡框的“盾”意象）
+  - `autumn_harvest.png` ← `reap_rite.png`（同上，`#c98a2e` 琥珀色）
+  - `*_up.png`：`magick <key>.png -modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8%`（与 `make-up-art.sh` 相同的保留黑底金化公式）
+  - `icon_buff_autumn_harvest.png` ← `icon_buff_reap.png`（128×128，`-modulate 100,110,90` 色相偏移到琥珀橙，与金色的收割图标区分）
+- 尺寸/格式：卡图/升级图 512×512 PNG（8-bit），能力图标 128×128 PNG。`tools/audit` 现报 `ART files=292 cards=101 baseOwn=101 upOwn=101 baseMissing=0 upMissing=0`、`RELICART unchanged`（遗物图标未动）。
+
+### 27.2 游戏内核对（V2，1920×1080，llvmpipe，隔离容器）
+
+| 截图（`/home/firefly/zhiji-testenv/evidence/`） | 画面内容 | 核对项 | 结果 |
+|---|---|---|---|
+| `r23a-3.3.81-reap/r23a-hand-newcards.png`（中间构建 `2fb430b4…`，卡图/文案与最终构建相同） | 手牌中并排的「穗盾」「秋收」 | 卡名/费用/类型框/卡面：穗盾=绿色冷调六边形盾牌图 + 灰色 Skill 框 + “Skill”；秋收=琥珀金权杖图 + 蓝绿色 Power 框 + “Power”；中文无缺字、无裁切、卡面与卡名对应 | 通过 |
+| `r23e-3.3.81-reap/r23e-hand-newcards.png`（最终构建） | 战斗开始手牌（穗盾 + 蓄势 + 初始牌）与 HUD | 穗盾在手牌中的卡面/HUD 两行（饥饿/搏动/收割/闪避）正常；`收割 0/100` 显示；能量 0/3 时仍按原版节奏显示 | 通过（该帧秋收被同手牌遮挡，未作为两张卡并排证据） |
+| `r23e-3.3.81-reap/r23e-reapguard-up-hand.png`（最终构建） | 回合 2 手牌含「穗盾+」 | 升级卡名绿色「穗盾+」、升级卡面金色调；HUD `收割 10/100`、`搏动 2`、`饥饿 6/100` 与 `state`（reap=10/pulse=2/hunger=6）一致 | 通过（手牌扇形靠右，卡面部分被视口边缘裁切，属原版手牌布局） |
+
+### 27.3 资源显示修复（W4/W5，非美术资源改动）
+
+- **镜像力量归零移除**（`Powers.cs` `Set<T>`）：旧代码资源归零时力量栏仍保留旧层数（V2 修复前：`state pulse=0` 同刻 `powers PULSE_POWER=3`）。现在 `value<=0 && cur!=null` 时 `PowerCmd.Remove<T>`；V2 最终构建 r23e：秋收升级打出后 `state pulse=0` 且 `powers` 不再列出 `PULSE_POWER`，其余 `STAND_POWER=11 HUNGER_POWER=9 REAP_POWER=19` 与 state 一致。
+- **回合开始镜像同步**（`OnPlayerTurnStart` 末尾 `ZhijiPowers.Sync(player)` + `turn start sync`）：旧实现回合开始的资源变化（包括本轮秋收、以及既有的旧镰刀/回刃石/高跷/饥饿律动/号令咬击等）在下一次出牌前不会刷新力量栏（V2 修复前：`state reap=10` 同刻 `REAP_POWER=6`）。V2 最终构建 r23e：`endturn` → `autumn harvest +4 reap 6 -> 10` + `turn start sync`，`powers` 立即与 `state` 一致；RedGod 回合同样刷新（`REAP_POWER=29`）。仅改力量显示与同步，不改任何资源数值/结算。
+- 未做逐像素前后对比截图（力量栏小图标区域小；以 `powers` 调试输出 + 修复前/后日志对照为证据，见审计 R27-03/R27-04）。
+
+### 27.4 未验证 / 仍开放
+
+- 真实鼠标悬停卡牌关键词、非 16:9 分辨率（事件页/toast/HUD）、奖励/商店节点缩略图、`UnboundHeart` 心声与 HUD 第三行同屏——仍未做，保留在下一轮队列。
+- 新卡面为派生图，未做专门的美术风格评审（与既有收割家族 `glean/reap_scythe/reap_rite` 同源，风格一致）；非中文/高对比/色盲模式未验证。
+- 截图路径与日志在 `/home/firefly/zhiji-testenv/evidence/r23a-3.3.81-reap/`、`r23e-3.3.81-reap/`（不入 git）。
