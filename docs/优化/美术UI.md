@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.70**（2026-12-25，5 天优化第 12 轮；无美术资源改动，改 `Visuals.cs` HUD 文本/缓存与卡面/机制词条：幼年形态预告「下次变身→红神·战/守/均（攻X/守Y）」、饥饿 100「变身就绪」、自助餐透支提示；V2 截图见 §16）。
+> 当前版本：**3.3.73**（2026-12-25，5 天优化第 15 轮；本地新增 `vile_bulwark.png`/`vile_bulwark_up.png` 与 HUD 第三行卑贱状态，见 §19；3.3.72 的残影风铃图标/均衡纹章大图/详情页 HUD 隐藏见 §18）。
 
 ## 0. 备份与回滚
 
@@ -576,3 +576,44 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **V2**：r14 `regress` 43/43、`inspectrelic` 两件遗物截图、`icon_balance_big` 修复后实机；r14b（最终构建）`inspectrelic:AFTERIMAGE_CHIME` 截图确认 HUD 隐藏。
 - **未验证**：真实鼠标点击顶栏遗物→详情页（`inspectrelic` 复用同一 `Open` 路径）；其它全屏界面（奖励/选牌/商店）打开时 HUD 是否也应隐藏——本轮只修遗物详情页，留观察项。
 - **下一轮 W4 建议**：批量 `inspectrelic` 截图剩余长文案遗物；8 件 noBig 遗物中可用 `make_*` 程序化绘制的（DinnerBell/Reapstone 等）补 512 大图；真实悬停「闪避」词条；卡图派生风格统一/手牌底部裁切。
+
+## 19. 第 15 轮（2026-12-25，3.3.73）：卑贱壁垒卡图 + HUD 卑贱第三行
+
+### 19.1 范围、来源与回滚
+
+- **新增卡图（本地，不入 git）**：
+  - `pkg/zhiji/art/vile_bulwark.png`（512×512，8-bit sRGB，171,187 B）——卑贱壁垒基础卡图。
+  - `pkg/zhiji/art/vile_bulwark_up.png`（512×512，8-bit sRGB，133,420 B）——升级卡图。
+  - **来源/许可**：基础图由项目**自有既有卡图** `vile_reckoning.png` 派生（ImageMagick：`-flop -swirl 30 -modulate 105,120,95`，保留黑底与白色盾形纹章，转成“壁垒”意象）；升级图用 `tools/art/make-up-art.sh` 同一公式（`-modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8%`）。**不使用外部素材、不联网下载**。
+  - **备份**：两个文件都是本轮新建，**没有覆盖任何既有文件**；因此不需要旧文件备份。若需回滚：`rm pkg/zhiji/art/vile_bulwark.png pkg/zhiji/art/vile_bulwark_up.png`（`ArtCandidates` 会自动回落到原版占位/明确缺失，不影响构建）。
+- **代码侧（非资源）**：`Character.cs` 新卡入池；`ModEntry.cs` cards Loc 两条；`Events.cs` 交易所样本包；`Visuals.StatVileHint` + HUD 第三行；`thoughtLabel` y 236→272。
+- **未改**：既有卡图/升级图/遗物图标/大图/立绘/场景替换；既有 HUD 第二行；美术文件 279→281（+2）。
+
+### 19.2 卡图观感（无头会话 r15/r15b，512 源图在 1080p 手牌缩放）
+
+| 截图 | 内容 | 观感 |
+|---|---|---|
+| `shots/r15-hand-bulwark.png` | 手牌：蓄势、喂食、打击×2、搏动 + 卑贱壁垒×2（另有卡牌 7 张） | 壁垒为黑底白色盾形纹章，与同排 Vile/血系黑红卡区分明显；标题「卑贱壁垒」/费用/类型可读；与右侧「搏动」不互相压字 |
+| `shots/r15-bulwark-played.png` | 打法后中央展示的卡面 | 描述“获得5点格挡；每2层【卑贱之物】额外获得1点格挡（至多+10）。”三行内换行完整；“卑贱之物”绿色关键词可辨；卡图未变形 |
+| `shots/r15-bulwark-upgraded-hand.png` | 升级后的卑贱壁垒在手牌最右 | 标题/边框升级态与 `_up` 暖金图可见；卡面部分被手牌栏底部裁切（既有手牌底部裁切问题，非本轮新增） |
+
+### 19.3 HUD 第三行（W4）
+
+- **改动**：`Visuals.StatVileHint(stacks, extraUsed)` 统一生成文本（HUD 与 `t:vilehud` 同一入口）；`SyncStatPanel` 把 `VileThingPower` 层数与 `ZhijiState.VileExtraTurns` 加入签名缓存，只在有卑贱资源时追加第三行；心声标签下移（236→272）避免和第三行重叠。
+- **三种状态**（实机截图）：
+
+| 截图 | HUD 第三行 | 场景 |
+|---|---|---|
+| `shots/r15-hud-vile-ready2.png` | `卑贱 12（回合结束触发额外回合，已用 0/2）` | 12 层，尚未用额外回合；下方玩家力量栏出现卑贱图标 12 |
+| `shots/r15-hud-vile-extra1.png` | `卑贱 15（回合结束触发额外回合，已用 1/2）` | 第一次 `Extra Turn / Turn 2` 横幅；层数 25→15 |
+| `shots/r15-hud-vile-extra2b.png` | `卑贱 5（额外回合已用尽 2/2）` | 第二次额外回合用尽，转场完成（`End Turn 3`）|
+| `shots/r15-hand-bulwark.png`（初始） | 不显示第三行 | 无层数/未用过额外回合，第二行不增高 |
+
+- **布局**：1920×1080 下三行左对齐、未遮挡敌人/手牌/结束回合按钮；第三行只在卑贱状态下出现。BUG 风险：UnboundHeart 心声（`_thoughtLabel`）在战斗中与第三行可能同屏——本轮用 r14b-profile（无失控之心）未同屏实拍，已按代码下移标签并列为 V3 验证项。
+
+### 19.4 验证与未验证
+
+- **V1**：`ART dir=… files=281 cards=99 baseOwn=99 baseFallback=0 baseMissing=0 upOwn=99 upFallback=0 upMissing=0`（279→281）；`COUNTS cards=99 relics=30 powers=24`；`tools/audit` 退出码 0。
+- **V2**：r15/r15b 各 46/46 PASS；新卡手牌/出牌/升级截图；HUD 三态截图（见 §19.2/§19.3）；`filtered(110)` 含新卡；`desc VILE_BULWARK` 正常。
+- **未验证**：真实鼠标悬停新卡「卑贱之物」关键词窗；奖励/商店节点中的壁垒缩略图；`UnboundHeart` 心声与第三行同屏；手柄/非 16:9 分辨率下的 HUD 宽度；手牌底部裁切为既有问题仍未处理。
+- **下一轮 W4 建议**：8 件 noBig 遗物 512 大图（继续走自有/程序化绘制）；`inspectrelic` 批量长文案；真实悬停词条；考虑给无 `_big` 的 Reapstone/ShadowCloak 做自有 128+512 版本（需同时改 `RelicIconKey` 与 `RelicBigIcon`，并保留原版回退）；手牌底部裁切与卡图风格统一；其它全屏界面（奖励/选牌/商店）打开时是否隐藏 HUD。
