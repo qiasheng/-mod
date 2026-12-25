@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.84**（2026-12-26，5 天优化第 27 轮；本轮新增 3 个本地派生美术文件（`foretell.png`/`foretell_up.png`/`icon_buff_foretell.png`，art 292→295、不提交 git、未覆盖既有资源），其余为闪避流「预判」相关卡面/能力图标/截图，见 §31；§30 为上一轮 HUD 替身/心声与 16:10 实机）。
+> 当前版本：**3.3.85**（2026-12-26，5 天优化第 28 轮；本轮新增 4 个本地美术文件：`omen.png`/`omen_up.png` 派生卡图与 `icon_foresee.png`/`icon_foresee_big.png` 自有程序化遗物图标（art 295→299、不提交 git、未覆盖既有资源），并实拍商店库存覆盖层与新卡手牌/遗物详情页，见 §32；§31 为上一轮「预判」卡图/图标）。
 
 ## 0. 备份与回滚
 
@@ -957,3 +957,48 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 预判在奖励页/商店节点缩略图与悬停机制词条（`预判` 是能力名，非新关键词；悬停能力图标应显示 `foretell_power.description`，本轮未截图悬停能力图标，只验证了图标+层数）；商店节点缩略图 O-63 仍开放。
 - 21:9 / 更窄物理分辨率（O-64 环境限制）。
 - 原版事件场景与自建事件文案意象匹配（未动）。
+
+## 32. 第 28 轮（3.3.85）：新卡「预兆」派生卡图/升级图 + 遗物「先见之匣」自有图标 + 商店库存覆盖层实拍
+
+### 32.1 新增本地美术文件（4 个，art 295→299，不入 git）
+
+| 文件 | 尺寸 | 来源/生成 | 用途 | 修改范围 |
+|---|---|---|---|---|
+| `omen.png` | 512×512 PNG | `foretell.png -modulate 108,118,20`（冷青 → 琥珀橙；`-depth 8 -strip`） | 卡牌 `OMEN`「预兆」基础卡图 | 派生自项目既有本地卡图 `foretell.png`；源文件不改 |
+| `omen_up.png` | 512×512 PNG | `omen.png -modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8%`（沿用 `make-up-art.sh` 的保留黑底金色公式） | 升级卡「预兆+」卡图 | 同上 |
+| `icon_foresee.png` | 128×128 PNG | 自有程序化绘制（ImageMagick）：暗紫圆底 + 金色匣框 + 米色眼白 + 青色瞳孔 + 金色瞳点 + 左下金线 | 遗物 `FORESEE_CHARM`「先见之匣」小图标（顶栏/奖励/详情） | 新文件，自有绘制 |
+| `icon_foresee_big.png` | 512×512 PNG | 同一套几何按 p=4 缩放重绘 | 遗物详情页 512 大图 | 新文件，自有绘制 |
+
+- 生成脚本：`tools/art/make-omen-art.sh`（可重复生成；`ZHIJI_ART` 可指向其它目录）。视觉核对接触表：`foretell.png`（冷青）/ `omen.png`（琥珀橙）/ `omen_up.png`（金橙红）三张并排区分明确；图标放大后线条清晰。
+- **未覆盖/未修改/未删除任何既有美术文件**（无需备份）；源文件 `foretell.png` 保持原样。新增文件均在 `.gitignore` 的 `pkg/zhiji/art/` 下，不入 git。
+- 回滚点：删除上述 4 个文件并 revert 提交（代码侧 `Omen`/`ForeseeCharm`/`RelicIconKey`/Loc/测试台）即可。
+
+### 32.2 UI 代码改动
+
+| 文件 | 改动 | 玩家可见效果 | 验证 |
+|---|---|---|---|
+| `src/Cards.cs` | 新增 `Omen`（1 费 Uncommon Attack，`Damage` 6/8） | 手牌出现「预兆」卡图（琥珀橙人物、1 费、Attack 标签、描述：造成 6 点伤害。若目标仍存活且你有【预判】，消耗 1 层，再造成 6 点伤害并抽 1 张牌。） | `r28f-omen-hand.png`（基础与升级版同在手中） |
+| `src/Relics.cs`、`src/Character.cs`、`src/CharPatches.cs` | 新增 `ForeseeCharm`（Uncommon）并映射 `icon_foresee`；入普通遗物池 | 顶栏遗物栏最右出现眼睛/金匣图标；奖励可获；详情页显示 512 大图 + 描述 + flavor | `r28f-omen-hand.png`（顶栏图标）、`r28f-foresee-relic.png`（详情页） |
+| `src/ModEntry.cs`、`src/Events.cs` | `OnCombatSetUp` 应用 `ForetellPower`；Diner 死数据/19 条不可达 Loc 清理（无 UI 表现变化） | 战斗开始能力栏出现预判图标 ×1；饭馆当前 3 相位文案不变 | `powers` 日志、`t:foresee keys=3/3`、`ORPHANLOC orphans=0` |
+| `tools/audit/orphanloc.py`（工具，非游戏内 UI） | events 文案孤立键检查 | 玩家侧无直接可见变化（减少残留文案） | `events keys=151 orphans=0 duplicates=0`；HEAD 对照 `orphans=19` |
+
+### 32.3 实机截图（`/home/firefly/zhiji-testenv/evidence/`，仓库外）
+
+| 截图 | 环境/状态 | 画面内容 | 结论 |
+|---|---|---|---|
+| `r28f-3.3.85-omen/r28f-omen-hand.png` | 3.3.85，1920×1080，`t:enc:SLIMES_WEAK@1` 战斗，`give:OMEN` + `giveup:OMEN` 后（手牌 8 张，能量 0/3） | 手牌最右两张为「预兆」（琥珀橙卡图）与「预兆+」（金橙红升级卡图），名称/费用/Attack 标签/描述完整；顶栏遗物栏最右新增先见之匣眼睛图标；敌人为 Twig Slime (M)/Leaf Slime (S) | 通过（新卡基础/升级图、遗物顶栏图标） |
+| `r28f-3.3.85-omen/r28f-foresee-relic.png` | 同上，`inspectrelic:FORESEE_CHARM` 后 | 详情页：先见之匣 / Uncommon Relic / 512 大图（暗紫圆底金匣青瞳）/ 描述「战斗开始时，获得 1 层【预判】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。」/ flavor；HUD 被详情页遮住 | 通过（512 大图、Loc、HUD 隐藏） |
+| `r28s-3.3.85-shop/r28s-shop-open.png` | 3.3.85，`shoptest` 进商店 → `press:@merchantbutton` 打开库存覆盖层（1920×1080） | 4 张吱咿卡（「血叉」「收拾残局」「血雨」「卑贱循环」）卡图 + 费用 + 价格 + 3 张原版卡（Body Slam/Salvo/Master of Strategy）、3 件遗物（图标+价格）、3 瓶药水、删牌 75 金；HUD 在覆盖层之上 | 通过（W4 商店库存缩略图实拍；本轮 10 次重 roll 未出现 `FORETELL`/`OMEN`，属库存随机） |
+| `r28f-3.3.85-omen/r28f-omen-hand.png` 同屏 | — | 4 行 HUD 等沿用既有；SLIMES 战斗 HUD 为 2 行（无卑贱/失控心声） | 通过 |
+
+### 32.4 布局/可读性核对
+
+- 1920×1080 手牌 8 张时「预兆/预兆+」名与底边被手牌扇形压住一部分（所有第 7/8 张手牌同布局，非本卡特异）；卡名、费用、类型图标仍可辨；描述在放大/悬停时显示。商店库存覆盖层 4 张吱咿卡 + 3 张原版卡与遗物/药水排列正常，无缺图/占位/错位。
+- 图标：128 小图与 512 大图几何一致（同一函数 p=1/p=4），透明圆底；与「残影风铃」「均衡纹章」同一扁平金色 + 暗红/暗紫底视觉语言。
+- 商店库存覆盖层需按 `@merchantbutton` 打开；未打开时只显示商人场景与地毯上的占位纸片（原版行为，r2 旧截图同）。本轮已把正确打开方式写入测试/文档，供后续 W4 验证复用。
+
+### 32.5 未验证/仍开放
+
+- 21:9（2560×1080）与更窄物理分辨率（O-64，无头 Xvfb 限制；需真实显示器/窗口管理器）。
+- 商店库存中恰好出现「预兆/先见之匣」或 `FORETELL` 的实拍（库存随机；卡图本身已在上图手牌/详情页验证，奖励池 `filtered(114)` 已含 `OMEN`）。
+- 预兆/先见之匣在真实跑团（多战、长局）中的观感与选取率；预判→预兆多件套的抽牌节奏。
