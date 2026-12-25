@@ -2420,6 +2420,47 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
+    /// 穗盾（收割流防御件，3.3.81）：补幼年收割流牌组内唯一的格挡牌，同时继续积攒收割
+    public sealed class ReapGuard : ZhijiCard
+    {
+        public ReapGuard() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new BlockVar(5m, ValueProp.Move),
+            new DynamicVar("Reap", 6m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Reap")) DynamicVars["Reap"].UpgradeValueBy(3m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 5), ValueProp.Move, play, false);
+            GainReap(DV("Reap", 6));
+            ZLog.W("reap guard block=" + DV("Block", 5) + " reap=" + St.Reap);
+            Sync(ctx);
+        }
+    }
+
+    /// 秋收（收割流引擎，3.3.81）：幼年形态下每回合开始获得收割，降低对拾穗/丰收仪典上手率的依赖
+    public sealed class AutumnHarvest : ZhijiCard
+    {
+        public AutumnHarvest() : base(1, CardType.Power, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Reap", 4m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Reap")) DynamicVars["Reap"].UpgradeValueBy(2m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<AutumnHarvestPower>(ctx, Owner.Creature, DV("Reap", 4), Owner.Creature, this, false);
+            ZLog.W("autumn harvest applied: reap/turn=" + DV("Reap", 4));
+            Sync(ctx);
+        }
+    }
+
 
     /// 卑贱循环（能力）：每回合开始自动叠卑贱之物
     public sealed class VileLoop : ZhijiCard

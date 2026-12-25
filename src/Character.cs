@@ -135,6 +135,9 @@ namespace Zhiji
                 C<BloodEcho>(),
                 C<BloodVessel>(),
                 C<ReapScythe>(),
+                // 3.3.81：收割流补强（防御件 + 每回合引擎）
+                C<ReapGuard>(),
+                C<AutumnHarvest>(),
                 C<VileLoop>(),
                 C<FeastCall>(),
                 C<FeedGuest>(),

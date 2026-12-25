@@ -310,6 +310,7 @@ namespace Zhiji
                     case "CravingPower": key = "icon_craving"; break;
                     case "BleedPower": key = "icon_bleed"; break;
                     case "ReapPower": key = "icon_hunger"; break;
+                    case "AutumnHarvestPower": key = "icon_buff_autumn_harvest"; break;
                     case "SanguineDebtPower": key = "icon_craving"; break;
                     case "BloodBankPower": key = "icon_stilts"; break;
                 }

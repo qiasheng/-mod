@@ -312,6 +312,18 @@ namespace Zhiji
                 if (glut > 0 && st.Form == ZhijiForm.RedGod) { st.AddFeast(glut); ZLog.W("glutton instinct +" + glut + " feast"); }
             }
             catch { }
+            // 秋收（能力牌，3.3.81）：幼年形态每回合开始 +收割（红神形态不触发，避免加速已有 +15/牌的 Harvest）
+            try
+            {
+                int autumn = player.Creature != null ? player.Creature.GetPowerAmount<AutumnHarvestPower>() : 0;
+                if (autumn > 0 && st.Form == ZhijiForm.Normal)
+                {
+                    int beforeReap = st.Reap;
+                    st.AddReap(autumn);
+                    ZLog.W("autumn harvest +" + autumn + " reap " + beforeReap + " -> " + st.Reap);
+                }
+            }
+            catch { }
             // 不灭血肉（失控之心）：用原版 Osty——没有就召唤，有就 +1 生命
             try
             {
@@ -722,6 +734,10 @@ namespace Zhiji
             }
             // DOT 直伤绕过了引擎死亡处理：这里补一次结算，避免敌人显示"死亡"却不结束战斗
             try { Visuals.CleanupDeadEnemies(); } catch (Exception eCD) { ZLog.W("cleanup after dot fail " + eCD.Message); }
+            // 3.3.81（W4/W5）：回合开始的资源变化（秋收/旧镰刀/回刃石/血肉高跷/饥饿律动/号令咬击等）此前
+            // 只在下次 Sync 才反映到力量图标数值；HUD 直接读状态是正确的，但力量栏会短暂显示旧值。
+            // 钩子末尾统一同步一次，让本回合新增/回复的资源与非资源力量立即一致。
+            try { ZhijiPowers.Sync(player); ZLog.W("turn start sync"); } catch (Exception eTS) { ZLog.W("turn start sync fail " + eTS.Message); }
         }
     }
 
@@ -732,7 +748,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.80");
+                ZLog.W("entry build 3.3.81");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2954,6 +2970,29 @@ namespace Zhiji
                                     + " leaveGold=" + RedAfterFeastEvent.LeaveGold + " gate=" + gate);
                             }
                             catch (Exception eRf) { ZLog.W("t:redfeast fail " + eRf.GetBaseException().Message); }
+                        }
+                        else if (which == "reaptest")
+                        {
+                            // 3.3.81（第 23 轮）：收割流补强——2 张新卡（穗盾/秋收）与秋收能力的 Loc/原型回归
+                            try
+                            {
+                                string[] keysRp = {
+                                    "reap_guard.title", "reap_guard.description",
+                                    "autumn_harvest.title", "autumn_harvest.description"
+                                };
+                                int nRp = 0; string titleRp = "?";
+                                foreach (var kRp in keysRp)
+                                    if (Loc.TryGet("cards", kRp, out string vRp)) { nRp++; if (kRp == "reap_guard.title") titleRp = vRp; }
+                                bool pTitle = false, pDesc = false;
+                                try { pTitle = Loc.TryGet("powers", "autumn_harvest_power.title", out _); } catch { }
+                                try { pDesc = Loc.TryGet("powers", "autumn_harvest_power.description", out _); } catch { }
+                                bool guardOk = false, autumnOk = false;
+                                try { guardOk = MegaCrit.Sts2.Core.Models.ModelDb.Card<ReapGuard>() != null; } catch { }
+                                try { autumnOk = MegaCrit.Sts2.Core.Models.ModelDb.Card<AutumnHarvest>() != null; } catch { }
+                                ZLog.W("t:reaptest title=" + titleRp + " keys=" + nRp + "/" + keysRp.Length
+                                    + " powerLoc=" + pTitle + "/" + pDesc + " guard=" + guardOk + " autumn=" + autumnOk);
+                            }
+                            catch (Exception eRp) { ZLog.W("t:reaptest fail " + eRp.GetBaseException().Message); }
                         }
                         else if (which == "event")
                         {
@@ -9182,6 +9221,10 @@ namespace Zhiji
                     {"glean.description", "造成{Damage}点伤害。\n获得{Reap}点[gold]收割[/gold]。"},
                     {"reap_scythe.title", "收割之镰"},
                     {"reap_scythe.description", "消耗全部[gold]收割[/gold]值，造成其 3/4 的伤害（至少 6，最多 75）。升级：费用 -1 且伤害 +35%。"},
+                    {"reap_guard.title", "穗盾"},
+                    {"reap_guard.description", "获得{Block}点格挡。\n获得{Reap}点[gold]收割[/gold]。"},
+                    {"autumn_harvest.title", "秋收"},
+                    {"autumn_harvest.description", "幼年形态下，每回合开始时获得{Reap}点[gold]收割[/gold]。"},
                     {"blood_rain.title", "血雨"},
                     {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。\n抽 1 张牌。"},
                     {"blood_vessel.title", "血之容器"},
@@ -9495,6 +9538,8 @@ namespace Zhiji
                     {"vile_resonance_power.description", "每张施加【[gold]卑贱之物[/gold]】的牌，额外 +层数 层。"},
                     {"reap_power.title", "收割"},
                     {"reap_power.description", "[gold]收割[/gold]值：用于终结技等结算的储备资源。"},
+                    {"autumn_harvest_power.title", "秋收"},
+                    {"autumn_harvest_power.description", "幼年形态下，每回合开始时获得等同于层数的[gold]收割[/gold]。"},
                     {"vile_thing_power.title", "卑贱之物"},
                     {"vile_thing_power.description", "叠满 10 层时消耗 10 层，自动获得一个额外回合（每场战斗最多 2 次）。\n（连动：这回合结束后仍是你的回合，敌人不会行动）"},
                     {"bleed_power.title", "流血"},

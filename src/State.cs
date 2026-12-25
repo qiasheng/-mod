@@ -140,6 +140,9 @@ namespace Zhiji
 
         public void AddFeast(int n) { Feast += n; }
 
+        // 3.3.81：收割值统一钳制在 0~100（秋收能力每回合的被动增长走这里；红神满 100 发大招仍由卡牌 GainReap 处理）
+        public void AddReap(int n) { Reap = Math.Min(100, Math.Max(0, Reap + n)); }
+
         public void Evolve(Player p = null)
         {
             Form = ZhijiForm.RedGod;

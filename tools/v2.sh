@@ -230,6 +230,10 @@ case "${1:-}" in
         run_case counciltest "t:counciltest" "t:counciltest title=战备会议 options=4 keys=14/14 balanceSigil=True" 30
         # 3.3.80（第 22 轮）：第三层「红神余宴」——11 个 Loc 键/3 选项/常量/门槛纯函数
         run_case redfeast   "t:redfeast" "t:redfeast title=红神余宴 options=3 keys=11/11 gold=60 loss=8 upgrade=2 heal=15 leaveGold=30 gate=True" 30
+        # 3.3.81（第 23 轮）：收割流补强（穗盾/秋收）——2 张新卡与秋收能力的 Loc/原型/升级变量
+        run_case desc_reapguard "desc:REAP_GUARD" "desc REAP_GUARD up=.*vars=\[Block,Reap\]" 30
+        run_case desc_autumn "desc:AUTUMN_HARVEST" "desc AUTUMN_HARVEST up=.*vars=\[Reap\] text=.*幼年形态下，每回合开始时获得" 30
+        run_case reaptest   "t:reaptest" "t:reaptest title=穗盾 keys=4/4 powerLoc=True/True guard=True autumn=True" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

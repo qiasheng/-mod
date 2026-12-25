@@ -191,6 +191,13 @@ namespace Zhiji
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
+    /// 秋收（3.3.81）：幼年形态下每回合开始获得等同于层数的收割
+    public sealed class AutumnHarvestPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+    }
+
     public static class ZhijiPowers
     {
         // 3.3.77（O-31 测试台）：debug `play:` 武装后，下一张吱咿牌在 Sync(ctx) 输出 cpldone 完成标记。
@@ -347,6 +354,13 @@ namespace Zhiji
                         else m.Invoke(cur, new object[] { value });
                     }
                     else ZLog.W("SetAmount not found");
+                }
+                else if (cur != null)
+                {
+                    // 3.3.81：镜像力量（搏动/饥饿/自助餐/替身/迫切/收割）在状态归零时需要移除。
+                    // 旧实现只在 value>0 时写 SetAmount，资源被消耗/转化为 0 后力量栏仍显示旧层数
+                    // （V2 实测：state pulse=0 而 PULSE_POWER=3；HUD 读状态是对的，力量图标是错的）。
+                    _ = PowerCmd.Remove<T>(p.Creature);
                 }
                 try { Visuals.RefreshHandValues(); } catch { }
             }
