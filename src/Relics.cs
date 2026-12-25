@@ -200,4 +200,11 @@ namespace Zhiji
     {
         public override RelicRarity Rarity => RelicRarity.Uncommon;
     }
+
+    /// 先见之匣（3.3.85，闪避流 · 预判回收件）：战斗开始时获得 1 层【预判】。
+    /// 由 OnCombatSetUp 统一发放（与猩红摇篮/卑贱王冠同一入口）；之后由 LoseHpPrefix 受击或【预兆】消耗。
+    public sealed class ForeseeCharm : RelicModel
+    {
+        public override RelicRarity Rarity => RelicRarity.Uncommon;
+    }
 }

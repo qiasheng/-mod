@@ -89,28 +89,10 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("diner finish fail " + e.Message); }
         }
 
-        static readonly System.Collections.Generic.Dictionary<EventModel, int> _pages = new System.Collections.Generic.Dictionary<EventModel, int>();
-        const int PageSize = 3;
-
-        // 只卖流血基础卡；补强卡（千刀/引爆/血宴/血雾/越割越深/回响）去路上拿
-        static readonly (string key, string id)[] ShopItems = new (string, string)[]
-        {
-            ("DARK_DINER.options.BUY_SLIT", "SLIT_THROAT"),
-            ("DARK_DINER.options.BUY_LET", "BLOOD_LET"),
-            ("DARK_DINER.options.BUY_DEBT", "BLOOD_DEBT"),
-        };
-
         public static void ShowShop(EventModel ev)
         {
             try
             {
-                int page = 0;
-                _pages.TryGetValue(ev, out page);
-                int pages = (ShopItems.Length + PageSize - 1) / PageSize;
-                if (page < 0) page = 0;
-                if (page >= pages) page = pages - 1;
-                _pages[ev] = page;
-
                 var opts = new List<EventOption>();
                 // 只保留「打开商店」和「离开」两个按钮：买卡交给引擎商人界面
                 opts.Add(new EventOption(ev, async () =>
@@ -134,7 +116,7 @@ namespace Zhiji
                 {
                     var desc = L("DARK_DINER.pages.SHOP.description");
                     m.Invoke(ev, new object[] { desc, opts });
-                    ZLog.W("diner shop page " + (page + 1) + "/" + pages + " options=" + opts.Count);
+                    ZLog.W("diner shop page options=" + opts.Count);
                 }
                 else ZLog.W("diner: SetEventState not found");
             }

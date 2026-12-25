@@ -2253,6 +2253,45 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
+    /// 预兆（3.3.85，闪避流第四轮 · 预判回收件）：把存着的【预判】兑现成第二段伤害与 1 张牌。
+    // 没有【预判】时只是 1 费 {Damage} 点的普通攻击（低于同费攻击曲线）；有【预判】时第一段命中后
+    // 若目标仍存活，消耗 1 层再打一段并抽 1 张——玩家要在“留着挡下一次攻击”与“现在换伤害+过牌”之间取舍。
+    // 只消耗 1 层（升级后的 2 层预判仍会剩 1 层）；这里的消耗不是闪避成功，不触发影返/残影风铃。
+    // 第一段就击杀目标时不消耗预判、不抽牌（避免越杀越亏），与卡面“若目标仍存活且你有【预判】”一致。
+    public sealed class Omen : ZhijiCard
+    {
+        public Omen() : base(1, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DamageVar(6m, ValueProp.Move) };
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            if (IsSelfPlay(play) || play.Target == null) { Sync(ctx); return; }
+            int dmg = DV("Damage", 6);
+            await Hit(ctx, play, play.Target, dmg, "vfx/vfx_attack_slash");
+            bool spent = false;
+            if (!play.Target.IsDead && play.Target.CurrentHp > 0)
+            {
+                try
+                {
+                    if (Owner != null && Owner.Creature != null && Owner.Creature.GetPowerAmount<ForetellPower>() > 0)
+                    {
+                        await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<ForetellPower>(ctx, Owner.Creature, -1m, Owner.Creature, this, false);
+                        spent = true;
+                    }
+                }
+                catch (Exception e) { ZLog.W("omen foretell check fail " + e.Message); }
+                if (spent)
+                {
+                    await Hit(ctx, play, play.Target, dmg, "vfx/vfx_attack_slash");
+                    try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(ctx, 1m, Owner); } catch { }
+                }
+            }
+            if (play.Target.IsDead || play.Target.CurrentHp <= 0) OnKillBonus(play.Target);
+            ZLog.W("omen dmg=" + dmg + " foretell_spent=" + spent);
+            Sync(ctx);
+        }
+    }
+
     // ===== 能力牌（Power）：把机制从被动拆到卡牌 =====
 
     /// 血之本能（能力）：每层使施加的流血 +1

@@ -179,7 +179,9 @@ namespace Zhiji
                 C<ShadowStrike>(),
                 C<DodgeRetort>(),
                 // 3.3.84：闪避流第三轮——「预判」（下一次受伤必定闪避）
-                C<Foretell>()
+                C<Foretell>(),
+                // 3.3.85：闪避流第四轮——「预兆」（消耗 1 层预判换第二段伤害 + 抽 1）
+                C<Omen>()
             }
             .Where(x => x != null)
             .Concat(SharedCards())
@@ -261,6 +263,8 @@ namespace Zhiji
                 ModelDb.Relic<ShadowCloak>(),
                 // 3.3.72：闪避流遗物——每回合第一次闪避成功抽 1 张牌（Uncommon，普通遗物池可获）
                 ModelDb.Relic<AfterimageChime>(),
+                // 3.3.85：闪避流遗物——战斗开始 1 层预判（Uncommon，普通遗物池可获）
+                ModelDb.Relic<ForeseeCharm>(),
                 // 3.3.61（O-14/O-03）：召唤流统一到 Osty 后，开饭铃以正常召唤遗物回归（+10 生命 / 基础咬击 +4）
                 ModelDb.Relic<DinnerBell>()
             };

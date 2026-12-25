@@ -183,6 +183,12 @@ namespace Zhiji
                         _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<VileThingPower>(null, pl.Creature, 2m, pl.Creature, null, true);
                         ZLog.W("vile crown: +2 vile at combat start");
                     }
+                    if (pl.Relics != null && pl.Relics.Any(r => r is ForeseeCharm))
+                    {
+                        // 3.3.85：先见之匣——战斗开始 1 层【预判】（与受击/预兆共用同一能力层数）
+                        _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<ForetellPower>(null, pl.Creature, 1m, pl.Creature, null, true);
+                        ZLog.W("foresee charm: +1 foretell at combat start");
+                    }
                 }
             }
             catch { }
@@ -736,7 +742,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.84");
+                ZLog.W("entry build 3.3.85");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1976,6 +1982,21 @@ namespace Zhiji
                     }
                     catch (Exception eAc) { ZLog.W("debug afterimage chime fail " + eAc.Message); }
                 }
+                if (cmd && cmdText == "relic:foresee_charm")
+                {
+                    try
+                    {
+                        var plFc = DebugPlayer();
+                        if (plFc != null)
+                        {
+                            var trFc = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<ForeseeCharm>(plFc);
+                            _ = trFc.ContinueWith(x => ZLog.W("debug relic FORESEE_CHARM ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                            ZLog.W("foresee charm granted");
+                        }
+                        else ZLog.W("debug relic foresee_charm: no player");
+                    }
+                    catch (Exception eFc) { ZLog.W("debug foresee charm fail " + eFc.Message); }
+                }
                 if (cmd && cmdText == "relic:crimson_stage")
                 {
                     try
@@ -2796,6 +2817,56 @@ namespace Zhiji
                                     + " card=" + cardFt + " inPool=" + poolFt + " amt=" + amtFt);
                             }
                             catch (Exception eFt2) { ZLog.W("t:foretell fail " + eFt2.GetBaseException().Message); }
+                        }
+                        else if (which == "omen")
+                        {
+                            // 3.3.85（第 28 轮）：闪避流「预兆」——卡牌 Loc、原型可解析、入卡池、基础伤害
+                            try
+                            {
+                                int nOm = 0; string titleOm = "?";
+                                foreach (var kOm in new[] { "omen.title", "omen.description" })
+                                    if (Loc.TryGet("cards", kOm, out string vOm)) { nOm++; if (kOm == "omen.title") titleOm = vOm; }
+                                bool cardOm = false; int dmgOm = -1;
+                                try
+                                {
+                                    var protoOm = MegaCrit.Sts2.Core.Models.ModelDb.Card<Omen>();
+                                    cardOm = protoOm != null;
+                                    if (protoOm != null) dmgOm = (int)protoOm.DynamicVars["Damage"].BaseValue;
+                                }
+                                catch { }
+                                bool poolOm = false;
+                                try
+                                {
+                                    var poolOm2 = MegaCrit.Sts2.Core.Models.ModelDb.CardPool<ZhijiCardPool>();
+                                    if (poolOm2 != null && poolOm2.AllCards != null)
+                                        foreach (var cOm in poolOm2.AllCards) if (cOm is Omen) { poolOm = true; break; }
+                                }
+                                catch { }
+                                ZLog.W("t:omen title=" + titleOm + " keys=" + nOm + "/2 card=" + cardOm + " inPool=" + poolOm + " dmg=" + dmgOm);
+                            }
+                            catch (Exception eOm2) { ZLog.W("t:omen fail " + eOm2.GetBaseException().Message); }
+                        }
+                        else if (which == "foresee")
+                        {
+                            // 3.3.85（第 28 轮）：闪避流遗物「先见之匣」——文案/原型/入遗物池
+                            try
+                            {
+                                int nFc = 0; string titleFc = "?";
+                                foreach (var kFc in new[] { "foresee_charm.title", "foresee_charm.description", "foresee_charm.flavor" })
+                                    if (Loc.TryGet("relics", kFc, out string vFc)) { nFc++; if (kFc == "foresee_charm.title") titleFc = vFc; }
+                                bool relicFc = false;
+                                try { relicFc = MegaCrit.Sts2.Core.Models.ModelDb.Relic<ForeseeCharm>() != null; } catch { }
+                                bool poolFc = false;
+                                try
+                                {
+                                    var poolFc2 = MegaCrit.Sts2.Core.Models.ModelDb.RelicPool<ZhijiRelicPool>();
+                                    if (poolFc2 != null && poolFc2.AllRelics != null)
+                                        foreach (var rFc in poolFc2.AllRelics) if (rFc is ForeseeCharm) { poolFc = true; break; }
+                                }
+                                catch { }
+                                ZLog.W("t:foresee title=" + titleFc + " keys=" + nFc + "/3 relic=" + relicFc + " inPool=" + poolFc);
+                            }
+                            catch (Exception eFc2) { ZLog.W("t:foresee fail " + eFc2.GetBaseException().Message); }
                         }
                         else if (which == "uistate")
                         {
@@ -8796,7 +8867,6 @@ namespace Zhiji
                     {"RED_CRADLE.pages.LEAVE.description", "你听见摇篮在身后轻轻哭了一声，也可能是射灯电流。"},
                     {"DARK_DINER.title", "阴暗饭馆"},
                     {"DARK_DINER.pages.INITIAL.description", "门帘后飘出油与铁锈的味道。\n老板不抬头：「饿了吧？坐下吃。吃饱了，就不饿了。」"},
-                    {"DARK_DINER.pages.DONE.description", "你吃完了。[gold]饥饿[/gold]从身体里退潮，只剩一层薄薄的、金色的饿。"},
                     {"DARK_DINER.pages.LEAVE.description", "你掀帘离开。[gold]饥饿[/gold]还在。"},
                     {"DARK_DINER.options.EAT.title", "坐下吃饭"},
                     {"DARK_DINER.options.EAT.description", "获得【黄金寿衣】。永远保持幼年形态，封印无休止[gold]饥饿[/gold]与变身。\n红神卡牌移出这一局，并每张幼年卡换 35 点数。"},
@@ -8804,26 +8874,8 @@ namespace Zhiji
                     {"DARK_DINER.options.LEAVE.description", "什么也不做。"},
                     {"DARK_DINER.options.OPEN_SHOP.title", "打开商店"},
                     {"DARK_DINER.options.OPEN_SHOP.description", "用金币挑选[gold]流血[/gold]卡、遗物和药水。"},
-                    {"DARK_DINER.options.NEXT.title", "看看别的菜"},
-                    {"DARK_DINER.options.NEXT.description", "翻到下一页。"},
                     {"DARK_DINER.pages.SHOP_FINISH.description", "你付了账，肥商人掀开帘子，把货摊推到你面前。"},
                     {"DARK_DINER.pages.SHOP.description", "柜台上的菜牌只写着价格：「一道菜，三十点。」"},
-                    {"DARK_DINER.options.BUY_SLIT.title", "点割喉（30点）"},
-                    {"DARK_DINER.options.BUY_SLIT.description", "加入牌组：造成伤害并施加[gold]流血[/gold]。"},
-                    {"DARK_DINER.options.BUY_LET.title", "点放血（30点）"},
-                    {"DARK_DINER.options.BUY_LET.description", "加入牌组：[gold]流血[/gold]层数翻倍。"},
-                    {"DARK_DINER.options.BUY_DEBT.title", "点血债（30点）"},
-                    {"DARK_DINER.options.BUY_DEBT.description", "加入牌组：按目标[gold]流血[/gold]层数增伤。"},
-                    {"DARK_DINER.options.BUY_BLADES.title", "点千刀（30点）"},
-                    {"DARK_DINER.options.BUY_BLADES.description", "加入牌组：本场每次[gold]流血[/gold]触发都让它更痛。"},
-                    {"DARK_DINER.options.BUY_DETONATE.title", "点引爆（30点）"},
-                    {"DARK_DINER.options.BUY_DETONATE.description", "加入牌组：消耗目标全部[gold]流血[/gold]，造成层数×2 伤害。"},
-                    {"DARK_DINER.options.BUY_FEAST.title", "点血宴（30点）"},
-                    {"DARK_DINER.options.BUY_FEAST.description", "加入牌组：按目标[gold]流血[/gold]层数回复生命。"},
-                    {"DARK_DINER.options.BUY_MIST.title", "点血雾（30点）"},
-                    {"DARK_DINER.options.BUY_MIST.description", "加入牌组：对全体敌人施加[gold]流血[/gold]。"},
-                    {"DARK_DINER.options.BUY_DEEPEN.title", "点越割越深（30点）"},
-                    {"DARK_DINER.options.BUY_DEEPEN.description", "加入牌组：本场施加的[gold]流血[/gold]额外+50%（可叠加）。"}
                 };
                 case "cards": return new Dictionary<string, string>
                 {
@@ -8924,6 +8976,8 @@ namespace Zhiji
                     {"dodge_retort.description", "获得 1 层【影返】：每当你闪避成功，对随机敌人造成 {Amt} 点伤害。"},
                     {"foretell.title", "预判"},
                     {"foretell.description", "获得 {Amt} 层【[gold]预判[/gold]】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。"},
+                    {"omen.title", "预兆"},
+                    {"omen.description", "造成 {Damage} 点伤害。\n若目标仍存活且你有【[gold]预判[/gold]】，消耗 1 层，再造成 {Damage} 点伤害并抽 1 张牌。"},
                     {"shadow_cloak.title", "残影斗篷"},
                     {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"blood_tide.title", "血潮"},
@@ -9105,6 +9159,8 @@ namespace Zhiji
                     {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"afterimage_chime.title", "残影风铃"},
                     {"afterimage_chime.description", "每回合第一次闪避成功时，抽 1 张牌。"},
+                    {"foresee_charm.title", "先见之匣"},
+                    {"foresee_charm.description", "战斗开始时，获得 1 层【[gold]预判[/gold]】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。"},
                     {"flesh_stilts.title", "血肉高跷"},
                     {"flesh_stilts.description", "每回合开始获得1点[gold]搏动[/gold]。\n变身时额外获得8点[gold]自助餐[/gold]。"},
                     {"flesh_stilts.flavor", "踩着别人的骨头，才能看得更远。"},
@@ -9145,6 +9201,7 @@ namespace Zhiji
                     {"sated_stomach.flavor", "吃饱了，才有力气继续饿。"},
                     {"shadow_cloak.flavor", "影子比你先一步躲开。"},
                     {"afterimage_chime.flavor", "铃响一声，影子就替你翻到下一页。"},
+                    {"foresee_charm.flavor", "匣子里只有一张纸条：「你会在第三回合看见这行字。」"},
                     {"dinner_bell.flavor", "开饭了——至于谁吃谁，另说。"},
                     {"red_god_heart.flavor", "它跳一下，就有人多饿一分。"},
                     {"unbound_heart.flavor", "合同撕了，渴望还在。"}

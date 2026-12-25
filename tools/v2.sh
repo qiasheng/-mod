@@ -240,6 +240,11 @@ case "${1:-}" in
         # 3.3.84（第 27 轮）：闪避流「预判」——卡牌/能力 Loc、原型/入池、升级变量（Amt 1→2）
         run_case desc_foretell "desc:FORETELL" "desc FORETELL up=.*vars=\[Amt\] text=.*下一次你受到伤害时，视为闪避成功" 30
         run_case foretell  "t:foretell" "t:foretell title=预判 keys=4/4 card=True inPool=True amt=1" 30
+        # 3.3.85（第 28 轮）：闪避流「预兆」（消耗 1 层预判换第二段+抽 1）与遗物「先见之匣」（战斗开始 1 层预判）
+        run_case desc_omen "desc:OMEN" "desc OMEN up=.*vars=\[Damage\] text=.*若目标仍存活且你有【\[gold\]预判\[/gold\]】" 30
+        run_case omen      "t:omen" "t:omen title=预兆 keys=2/2 card=True inPool=True dmg=6" 30
+        run_case foresee   "t:foresee" "t:foresee title=先见之匣 keys=3/3 relic=True inPool=True" 30
+        run_case relic_foresee "relic:foresee_charm" "foresee charm granted" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;
