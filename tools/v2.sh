@@ -226,8 +226,9 @@ case "${1:-}" in
         run_case vilehud    "t:vilehud" "t:vilehud zero=\[\] low=\[卑贱 4（额外回合 0/2）\] ready=\[卑贱 12（回合结束触发额外回合，已用 1/2）\] capped=\[卑贱 15（额外回合已用尽 2/2）\]" 30
         # 3.3.75：卑贱额外回合触发提示（纯函数文本 + 触发时独立 Toast 层）
         run_case viletoast  "t:viletoast" "t:viletoast one=\[卑贱之物：额外回合（1/2）\] two=\[卑贱之物：额外回合（2/2）\] zero=\[\] bad=\[\]" 30
-        # 3.3.76：残影岔路（闪避事件）——13 个 Loc 键/3 选项/5 张闪避牌池/价格与代价常量
-        run_case forktest   "t:forktest" "t:forktest title=残影岔路 options=3 keys=13/13 pool=5 price=45 loss=8" 30
+        # 3.3.76：残影岔路（闪避事件）——13 个 Loc 键/3 选项/闪避牌池/价格与代价常量
+        # 3.3.84：闪避牌池加入「预判」（5→6）
+        run_case forktest   "t:forktest" "t:forktest title=残影岔路 options=3 keys=13/13 pool=6 price=45 loss=8" 30
         # 3.3.79（第 21 轮）：战备会议（三纹章）——14 个 Loc 键/4 选项（补均衡纹章）/均衡纹章可解析
         run_case counciltest "t:counciltest" "t:counciltest title=战备会议 options=4 keys=14/14 balanceSigil=True" 30
         # 3.3.80（第 22 轮）：第三层「红神余宴」——11 个 Loc 键/3 选项/常量/门槛纯函数
@@ -236,6 +237,9 @@ case "${1:-}" in
         run_case desc_reapguard "desc:REAP_GUARD" "desc REAP_GUARD up=.*vars=\[Block,Reap\]" 30
         run_case desc_autumn "desc:AUTUMN_HARVEST" "desc AUTUMN_HARVEST up=.*vars=\[Reap\] text=.*幼年形态下，每回合开始时获得" 30
         run_case reaptest   "t:reaptest" "t:reaptest title=穗盾 keys=4/4 powerLoc=True/True guard=True autumn=True" 30
+        # 3.3.84（第 27 轮）：闪避流「预判」——卡牌/能力 Loc、原型/入池、升级变量（Amt 1→2）
+        run_case desc_foretell "desc:FORETELL" "desc FORETELL up=.*vars=\[Amt\] text=.*下一次你受到伤害时，视为闪避成功" 30
+        run_case foretell  "t:foretell" "t:foretell title=预判 keys=4/4 card=True inPool=True amt=1" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

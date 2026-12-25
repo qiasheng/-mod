@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Dead-patch / dead-helper check for src/ModEntry.cs (V1, offline).
+"""Dead-patch / dead-helper check for src/*.cs (V1, offline).
 
 Why this exists: 3.3.80 fixed a P1 where `RedHeartOptionsPrefix` was written but
 never registered, so the red-heart event could never replace its host's options.
@@ -9,8 +9,18 @@ to the compiler because the method is simply never used. This script scans the
 public static methods of `ZhijiPatcher` and reports any whose name appears exactly
 once in `src/*.cs` (the declaration itself) after stripping C# comments.
 
+3.3.84: the same class of rot also hid **private** helpers that lost their caller
+after a refactor (dead `DinerEvent.Buy`/`GiveCard`, `BloodGiftEvent.Offer`,
+`ZhijiPatcher.TryPatchAllOverloads`/`AutoProceedEvent`/`ShowHint`/
+`ApplyEventPortrait`/`HasRelic`). Those were never Harmony hooks, so the first
+check could not see them. The second check scans each class block (4-space
+top-level `class` declarations, 8-space member indent) for non-public methods
+whose bare name appears only at its own declaration inside that class. Harmony's
+magic names (`TargetMethod`/`Postfix`/...) are allowlisted because the call is
+reflection, not a source reference.
+
 Usage:
-    python3 tools/audit/deadcode.py            # exit 1 if any dead public static hook
+    python3 tools/audit/deadcode.py            # exit 1 if any dead public hook or private helper
     python3 tools/audit/deadcode.py --all      # also list the total hook count
 """
 
@@ -23,6 +33,11 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SRC = os.path.join(ROOT, "src")
+
+# Called by Harmony/reflection by name only; never appears as a source call.
+REFLECTION_ALLOW = {
+    "TargetMethod", "Prefix", "Postfix", "Transpiler", "Finalizer", "Prepare", "Cleanup",
+}
 
 
 def strip_comments(text: str) -> str:
@@ -105,9 +120,47 @@ def main() -> int:
         "DEADCODE publicHooks=%d dead=%d%s"
         % (len(uniq), len(dead), (" [" + ",".join(dead) + "]") if dead else "")
     )
+
+    # --- private helpers: per-class block, non-public methods only -----------------
+    private_total = 0
+    private_dead = []
+    class_re = re.compile(
+        r"^    (?:public |private |internal )?(?:static |sealed |abstract |partial )*class (\w+)",
+        re.M,
+    )
+    method_re = re.compile(
+        r"^        ((?:private\s+)?(?:static\s+)?(?:async\s+)?"
+        r"[\w<>\[\],\.\?]+\s+(\w+)\s*\([^)]*\)\s*\{)",
+        re.M,
+    )
+    for f in files:
+        text = texts[f]
+        starts = [(m.start(), m.group(1)) for m in class_re.finditer(text)]
+        for i, (pos, cls) in enumerate(starts):
+            end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
+            block = text[pos:end]
+            for m in method_re.finditer(block):
+                head, name = m.group(1), m.group(2)
+                if head.lstrip().startswith("public") or name == cls:
+                    continue
+                private_total += 1
+                refs = len(re.findall(r"\b" + re.escape(name) + r"\b", block))
+                if refs <= 1 and name not in REFLECTION_ALLOW:
+                    private_dead.append(
+                        "%s.%s(%s)" % (cls, name, os.path.basename(f))
+                    )
+    private_dead = sorted(set(private_dead))
+    print(
+        "DEADCODE privateMethods=%d dead=%d%s"
+        % (
+            private_total,
+            len(private_dead),
+            (" [" + ",".join(private_dead) + "]") if private_dead else "",
+        )
+    )
     if "--all" in sys.argv:
         print("DEADCODE all=" + ",".join(uniq))
-    return 1 if dead else 0
+    return 1 if (dead or private_dead) else 0
 
 
 if __name__ == "__main__":

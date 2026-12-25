@@ -141,44 +141,6 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("diner shop fail " + e.Message); }
         }
 
-        static EventOption Buy(EventModel ev, string key, Func<Task> give, IHoverTip[] tips = null)
-        {
-            return new EventOption(ev, async () =>
-            {
-                try
-                {
-                    var pl = ev.Owner;
-                    if (pl == null) return;
-                    if (pl.Gold < 30) { ZLog.W("diner: not enough points"); ShowShop(ev); return; }
-                    pl.Gold -= 30;
-                    await give();
-                    ZLog.W("diner: bought -> gold=" + pl.Gold + " deck=" + (pl.Deck != null ? pl.Deck.Cards.Count : -1));
-                }
-                catch (Exception e) { ZLog.W("diner buy fail " + e.Message); }
-                ShowShop(ev);
-            }, L(key + ".title"), L(key + ".description"), key, tips ?? System.Array.Empty<IHoverTip>());
-        }
-
-        static async Task GiveCard(EventModel ev, CardModel proto)
-        {
-            try
-            {
-                var pl = ev.Owner;
-                if (pl == null || proto == null) return;
-                var rmE = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
-                var rsE = rmE != null ? rmE.DebugOnlyGetState() : null;
-                if (rsE == null) { ZLog.W("diner: no runstate"); return; }
-                var inst = rsE.CreateCard(proto, pl);   // 注册进 RunState + 绑定主人
-                if (inst == null) return;
-                // 必须走引擎的入牌组流程（会写运行历史、楼层、Hook），直接 AddInternal 会在离开事件时崩
-                await CardPileCmd.Add(inst, MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck,
-                    MegaCrit.Sts2.Core.Entities.Cards.CardPilePosition.Bottom, null, false);
-                ZLog.W("diner: added card " + inst.Id.Entry + " deck=" + (pl.Deck != null ? pl.Deck.Cards.Count : -1));
-            }
-            catch (Exception e) { ZLog.W("diner add card fail " + e.Message); }
-            await Task.CompletedTask;
-        }
-
         static async Task Eat(EventModel ev)
         {
             try
@@ -677,9 +639,10 @@ namespace Zhiji
         public static LocString InitialDescription() => L("AFTERIMAGE_FORK.pages.INITIAL.description");
 
         // 闪避体系的全部可获卡（与卡池/奖励池同一批牌，不发放红神牌/成对旧牌）。
+        // 3.3.84：加入「预判」——它把下一次受伤变成确定的闪避成功，属于闪避体系的可获卡。
         public static bool IsDodgeCard(CardModel c)
         {
-            return c is DodgeInstinct || c is DodgeStep || c is DodgeWhirl || c is ShadowStrike || c is DodgeRetort;
+            return c is DodgeInstinct || c is DodgeStep || c is DodgeWhirl || c is ShadowStrike || c is DodgeRetort || c is Foretell;
         }
 
         public static IReadOnlyList<EventOption> BuildOptions(EventModel ev)
@@ -802,25 +765,6 @@ namespace Zhiji
                 if (m != null) m.Invoke(ev, new object[] { L(key) });
             }
             catch (Exception e) { ZLog.W("blood gift finish fail " + e.Message); }
-        }
-
-        static async Task Offer(EventModel ev)
-        {
-            try
-            {
-                var pl = RedCradleEvent.PlayerOfPublic(ev);
-                if (pl != null && pl.Creature != null)
-                {
-                    int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
-                    pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
-                    RedCradleEvent.AddCardsPublic(pl, c => c is ZhijiCard z && z.DotStyle, 2);
-                    pl.Gold += 20;
-                    ZLog.W("blood gift: offer -maxhp " + loss + " +2 dot +20 gold");
-                }
-            }
-            catch (Exception e) { ZLog.W("blood gift offer fail " + e.Message); }
-            Finish(ev, "BLOOD_GIFT.pages.OFFER.description");
-            await Task.CompletedTask;
         }
 
         static async Task Sample(EventModel ev)

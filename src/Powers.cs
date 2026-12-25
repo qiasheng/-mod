@@ -85,6 +85,14 @@ namespace Zhiji
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
+    /// 预判（3.3.84）：下一次受到伤害时视为闪避成功，并消耗 1 层。
+    /// 由 LoseHpPrefix 的玩家受击路径消费（先于随机闪避判定；自伤/预览不会走到这里）。
+    public sealed class ForetellPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+    }
+
     public sealed class BloodTidePower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;

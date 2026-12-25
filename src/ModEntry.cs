@@ -736,7 +736,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.83");
+                ZLog.W("entry build 3.3.84");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1228,27 +1228,6 @@ namespace Zhiji
                 ZLog.W("patched-pre " + typeName + "." + methodName);
             }
             catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); }
-        }
-
-        // 同名重载全部挂上（StartTargeting 有两个重载）
-        static void TryPatchAllOverloads(Harmony harmony, string typeName, string methodName, string hookName)
-        {
-            try
-            {
-                var asm = GameAsm();
-                var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("no type " + typeName); return; }
-                var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
-                int n = 0;
-                foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
-                {
-                    if (m.Name != methodName) continue;
-                    try { harmony.Patch(m, prefix: new HarmonyMethod(hook)); n++; ZLog.W("patched-overload " + methodName + "/" + m.GetParameters().Length); }
-                    catch (Exception e) { ZLog.W("overload fail " + methodName + " " + e.Message); }
-                }
-                if (n == 0) ZLog.W("no overloads for " + methodName);
-            }
-            catch (Exception e) { ZLog.W("patch all fail " + e.Message); }
         }
 
         static void TryPatchExact(Harmony harmony, string typeName, string methodName, int argc, string hookName)
@@ -2785,6 +2764,38 @@ namespace Zhiji
                                     + "] full=[" + Visuals.StatStandHint(ZhijiState.StandCap) + "] over=[" + Visuals.StatStandHint(25) + "]");
                             }
                             catch (Exception eSh) { ZLog.W("t:standhud fail " + eSh.GetBaseException().Message); }
+                        }
+                        else if (which == "foretell")
+                        {
+                            // 3.3.84（第 27 轮）：闪避流新牌「预判」——卡牌/能力 Loc、原型可解析、入卡池、基础层数
+                            try
+                            {
+                                int nFt = 0; string titleFt = "?";
+                                foreach (var kFt in new[] { "foretell.title", "foretell.description" })
+                                    if (Loc.TryGet("cards", kFt, out string vFt)) { nFt++; if (kFt == "foretell.title") titleFt = vFt; }
+                                bool pTFt = false, pDFt = false;
+                                try { pTFt = Loc.TryGet("powers", "foretell_power.title", out _); } catch { }
+                                try { pDFt = Loc.TryGet("powers", "foretell_power.description", out _); } catch { }
+                                bool cardFt = false; int amtFt = -1;
+                                try
+                                {
+                                    var protoFt = MegaCrit.Sts2.Core.Models.ModelDb.Card<Foretell>();
+                                    cardFt = protoFt != null;
+                                    if (protoFt != null) amtFt = (int)protoFt.DynamicVars["Amt"].BaseValue;
+                                }
+                                catch { }
+                                bool poolFt = false;
+                                try
+                                {
+                                    var poolFt2 = MegaCrit.Sts2.Core.Models.ModelDb.CardPool<ZhijiCardPool>();
+                                    if (poolFt2 != null && poolFt2.AllCards != null)
+                                        foreach (var cFt in poolFt2.AllCards) if (cFt is Foretell) { poolFt = true; break; }
+                                }
+                                catch { }
+                                ZLog.W("t:foretell title=" + titleFt + " keys=" + (nFt + (pTFt ? 1 : 0) + (pDFt ? 1 : 0)) + "/4"
+                                    + " card=" + cardFt + " inPool=" + poolFt + " amt=" + amtFt);
+                            }
+                            catch (Exception eFt2) { ZLog.W("t:foretell fail " + eFt2.GetBaseException().Message); }
                         }
                         else if (which == "uistate")
                         {
@@ -4900,36 +4911,6 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("debug hotkey fail " + e.Message); }
         }
 
-        // 读档回到"事件已完成页"时，按钮可能不是可点选项；这里自动 Proceed 兜底（仅调试模式）
-        static long _lastAutoProceed;
-        static void AutoProceedEvent()
-        {
-            try
-            {
-                if (!Godot.FileAccess.FileExists(Godot.ProjectSettings.GlobalizePath("user://zhiji_debug"))) return;
-                long now = System.Environment.TickCount64;
-                if (now - _lastAutoProceed < 4000) return;
-                var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
-                var rs = rm != null ? rm.DebugOnlyGetState() : null;
-                var room = rs != null ? rs.CurrentRoom : null;
-                if (room == null || room.GetType().Name != "EventRoom") return;
-                var evProp = room.GetType().GetProperty("CanonicalEvent");
-                var ev = evProp != null ? evProp.GetValue(room) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                if (ev == null || !ev.IsFinished) return;
-                var tNR = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", false) : null;
-                var inst = tNR != null ? tNR.GetProperty("Instance", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)?.GetValue(null) : null;
-                if (inst == null) return;
-                var m = tNR.GetMethod("Proceed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
-                if (m != null)
-                {
-                    _lastAutoProceed = now;
-                    m.Invoke(inst, null);
-                    ZLog.W("auto proceed (finished event page)");
-                }
-            }
-            catch { }
-        }
-
         static void AutoTestTick()
         {
             // 自动测试已停用：不再探测标志文件 / 启动 AutoSlayer（会自行退出游戏）
@@ -4972,8 +4953,6 @@ namespace Zhiji
         // 对她的数据至少放行到 1（其余角色不受影响，仍按各自解锁进度）。
         // 3.3.36（W3）：空放（无目标出牌）容易误触 —— 必须有意识：按住 Shift 才算"对自己打出"。
         public static bool BypassEmptyGate;
-        static Godot.Label _hintLabel;
-        static ulong _hintUntil;
 
         public static bool ManualPlayPrefix(MegaCrit.Sts2.Core.Models.CardModel __instance, MegaCrit.Sts2.Core.Entities.Creatures.Creature target)
         {
@@ -4989,30 +4968,6 @@ namespace Zhiji
                 return true;
             }
             catch { return true; }
-        }
-
-        static void ShowHint(string text)
-        {
-            try
-            {
-                var tree = Godot.Engine.GetMainLoop() as Godot.SceneTree;
-                if (tree == null) return;
-                if (_hintLabel == null || !Godot.GodotObject.IsInstanceValid(_hintLabel))
-                {
-                    var layer = new Godot.CanvasLayer(); layer.Layer = 95; layer.Name = "ZhijiHintLayer";
-                    tree.Root.AddChild(layer);
-                    _hintLabel = new Godot.Label();
-                    _hintLabel.AddThemeFontSizeOverride("font_size", 26);
-                    _hintLabel.Position = new Godot.Vector2(60, 120);
-                    layer.AddChild(_hintLabel);
-                }
-                _hintLabel.Text = "⚠ " + text;
-                _hintLabel.Visible = true;
-                _hintUntil = Godot.Time.GetTicksMsec() + 2500;
-                var tmr = tree.CreateTimer(2.6);
-                tmr.Timeout += () => { try { if (_hintLabel != null && Godot.GodotObject.IsInstanceValid(_hintLabel)) _hintLabel.Visible = false; } catch { } };
-            }
-            catch { }
         }
 
         // 3.3.40：run 创建瞬间打印牌组，判断旧 15 张牌组是"创建时就有"还是"之后被改写"
@@ -5871,7 +5826,7 @@ namespace Zhiji
             {"StandPower","escape"}, {"FaminePower","hunger_echo"}, {"BloodThirstPower","blood_let"},
             {"ResonancePower","blood_resonance"}, {"LeftoverPower","leftover_use"},
             {"CommandPower","command_guest"}, {"DodgeChancePower","dodge_instinct"}, {"BloodTidePower","blood_tide"},
-            {"DodgeRetortPower","dodge_instinct"},
+            {"DodgeRetortPower","dodge_instinct"}, {"ForetellPower","dodge_instinct"},
             {"BleedInstinctPower","bleed_instinct"}, {"HungerRhythmPower","hunger_rhythm"},
             {"VileResonancePower","vile_resonance"}, {"HungerPactPower","hunger_pact"},
             {"GluttonInstinctPower","glutton_instinct"}, {"BleedCapPower","blood_vessel"},
@@ -5920,37 +5875,6 @@ namespace Zhiji
                 __result = MegaCrit.Sts2.Core.Helpers.ImageHelper.GetImagePath("powers/strength.png");
             }
             catch { }
-        }
-
-        static void ApplyEventPortrait(MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom room)
-        {
-            try
-            {
-                var layout = room.Layout as Godot.Node;
-                if (layout == null) return;
-                var tex = Art.Get("event_red_heart");
-                if (tex == null) { ZLog.W("event portrait tex missing"); return; }
-                int n = 0;
-                var stack = new Stack<Godot.Node>();
-                stack.Push(layout);
-                while (stack.Count > 0)
-                {
-                    var node = stack.Pop();
-                    if (node == null) continue;
-                    foreach (var ch in node.GetChildren()) if (ch is Godot.Node cn) stack.Push(cn);
-                    if (node is Godot.TextureRect tr)
-                    {
-                        var nm = tr.Name.ToString();
-                        if (n < 8) ZLog.W("event node tex " + nm + " size=" + tr.Size + " hasTex=" + (tr.Texture != null));
-                        if (tr.Size.X >= 400 || nm.ToLower().Contains("portrait") || nm.ToLower().Contains("art"))
-                        {
-                            tr.Texture = tex; n++;
-                        }
-                    }
-                }
-                ZLog.W("red heart portrait textures applied=" + n);
-            }
-            catch (Exception e) { ZLog.W("apply event portrait fail " + e.Message); }
         }
 
         static long _lastRunTick;
@@ -6668,17 +6592,29 @@ namespace Zhiji
                 }
                 if (!IsOurPlayer(__instance)) return;
                 // 概率闪避：完全免除这次伤害（红神形态概率更高）
+                // 3.3.84：「预判」（ForetellPower）先把下一次受伤变为确定的闪避成功并消耗 1 层；
+                // 它和随机闪避走同一个成功分支（影返/残影风铃都会触发），自伤/预览在 BypassStand/dryRun 已提前返回。
                 try
                 {
                     if (amount > 0)
                     {
                         var pD = PlayerOf(__instance);
                         int chance = ZhijiStore.DodgeChance(pD);
-                        if (ForceDodge || (!ForceNoDodge && _autoRng.Next(100) < chance))
+                        bool foretold = false;
+                        try
+                        {
+                            if (pD != null && pD.Creature != null && pD.Creature.GetPowerAmount<ForetellPower>() > 0)
+                            {
+                                foretold = true;
+                                _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<ForetellPower>(null, pD.Creature, -1m, pD.Creature, null, true);
+                            }
+                        }
+                        catch (Exception eFt) { ZLog.W("foretell check fail " + eFt.Message); }
+                        if (ForceDodge || foretold || (!ForceNoDodge && _autoRng.Next(100) < chance))
                         {
                             amount = 0;
                             Visuals.Dodge();
-                            ZLog.W("dodge! chance=" + chance);
+                            ZLog.W((foretold ? "foretell dodge! chance=" : "dodge! chance=") + chance);
                             // 3.3.71：【影返】——闪避成功时反击随机敌人（只结算一次，不递归玩家闪避）
                             try { TriggerDodgeRetort(pD); } catch { }
                             // 3.3.72：残影风铃——每回合第一次闪避成功时抽 1 张牌（按回合计，逐战斗重置）
@@ -6978,17 +6914,6 @@ namespace Zhiji
         }
 
         static object _hpInitRun;   // 记录已经做过"开局 72 血"的这次 run，避免每场战斗都重置
-
-        static bool HasRelic(MegaCrit.Sts2.Core.Entities.Players.Player p, string entry)
-        {
-            try
-            {
-                if (p == null || p.Relics == null) return false;
-                foreach (var r in p.Relics) if (r != null && r.Id.Entry == entry) return true;
-            }
-            catch { }
-            return false;
-        }
 
         static MegaCrit.Sts2.Core.Entities.Players.Player PlayerOf(MegaCrit.Sts2.Core.Entities.Creatures.Creature c)
         {
@@ -8797,15 +8722,12 @@ namespace Zhiji
                     {"HUNGER_THEATER.pages.LEAVE.description", "你走出剧场。身后的掌声像一场没有尽头的消化。"},
                     {"BLOOD_GIFT.title", "血之馈赠"},
                     {"BLOOD_GIFT.pages.INITIAL.description", "沉没的雕像只剩半截手臂露在水面，掌心托着一只仍在[gold]搏动[/gold]的血囊。\n水面下有声音说：「割开我，或者被我割开。」"},
-                    {"BLOOD_GIFT.options.OFFER.title", "割开血囊"},
-                    {"BLOOD_GIFT.options.OFFER.description", "失去 10% 最大生命；获得 2 张随机 DOT 卡 + 20 金币。"},
                     {"BLOOD_GIFT.options.SAMPLE.title", "抽取血样"},
                     {"BLOOD_GIFT.options.SAMPLE.description", "获得遗物【[gold]血肉[/gold]砧板】。"},
                     {"BLOOD_GIFT.options.WEAR.title", "披上寿衣"},
                     {"BLOOD_GIFT.options.WEAR.description", "失去 15% 最大生命；获得遗物【黄金寿衣】（不换牌）。"},
                     {"BLOOD_GIFT.options.LEAVE.title", "离开"},
                     {"BLOOD_GIFT.options.LEAVE.description", "回复 10% 最大生命。"},
-                    {"BLOOD_GIFT.pages.OFFER.description", "血囊在你手里瘪下去，像一声被掐断的笑。水流把两张湿透的牌推到你脚边。"},
                     {"BLOOD_GIFT.pages.SAMPLE.description", "你把血样滴在随身带的砧板上。它吸饱了，开始发烫。"},
                     {"BLOOD_GIFT.pages.WEAR.description", "金线寿衣顺着水面爬上你的身体。它不换走任何一张牌——只是把你缝进了另一种活着的方式。"},
                     {"BLOOD_GIFT.pages.LEAVE.description", "你退开。血囊还在[gold]搏动[/gold]，耐心得像一个不会挂断的电话。"},
@@ -9000,6 +8922,8 @@ namespace Zhiji
                     {"shadow_strike.description", "造成 {Damage} 点伤害。\n若你本场闪避概率至少 20%，额外造成 {Damage} 点伤害。"},
                     {"dodge_retort.title", "影返"},
                     {"dodge_retort.description", "获得 1 层【影返】：每当你闪避成功，对随机敌人造成 {Amt} 点伤害。"},
+                    {"foretell.title", "预判"},
+                    {"foretell.description", "获得 {Amt} 层【[gold]预判[/gold]】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。"},
                     {"shadow_cloak.title", "残影斗篷"},
                     {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"blood_tide.title", "血潮"},
@@ -9251,6 +9175,8 @@ namespace Zhiji
                     {"dodge_chance_power.description", "受到的伤害有等同于层数的概率被完全闪避（上限 60%）。"},
                     {"dodge_retort_power.title", "影返"},
                     {"dodge_retort_power.description", "每当你闪避成功，对随机敌人造成等同于层数的伤害。"},
+                    {"foretell_power.title", "预判"},
+                    {"foretell_power.description", "下一次你受到伤害时，视为闪避成功，并消耗 1 层。"},
                     {"blood_tide_power.title", "血潮"},
                     {"blood_tide_power.description", "每层使你的攻击额外对目标施加等同于伤害的[gold]流血[/gold]（每层 +100%）。"},
                     {"bleed_cap_power.title", "血之容器"},

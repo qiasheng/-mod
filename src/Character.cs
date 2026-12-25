@@ -177,7 +177,9 @@ namespace Zhiji
                 // 3.3.71：闪避流补全（回旋/影袭/影返）
                 C<DodgeWhirl>(),
                 C<ShadowStrike>(),
-                C<DodgeRetort>()
+                C<DodgeRetort>(),
+                // 3.3.84：闪避流第三轮——「预判」（下一次受伤必定闪避）
+                C<Foretell>()
             }
             .Where(x => x != null)
             .Concat(SharedCards())

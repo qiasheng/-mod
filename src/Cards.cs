@@ -2232,6 +2232,27 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
+    /// 预判（3.3.84，闪避流第三轮）：把下一次受到的伤害变成一次确定的闪避成功。
+    // 与随机闪避（ZhijiStore.DodgeChance）不同，预判是可规划的“挡下一次攻击”：
+    // 消耗 1 层，触发点与真实闪避成功相同（【影返】随机反击、【残影风铃】每回合首抽）。
+    // 自伤/预览（BypassStand / dryRun）不会走到闪避判定，因此不会消耗预判。
+    public sealed class Foretell : ZhijiCard
+    {
+        public Foretell() : base(1, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Amt", 1m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Amt")) DynamicVars["Amt"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<ForetellPower>(ctx, Owner.Creature, DV("Amt", 1), Owner.Creature, this, false);
+            ZLog.W("foretell applied amt=" + DV("Amt", 1) + " dodge=" + ZhijiStore.DodgeChance(Owner));
+            Sync(ctx);
+        }
+    }
+
     // ===== 能力牌（Power）：把机制从被动拆到卡牌 =====
 
     /// 血之本能（能力）：每层使施加的流血 +1
