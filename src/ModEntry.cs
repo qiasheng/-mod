@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.77");
+                ZLog.W("entry build 3.3.78");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2567,6 +2567,98 @@ namespace Zhiji
                             + " aboutToLose=" + (cmT?.IsAboutToLose.ToString() ?? "-")
                             + " ending=" + (cmT?.IsEnding.ToString() ?? "-"));
                         if (plT == null) { ZLog.W("t: no player"); }
+                        else if (which == "foes")
+                        {
+                            // 3.3.78（第 20 轮 · 多敌 V3 测试台）：逐敌输出 ID/名称/HP/格挡/流血/下个行动与预计攻击伤害。
+                            // powers 只有 Power 与 HP，没有格挡/意图；多敌样本需要这些数据判断群体承伤/格挡消耗。
+                            try
+                            {
+                                var csF = MegaCrit.Sts2.Core.Combat.CombatManager.Instance != null
+                                    ? MegaCrit.Sts2.Core.Combat.CombatManager.Instance.DebugOnlyGetState() : null;
+                                if (csF == null || csF.Enemies == null) ZLog.W("t:foes no combat");
+                                else
+                                {
+                                    int nF = 0, incF = 0;
+                                    var sbF = new System.Text.StringBuilder();
+                                    foreach (var eF in csF.Enemies)
+                                    {
+                                        if (eF == null || eF.IsDead) continue;
+                                        int blF = 0; try { blF = eF.GetPowerAmount<BleedPower>(); } catch { }
+                                        string mvF = "-"; int dF = 0;
+                                        try
+                                        {
+                                            var moF = eF.Monster;
+                                            var nmF = moF != null ? moF.NextMove : null;
+                                            if (nmF != null)
+                                            {
+                                                mvF = !string.IsNullOrEmpty(nmF.StateId) ? nmF.StateId : (nmF.Id ?? "?");
+                                                if (nmF.Intents != null && plT.Creature != null)
+                                                    foreach (var itF in nmF.Intents)
+                                                        if (itF is MegaCrit.Sts2.Core.MonsterMoves.Intents.AttackIntent atF)
+                                                            dF += atF.GetTotalDamage(new[] { plT.Creature }, eF);
+                                            }
+                                        }
+                                        catch { }
+                                        incF += dF;
+                                        sbF.Append(nF).Append(':').Append(eF.ModelId.Entry)
+                                            .Append('[').Append(eF.Name).Append("] hp=").Append(eF.CurrentHp).Append('/').Append(eF.MaxHp)
+                                            .Append(" block=").Append(eF.Block).Append(" bleed=").Append(blF)
+                                            .Append(" move=").Append(mvF).Append(" dmg=").Append(dF).Append(" | ");
+                                        nF++;
+                                    }
+                                    ZLog.W("t:foes n=" + nF + " incoming=" + incF + " | " + sbF.ToString());
+                                }
+                            }
+                            catch (Exception eFo) { ZLog.W("t:foes fail " + eFo.GetBaseException().Message); }
+                        }
+                        else if (which.StartsWith("enc:"))
+                        {
+                            // 3.3.78（第 20 轮 · 多敌 V3 测试台）：按遭遇 ID 进入战斗，镜像游戏控制台 fight 命令
+                            // （ModelId ENCOUNTER → ModelDb.GetById<EncounterModel> → ToMutable → 固定/随机 RNG →
+                            // RunManager.EnterRoomDebug(RoomType.Monster, ...)）。用法：t:enc:SLIMES_WEAK[@<seed>]。
+                            try
+                            {
+                                string specE = which.Substring(4).Trim();
+                                string nameE = specE; ulong seedE = 0; bool hasSeedE = false;
+                                int atE = specE.IndexOf('@');
+                                if (atE >= 0)
+                                {
+                                    nameE = specE.Substring(0, atE);
+                                    hasSeedE = ulong.TryParse(specE.Substring(atE + 1), out seedE);
+                                }
+                                var rmE2 = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                                if (rmE2 == null || !rmE2.IsInProgress) ZLog.W("t:enc no run in progress");
+                                else if (string.IsNullOrEmpty(nameE)) ZLog.W("t:enc missing encounter id");
+                                else
+                                {
+                                    var idE = new MegaCrit.Sts2.Core.Models.ModelId(
+                                        MegaCrit.Sts2.Core.Models.ModelId.SlugifyCategory<MegaCrit.Sts2.Core.Models.EncounterModel>(),
+                                        nameE.ToUpperInvariant());
+                                    var encE = MegaCrit.Sts2.Core.Models.ModelDb.GetById<MegaCrit.Sts2.Core.Models.EncounterModel>(idE).ToMutable();
+                                    ulong actualE;
+                                    if (hasSeedE) { encE.DebugSetRng(seedE); actualE = seedE; }
+                                    else actualE = encE.DebugRandomizeRng();
+                                    ZLog.W("t:enc " + idE.Entry + " id=" + encE.Id + " seed=" + actualE + " fixedSeed=" + hasSeedE);
+                                    var taskE = rmE2.EnterRoomDebug(MegaCrit.Sts2.Core.Rooms.RoomType.Monster,
+                                        MegaCrit.Sts2.Core.Map.MapPointType.Unassigned, encE);
+                                    if (taskE != null)
+                                        _ = taskE.ContinueWith(t =>
+                                        {
+                                            try
+                                            {
+                                                var csE3 = MegaCrit.Sts2.Core.Combat.CombatManager.Instance != null
+                                                    ? MegaCrit.Sts2.Core.Combat.CombatManager.Instance.DebugOnlyGetState() : null;
+                                                int nE3 = csE3 != null && csE3.Enemies != null
+                                                    ? csE3.Enemies.Count(x => x != null && !x.IsDead) : -1;
+                                                ZLog.W("t:enc done " + idE.Entry + " status=" + t.Status + " enemies=" + nE3
+                                                    + " err=" + (t.Exception != null ? t.Exception.GetBaseException().Message : "-"));
+                                            }
+                                            catch (Exception eEc) { ZLog.W("t:enc done check fail " + eEc.Message); }
+                                        });
+                                }
+                            }
+                            catch (Exception eEnc) { ZLog.W("t:enc fail " + eEnc.GetBaseException().Message); }
+                        }
                         else if (which == "kill")
                         {
                             _ = MegaCrit.Sts2.Core.Commands.CreatureCmd.Kill(plT.Creature, true)
@@ -2786,15 +2878,18 @@ namespace Zhiji
                             }
                             catch (Exception eFk) { ZLog.W("t:forktest fail " + eFk.GetBaseException().Message); }
                         }
-                        else if (which == "forcedodge" || which == "forcedodge:on" || which == "forcedodge:off")
+                        else if (which == "forcedodge" || which == "forcedodge:on" || which == "forcedodge:off" || which == "forcedodge:never")
                         {
                             // 3.3.72：测试台——强制玩家闪避命中（默认 false）。用于确定性验证残影风铃/
                             // 影返等“闪避成功”触发逻辑；正常游戏不置位。
+                            // 3.3.78：新增 :never（强制不闪避）——群攻/格挡承伤 V3 样本需要排除 10~60%
+                            // 概率闪避对 HP/格挡账本的干扰；:off 与 :never 都会清掉两个开关。
                             try
                             {
-                                if (which.EndsWith(":on")) ForceDodge = true;
-                                else if (which.EndsWith(":off")) ForceDodge = false;
-                                ZLog.W("t:forcedodge force=" + ForceDodge);
+                                if (which.EndsWith(":on")) { ForceDodge = true; ForceNoDodge = false; }
+                                else if (which.EndsWith(":never")) { ForceDodge = false; ForceNoDodge = true; }
+                                else if (which.EndsWith(":off")) { ForceDodge = false; ForceNoDodge = false; }
+                                ZLog.W("t:forcedodge force=" + ForceDodge + " never=" + ForceNoDodge);
                             }
                             catch (Exception eFd) { ZLog.W("t:forcedodge fail " + eFd.GetBaseException().Message); }
                         }
@@ -6531,7 +6626,7 @@ namespace Zhiji
                             if (plD2 == null || plD2.Osty == null || plD2.Osty != __instance) continue;
                             if (amount <= 0) continue;
                             int chanceD2 = ZhijiStore.DodgeChance(plD2);
-                            if (!BypassOstyDodge && _autoRng.Next(100) < chanceD2)
+                            if (!BypassOstyDodge && !ForceNoDodge && _autoRng.Next(100) < chanceD2)
                             {
                                 amount = 0;
                                 Visuals.Dodge();
@@ -6609,7 +6704,7 @@ namespace Zhiji
                     {
                         var pD = PlayerOf(__instance);
                         int chance = ZhijiStore.DodgeChance(pD);
-                        if (ForceDodge || _autoRng.Next(100) < chance)
+                        if (ForceDodge || (!ForceNoDodge && _autoRng.Next(100) < chance))
                         {
                             amount = 0;
                             Visuals.Dodge();
@@ -8067,6 +8162,8 @@ namespace Zhiji
         public static bool BypassOstyDodge;
         // 3.3.72：调试命令 t:forcedodge 临时让玩家闪避必定命中；正常战斗始终为 false。
         public static bool ForceDodge;
+        // 3.3.78：调试命令 t:forcedodge:never 临时让玩家/血肉不触发闪避；正常战斗始终为 false。
+        public static bool ForceNoDodge;
         static bool _twinDone;
         static int _redCycle;
         static bool _overflowBusy;

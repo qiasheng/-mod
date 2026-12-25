@@ -203,6 +203,8 @@ case "${1:-}" in
         # 托管分配须 <10KB（旧 GetChildren() 遍历约 70~90KB/次），且输出含 GC 计数。
         run_case perf       "t:perf"     "t:perf avg/max/med/p95@allocB\\(30x,warm=2\\).*occlusionRaw=[^ ]*@[0-9]{1,4}B.*uiTop=[^ ]*@[0-9]{1,4}B.*\\| gc0="   60
         run_case mem        "t:mem"      "t:mem fps="       60
+        # 3.3.78（第 20 轮）：多敌 V3 测试台——t:foes 逐敌 ID/HP/格挡/流血/意图（固定回归仍在 Bygone 单敌战）
+        run_case foes       "t:foes"     "t:foes n=1 incoming=[0-9]+ \\| 0:BYGONE_EFFIGY\\[Bygone Effigy\\] hp=" 30
         run_case relics     "relics"     "relics: "         30
         # 3.3.70（W4）：红神变身规则可见化（卡面+机制词条）与 HUD 形态预告（t:hudtest 验证 HUD 共用的 StatFormHint）
         run_case desc_child "desc:CHILDHOOD_END" "desc CHILDHOOD_END up=.*变身形态由攻防计数决定" 30
