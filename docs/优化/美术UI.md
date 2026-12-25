@@ -746,3 +746,8 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 证据目录：`/home/firefly/zhiji-testenv/evidence/r18-3.3.76-fork/`（初页、追影页、购买/已拥有/离开页、bg 与 VileMarket 初页/离开页，`game.log`、`zhiji_log.txt`、`current_run.save`）、`r18b-3.3.76-poor/`（金币不足页与日志/存档）、`r18d-3.3.76-market/`（BUY/PLEDGE 页、日志/存档/截图）、`r18e-3.3.76-final/`（代码提交后最终构建 0952941a 的回归报告/日志，48/48）；仓库只记录路径，截图不入 git。
 - 未验证：非 16:9 分辨率下事件页（文案自动换行 + 标题与选项框宽度）、真实鼠标悬停/点击选项（本轮仍用 `press:` 按文字触发按钮信号，与 3.3.75 提示一样未做真实鼠标）、高缩放/大字号、非中文语言（mod 仅中文 Loc）。
 - 风险：事件沿用原版场景，与文案意象不完全一致（视觉专题后续）；结果页淡入约 5s（引擎既有，非本轮引入）；`crossroad` 仅调试入口，正常游戏中 `ThisOrThat` 由共享事件池自然抽到（`IsZhijiRun()` 门控）。
+
+## 23. 第 19 轮（3.3.77）：无美术/UI 资源或布局变更
+
+- 本轮未修改/新增/删除任何 `pkg/zhiji/art/` 文件（art 文件 287 不变，无备份需求），未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 的可见界面；只改测试/诊断日志（`state` 的 `block/debt/reap`、`evolve` 的 `rform/atk/def`、`play:` 的 `cpldone`），玩家正常游玩不可见。
+- 因此无新截图/前后对比；上一轮 UI 验证（事件页/交易所/额外回合 toast）见 §21/§22，本轮未回归这些界面。W4 仍开放：真实鼠标点击/悬停（`bin/input.sh`）、非 16:9 布局、奖励/商店缩略图、`UnboundHeart` 心声与 HUD 第三行同屏、原版事件场景与「残影岔路」文案意象匹配。
