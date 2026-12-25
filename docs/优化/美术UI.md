@@ -751,3 +751,18 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 本轮未修改/新增/删除任何 `pkg/zhiji/art/` 文件（art 文件 287 不变，无备份需求），未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 的可见界面；只改测试/诊断日志（`state` 的 `block/debt/reap`、`evolve` 的 `rform/atk/def`、`play:` 的 `cpldone`），玩家正常游玩不可见。
 - 因此无新截图/前后对比；上一轮 UI 验证（事件页/交易所/额外回合 toast）见 §21/§22，本轮未回归这些界面。W4 仍开放：真实鼠标点击/悬停（`bin/input.sh`）、非 16:9 布局、奖励/商店缩略图、`UnboundHeart` 心声与 HUD 第三行同屏、原版事件场景与「残影岔路」文案意象匹配。
+
+## 24. 第 20 轮（3.3.78）：无美术/UI 资源或布局变更；4 张多敌实机截图留档
+
+- 本轮未修改/新增/删除任何 `pkg/zhiji/art/` 文件（art 文件 287 不变，无备份需求）；未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 的可见界面；只新增调试命令（`t:enc`/`t:foes`/`t:forcedodge:never`），玩家正常游玩不可见。
+- 截图证据（`/home/firefly/zhiji-testenv/evidence/r20-3.3.78-multienemy/shots/`，1920×1080，llvmpipe，未入 git）：
+
+| 截图 | 画面内容 | 核对项 | 结果 |
+|---|---|---|---|
+| `A-slimes-weak.png` | 3 敌 `SLIMES_WEAK` 开场（Twig S/M、Leaf S） | 敌人槽位/意图/血条、手牌、HUD 三行、顶栏 | 通过；无重叠/溢出 |
+| `A-slimes-retort-chime.png` | 3 敌 + 6 层影返/风铃触发后（`energy` 测试台 9） | 3 敌仍存活、HUD 第三行 `卑贱 2（额外回合 0/2）`、手牌 6 张 | 通过；截图取于出牌后，血条/流血数字已刷新 |
+| `B-exos-bulwark.png` | 4 敌 `EXOSKELETONS_NORMAL` + 8 层卑贱 `VILE_BULWARK` 后 | 4 个敌人血条/意图并排、角色盾牌显示 **14**、HUD 三行 `卑贱 8（额外回合 0/2）`、手牌 5 张 | 通过；盾牌 14 与 `state block=14` 一致；HUD 不压敌人/手牌 |
+| `B-exos-group-dodge.png` | 下一回合（3 次群攻后，`Player Turn 3`） | HUD、意图（10/10/3×3）、手牌、能量 3/3、敌人流血图标 | 通过；无遮挡/错位 |
+
+- 布局观察：4 敌场景（1920×1080）下敌人分列中部，手牌/能量/结束回合与 HUD 三行均在原版安全区；`卑贱` 第三行止于左侧，不进入敌人意图区。无新美术需求，本轮不做布局改动。
+- 未验证/仍开放：W4 真实鼠标点击/悬停（`bin/input.sh`）、非 16:9 分辨率下事件页/toast/HUD、奖励/商店节点缩略图、`UnboundHeart` 心声与 HUD 第三行同屏、原版事件场景与「残影岔路」文案意象的美术匹配；截图为本轮调试遭遇，非自然跑团/商店/奖励页。
