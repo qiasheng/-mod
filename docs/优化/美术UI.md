@@ -479,3 +479,42 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 8 件 noBig 遗物补 512 大图：需自有/许可高分辨率源图；当前 128 回退观感可接受，不伪放大。
 - 用 `inspectrelic` 批量截图其余长文案遗物（VileCrown/VileWatch/VilePurse/ShadowCloak）与 `tips:` 文本核对真实悬停；必要时继续压缩 HUD 第二行（当前最长 x≈1500/1920，仍可读）。
 - 卡图派生风格统一与手牌底部裁切（§4 遗留）仍待 V3 对照原版同屏手牌。
+
+## 17. 第 13 轮（2026-12-25，3.3.71）：闪避流三张新卡的本地卡图 + 手牌观感
+
+### 17.1 范围与备份
+
+- **新增** 6 个本地 PNG（基础图 3 + 升级图 3），**不修改/不覆盖**任何既有 `pkg/zhiji/art/` 文件（原有 271 个根级文件不动）：
+  | 文件 | 尺寸 | 来源（均为仓库内既有自有/已用素材的本地派生） |
+  |---|---|---|
+  | `dodge_whirl.png` | 512×512 | `dodge_step.png` 水平翻转 + ImageMagick `-swirl 50` |
+  | `shadow_strike.png` | 512×512 | `shadow_cloak.png` 水平翻转 + `-modulate 95,115,100 -fill '#b01818' -tint 12%` |
+  | `dodge_retort.png` | 512×512 | `shadow_cloak.png`（水平翻转）+ `dodge_step.png`，`-compose screen -composite` |
+  | `dodge_whirl_up.png` / `shadow_strike_up.png` / `dodge_retort_up.png` | 512×512 | 由 `tools/art/make-up-art.sh` 用统一升级公式从对应基础图生成（`-modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8%`） |
+- 来源/许可：全部来自仓库内已存在的吱咿本地美术（自有/已获授权），不引入任何外部新素材、不联网下载；
+  `_up` 图沿用 3.3.63 起的统一着色流程，黑色背景保持黑色（不出现旧版整图染棕）。
+- 备份：本轮只新增文件、未触碰既有文件，无需回滚备份；基线备份仍为 `/home/firefly/zhiji-art-backup/20261224/art/` 等（§0）。
+- 新文件不提交 git（长期政策）；仓库只包含源码/工具/文档与本记录。
+
+### 17.2 代码侧（非资源）
+
+- `src/Character.cs`：`ZhijiCardPool.GenerateAllCards` 注册 `DodgeWhirl`/`ShadowStrike`/`DodgeRetort`（3.3.71 起 98 张）。
+- `src/CharPatches.cs`：`ArtCandidates` 自动按 `snake_case(id)` 查找 `dodge_whirl(.png/_up.png)` 等；未新增 alias 或映射（`baseOwn=98 upOwn=98 baseFallback=0 upFallback=0`）。
+- `src/ModEntry.cs`：`PowerArtMap` 补 `DodgeRetortPower -> dodge_instinct`（影返能力图标复用疾影卡图，不新增能力图标文件）。
+- `src/ModEntry.cs` `MechanicNote`：新增机制词条「闪避」，会自动挂到所有含“闪避”的卡面机制说明（`tips_dodge` 回归锁定）。
+
+### 17.3 V2 手牌截图（1920×1080，无头会话 r13；保存在 `/home/firefly/zhiji-testenv/shots/`，副本在 `evidence/r13-3.3.71-core/`）
+
+| 截图 | 内容 | 观感 |
+|---|---|---|
+| `r13-newcards-hand.png` | 手牌 8 张：蓄势、喂食、打击×2、搏动（原手牌）+ 回旋、影袭、影返（三张新卡）；HUD 显示 `闪避 60%`（上一步叠满） | 三张新卡与既有红/黑卡图同排，无空白/回退图；回旋（红黑人物旋转）、影袭（暗红斗篷剪影）、影返（双影叠加）彼此可区分；卡面标题/费用/描述正常，底部在手牌区轻微裁切（既有手牌观感，同排其他卡一致） |
+| `r13-newcards-upgraded-hand.png` | 同上（回旋+/影袭+/影返+）：金色标题与 `_up` 暖金着色卡图 | 升级卡与基础卡对比明显；黑底没有发灰；与同行 `搏动`（原卡）风格协调 |
+
+> 截图说明：三张新卡在无头环境通过 `give:` 加入手牌；`upgrade:` 支持多张同名卡（日志 `debug upgrade DODGE_WHIRL -> 2`：弃牌堆 + 手牌各 1 张同时升级），因此本轮升级了两张回旋，不影响卡面观察。手牌 8 张时未溢出/重叠，右侧结束回合按钮与牌堆计数未被遮挡。
+
+### 17.4 验证与遗留
+
+- **V1**：`ART dir=…/pkg/zhiji/art files=277 cards=98 baseOwn=98 baseFallback=0 baseMissing=0 upOwn=98 upFallback=0 upMissing=0`（新增 6 文件、根级 271→277）；`RELICART mapped=29 missing=0 noBig=8` 不变；`tools/audit` 退出码 0。
+- **V2**：`r13` 固定回归 41/41 PASS（含 `desc_whirl`/`desc_strike`/`desc_retort`/`tips_dodge`）；三张新卡手牌/升级截图见 §17.3；`t:perf overlay=0.02/0.2943 uiTop=0.40/3.7576 statPanel=0.00/0.058`（未改 UI 渲染代码，`uiTop` 仍为软件渲染抖动）。
+- **未验证**：真实鼠标悬停/拖拽这些新卡；奖励/商店节点中三张新卡的实机缩略图（仅手牌与 `filter` 验证）；三张新卡的大图/详情（卡牌无详情页）。
+- **下一轮 W4 建议**：沿用 §16.4（8 件 noBig 遗物 512 大图需自有/许可源图；`inspectrelic` 批量详情页；卡图派生风格统一与手牌底部裁切）；可优先在真实悬停中确认「闪避」词条在 `DODGE_STEP`/`DODGE_WHIRL`/`SHADOW_STRIKE` 上的排版。
