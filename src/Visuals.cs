@@ -149,7 +149,7 @@ namespace Zhiji
         };
 
         [Flags]
-        enum UiLayerFlags { None = 0, Pile = 1, Shop = 2, Overlay = 4 }
+        enum UiLayerFlags { None = 0, Pile = 1, Shop = 2, Overlay = 4, RelicInspect = 8 }
 
         // 3.3.64（W5）：一次 UI 树遍历同时得到牌堆/商店/全屏覆盖层状态，并按引擎帧缓存。
         // 0.25s 的调试 pump 会连续调用 TickSceneCharacters/SyncOverlayForRoom/SyncOverlayForUI，
@@ -163,7 +163,8 @@ namespace Zhiji
             if (_uiLayerByType.TryGetValue(t, out var f)) return f;
             f = UiLayerFlags.None;
             string tn = t.Name;
-            if (tn == "NCardPileScreen") f = UiLayerFlags.Pile;
+            if (tn == "NInspectRelicScreen") f = UiLayerFlags.RelicInspect;
+            else if (tn == "NCardPileScreen") f = UiLayerFlags.Pile;
             else if (tn.Contains("MerchantInventory")) f = UiLayerFlags.Shop;
             else
             {
@@ -742,6 +743,18 @@ namespace Zhiji
                 bool fighting = false;
                 try { fighting = MegaCrit.Sts2.Core.Combat.CombatManager.Instance.IsInProgress; } catch { }
                 if (!fighting) { if (_statLabel != null) _statLabel.Visible = false; return; }
+                // 3.3.72（W4，r14 截图发现）：遗物详情页（NInspectRelicScreen）打开时隐藏 HUD。
+                // 旧版 HUD 面板始终在最上层，第二行“下次变身→… 闪避 X%”会直接压住详情页标题
+                // （均衡纹章/残影风铃截图可见）。只在详情页打开期间隐藏，关闭后 0.25s 内自动恢复。
+                try
+                {
+                    if ((CurrentUiLayers() & UiLayerFlags.RelicInspect) != 0)
+                    {
+                        if (_statLabel != null) _statLabel.Visible = false;
+                        return;
+                    }
+                }
+                catch { }
                 EnsureStatPanel();
                 if (_statLabel == null) return;
                 var z = ZhijiStore.Of(pl);

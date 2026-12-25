@@ -115,6 +115,7 @@ namespace Zhiji
         public int SummonBuff;    // 3.3.19：给召唤物加成的次数（用于「万灵盛宴」减费）
         public int VileExtraTurns; // 3.3.56：本场战斗已通过卑贱之物获得的额外回合数（上限 2）
         public int SatedTurn = -1; // 3.3.59：饱食之胃本战斗最近一次触发回复的回合号（-1 未触发；逐战斗重置）
+        public int DodgeChimeTurn = -1; // 3.3.72：残影风铃本战斗最近一次触发抽牌的回合号（-1 未触发；逐战斗重置）
         public int DefCount;      // 对自己/空放出牌次数
         public RedForm RForm = RedForm.Balance;   // 当前红神形态（变身时按 Atk/Def 决定）
 
@@ -211,6 +212,33 @@ namespace Zhiji
             return chance > 60 ? 60 : chance;
         }
 
+        // 3.3.72：残影风铃——每回合第一次闪避成功时抽 1 张牌。
+        // 返回 true 表示本次闪避应触发（并记录回合），false 表示没带遗物/本回合已触发/回合号无效。
+        // 抽牌动作由调用方（LoseHpPrefix 的玩家闪避成功分支）执行；这里只负责条件与去重，
+        // 方便 t:chimetest 用固定回合号做不依赖 RNG 的纯函数断言。
+        public static bool TryDodgeChime(Player p, int turn)
+        {
+            try
+            {
+                if (p == null || turn < 0) return false;
+                bool has = false;
+                if (p.Relics != null) foreach (var r in p.Relics) if (r is AfterimageChime) { has = true; break; }
+                if (!has) return false;
+                var st = Of(p);
+                if (st.DodgeChimeTurn == turn) return false;
+                st.DodgeChimeTurn = turn;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool TryDodgeChime(Player p)
+        {
+            int turn = -1;
+            try { turn = p != null && p.PlayerCombatState != null ? p.PlayerCombatState.TurnNumber : -1; } catch { }
+            return TryDodgeChime(p, turn);
+        }
+
         // 直接成长入口：add 受上限钳制；heal 总是按调用方给的数值结算（可为 0）。
         // 返回实际增加的最大生命（0 表示已在上限或血肉不在场）。
         public static int GrowOstyMaxHp(Player p, int add, int heal)
@@ -250,6 +278,7 @@ namespace Zhiji
                 st.BleedEchoTurn = -1;
                 st.VileExtraTurns = 0;
                 st.SatedTurn = -1;
+                st.DodgeChimeTurn = -1;
                 // 每场战斗重置「每次战斗一次」的遗物标记
                 try
                 {

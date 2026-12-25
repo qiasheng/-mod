@@ -204,6 +204,9 @@ case "${1:-}" in
         run_case desc_strike "desc:SHADOW_STRIKE" "desc SHADOW_STRIKE up=.*vars=\[Damage\] text=.*闪避概率至少 20%" 30
         run_case desc_retort "desc:DODGE_RETORT" "desc DODGE_RETORT up=.*vars=\[Amt\] text=.*每当你闪避成功" 30
         run_case tips_dodge  "tips:DODGE_STEP" "tips DODGE_STEP cards=1 withTips=1.*闪避—" 30
+        # 3.3.72：闪避流遗物「残影风铃」（每回合首次闪避成功抽 1）——发放 + 纯函数回合门控断言
+        run_case relic_chime "relic:afterimage_chime" "afterimage chime granted" 30
+        run_case chimetest   "t:chimetest" "t:chimetest has=True turn11=True again=False turn12=True" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

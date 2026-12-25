@@ -375,6 +375,7 @@ namespace Zhiji
                 case "UnboundHeart": return "icon_unboundheart";
                 case "SatedStomach": return "icon_feast";
                 case "ShadowCloak": return "icon_buff_dodge_chance";
+                case "AfterimageChime": return "icon_chime";
                 case "RedGodHeart": return "icon_redheart";
                 case "GuardSigil": return "icon_bleed";
                 case "BloodHourglass": return "icon_bleed";

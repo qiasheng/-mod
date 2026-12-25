@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.71");
+                ZLog.W("entry build 3.3.72");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2021,6 +2021,21 @@ namespace Zhiji
                     }
                     catch (Exception eSc) { ZLog.W("debug shadow cloak fail " + eSc.Message); }
                 }
+                if (cmd && cmdText == "relic:afterimage_chime")
+                {
+                    try
+                    {
+                        var plAc = DebugPlayer();
+                        if (plAc != null)
+                        {
+                            var trAc = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<AfterimageChime>(plAc);
+                            _ = trAc.ContinueWith(x => ZLog.W("debug relic AFTERIMAGE_CHIME ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                            ZLog.W("afterimage chime granted");
+                        }
+                        else ZLog.W("debug relic afterimage_chime: no player");
+                    }
+                    catch (Exception eAc) { ZLog.W("debug afterimage chime fail " + eAc.Message); }
+                }
                 if (cmd && cmdText == "relic:crimson_stage")
                 {
                     try
@@ -2705,6 +2720,35 @@ namespace Zhiji
                                     + " power=" + (plDi.Creature != null ? plDi.Creature.GetPowerAmount<DodgeChancePower>() : -1));
                             }
                             catch (Exception eDi) { ZLog.W("t:dodgeinfo fail " + eDi.GetBaseException().Message); }
+                        }
+                        else if (which == "forcedodge" || which == "forcedodge:on" || which == "forcedodge:off")
+                        {
+                            // 3.3.72：测试台——强制玩家闪避命中（默认 false）。用于确定性验证残影风铃/
+                            // 影返等“闪避成功”触发逻辑；正常游戏不置位。
+                            try
+                            {
+                                if (which.EndsWith(":on")) ForceDodge = true;
+                                else if (which.EndsWith(":off")) ForceDodge = false;
+                                ZLog.W("t:forcedodge force=" + ForceDodge);
+                            }
+                            catch (Exception eFd) { ZLog.W("t:forcedodge fail " + eFd.GetBaseException().Message); }
+                        }
+                        else if (which == "chimetest")
+                        {
+                            // 3.3.72：残影风铃纯函数断言（不依赖 RNG/不改真实回合；测试后恢复 DodgeChimeTurn）
+                            try
+                            {
+                                var stCt = ZhijiStore.Of(plT);
+                                int savedCt = stCt.DodgeChimeTurn;
+                                stCt.DodgeChimeTurn = -1;
+                                bool c1 = ZhijiStore.TryDodgeChime(plT, 11);
+                                bool c2 = ZhijiStore.TryDodgeChime(plT, 11);
+                                bool c3 = ZhijiStore.TryDodgeChime(plT, 12);
+                                stCt.DodgeChimeTurn = savedCt;
+                                bool hasCt = plT.Relics != null && plT.Relics.Any(r => r is AfterimageChime);
+                                ZLog.W("t:chimetest has=" + hasCt + " turn11=" + c1 + " again=" + c2 + " turn12=" + c3 + " saved=" + savedCt);
+                            }
+                            catch (Exception eCt) { ZLog.W("t:chimetest fail " + eCt.GetBaseException().Message); }
                         }
                         else if (which.StartsWith("fps"))
                         {
@@ -6451,13 +6495,26 @@ namespace Zhiji
                     {
                         var pD = PlayerOf(__instance);
                         int chance = ZhijiStore.DodgeChance(pD);
-                        if (_autoRng.Next(100) < chance)
+                        if (ForceDodge || _autoRng.Next(100) < chance)
                         {
                             amount = 0;
                             Visuals.Dodge();
                             ZLog.W("dodge! chance=" + chance);
                             // 3.3.71：【影返】——闪避成功时反击随机敌人（只结算一次，不递归玩家闪避）
                             try { TriggerDodgeRetort(pD); } catch { }
+                            // 3.3.72：残影风铃——每回合第一次闪避成功时抽 1 张牌（按回合计，逐战斗重置）
+                            try
+                            {
+                                if (ZhijiStore.TryDodgeChime(pD))
+                                {
+                                    ZLog.W("afterimage chime draw");
+                                    var trChime = MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(
+                                        new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext(), 1m, pD);
+                                    if (trChime != null)
+                                        _ = trChime.ContinueWith(t => ZLog.W("afterimage chime draw done=" + (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                                }
+                            }
+                            catch (Exception eCh) { ZLog.W("afterimage chime fail " + eCh.Message); }
                             return;
                         }
                     }
@@ -7894,6 +7951,8 @@ namespace Zhiji
         public static bool BypassStand;
         // 3.3.63（O-23）：调试命令 killminion 临时绕过 Osty 闪避；正常战斗始终为 false。
         public static bool BypassOstyDodge;
+        // 3.3.72：调试命令 t:forcedodge 临时让玩家闪避必定命中；正常战斗始终为 false。
+        public static bool ForceDodge;
         static bool _twinDone;
         static int _redCycle;
         static bool _overflowBusy;
@@ -8909,6 +8968,8 @@ namespace Zhiji
                     {"red_god_heart.description", "【[gold]血肉[/gold]】进化为红神【眷属】：最大生命 +10（每次召唤额外 +50%，上限 60，成长上限提高到 80）；每回合自动攻击（最大生命 1/3）；死亡时对全体敌人造成其最大生命一半的伤害。"},
                     {"shadow_cloak.title", "残影斗篷"},
                     {"shadow_cloak.description", "闪避概率 +5%。"},
+                    {"afterimage_chime.title", "残影风铃"},
+                    {"afterimage_chime.description", "每回合第一次闪避成功时，抽 1 张牌。"},
                     {"flesh_stilts.title", "血肉高跷"},
                     {"flesh_stilts.description", "每回合开始获得1点[gold]搏动[/gold]。\n变身时额外获得8点[gold]自助餐[/gold]。"},
                     {"flesh_stilts.flavor", "踩着别人的骨头，才能看得更远。"},
@@ -8948,6 +9009,7 @@ namespace Zhiji
                     {"hunger_bell.flavor", "钟一响，饥饿就准时上班。"},
                     {"sated_stomach.flavor", "吃饱了，才有力气继续饿。"},
                     {"shadow_cloak.flavor", "影子比你先一步躲开。"},
+                    {"afterimage_chime.flavor", "铃响一声，影子就替你翻到下一页。"},
                     {"dinner_bell.flavor", "开饭了——至于谁吃谁，另说。"},
                     {"red_god_heart.flavor", "它跳一下，就有人多饿一分。"},
                     {"unbound_heart.flavor", "合同撕了，渴望还在。"}

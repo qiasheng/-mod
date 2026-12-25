@@ -84,6 +84,14 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Common;
     }
 
+    /// 残影风铃（闪避流，3.3.72）：每回合第一次闪避成功时，抽 1 张牌。
+    /// 触发在 ModEntry.LoseHpPrefix 的玩家闪避成功分支（dryRun/自伤 BypassStand 不触发；
+    /// 血肉自身闪避不触发，卡面写“你”）；每回合去重走 ZhijiState.DodgeChimeTurn（逐战斗重置）。
+    public sealed class AfterimageChime : RelicModel
+    {
+        public override RelicRarity Rarity => RelicRarity.Uncommon;
+    }
+
     /// 旧镰刀：每场战斗开始获得 10 点收割
     public sealed class OldScythe : RelicModel
     {

@@ -253,6 +253,8 @@ namespace Zhiji
                 // 饱食之胃的逐回合标记已改为 ZhijiState.SatedTurn（随战斗重置），见 ModEntry SatedStomach 钩子。
                 ModelDb.Relic<SatedStomach>(),
                 ModelDb.Relic<ShadowCloak>(),
+                // 3.3.72：闪避流遗物——每回合第一次闪避成功抽 1 张牌（Uncommon，普通遗物池可获）
+                ModelDb.Relic<AfterimageChime>(),
                 // 3.3.61（O-14/O-03）：召唤流统一到 Osty 后，开饭铃以正常召唤遗物回归（+10 生命 / 基础咬击 +4）
                 ModelDb.Relic<DinnerBell>()
             };
