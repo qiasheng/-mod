@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.73");
+                ZLog.W("entry build 3.3.74");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2847,22 +2847,39 @@ namespace Zhiji
                         }
                         else if (which == "perf")
                         {
-                            // 测量 0.7s 心跳里各子函数的开销（每项 20 次取平均/最大）
+                            // 3.3.74（O-55）：基准方法学——每项先预热 2 次（不计时），再取 30 次样本，
+                            // 输出 avg/max/med/p95（中位数/P95 区分稳态成本与偶发离群值）与每次调用的
+                            // 托管分配字节数（GC.GetAllocatedBytesForCurrentThread 差值）；末尾报告本次
+                            // 测量期间 Gen0/1/2 GC 次数。uiTop 用来验证零分配遍历改动。
+                            // 注：allocB 含计时器 Stopwatch.StartNew() 的 40B/次固定开销；被扫描动作本身为 0 分配。
+                            // 输出仍以 "t:perf avg/max" 开头，现有 regress 正则保持匹配。
                             try
                             {
+                                const int n = 30;
+                                const int warm = 2;
                                 System.Func<string, Action, string> timeIt = (name, act) =>
                                 {
-                                    double total = 0, max = 0; int n = 20;
+                                    for (int w = 0; w < warm; w++) { try { act(); } catch { } }
+                                    double total = 0, max = 0;
+                                    var samples = new System.Collections.Generic.List<double>(n);
+                                    long alloc0 = System.GC.GetAllocatedBytesForCurrentThread();
                                     for (int i = 0; i < n; i++)
                                     {
                                         var sw2 = System.Diagnostics.Stopwatch.StartNew();
                                         try { act(); } catch { }
                                         double ms = sw2.Elapsed.TotalMilliseconds;
+                                        samples.Add(ms);
                                         total += ms;
                                         if (ms > max) max = ms;
                                     }
-                                    return name + "=" + (total / (double)n).ToString("0.00") + "/" + max;
+                                    long allocPer = (System.GC.GetAllocatedBytesForCurrentThread() - alloc0) / n;
+                                    samples.Sort();
+                                    double med = samples[n / 2];
+                                    double p95 = samples[System.Math.Min(n - 1, (int)System.Math.Ceiling(0.95 * n) - 1)];
+                                    return name + "=" + (total / n).ToString("0.00") + "/" + max.ToString("0.####")
+                                        + "/" + med.ToString("0.000") + "/" + p95.ToString("0.000") + "@" + allocPer + "B";
                                 };
+                                int gc0 = System.GC.CollectionCount(0), gc1 = System.GC.CollectionCount(1), gc2 = System.GC.CollectionCount(2);
                                 var parts = new System.Collections.Generic.List<string>();
                                 parts.Add(timeIt("occlusion", () => Visuals.SyncUiOcclusion()));
                                 {   // 原始遍历开销（去掉节流）
@@ -2881,7 +2898,10 @@ namespace Zhiji
                                 var plP = DebugPlayer();
                                 parts.Add(timeIt("sync", () => { if (plP != null) ZhijiPowers.Sync(plP); }));
                                 parts.Add(timeIt("autoPlay", () => ZhijiPatcher.TryConsumeAutoPlay()));
-                                ZLog.W("t:perf avg/max(20x) " + string.Join(" ", parts));
+                                ZLog.W("t:perf avg/max/med/p95@allocB(" + n + "x,warm=" + warm + ") " + string.Join(" ", parts)
+                                    + " | gc0=" + (System.GC.CollectionCount(0) - gc0)
+                                    + " gc1=" + (System.GC.CollectionCount(1) - gc1)
+                                    + " gc2=" + (System.GC.CollectionCount(2) - gc2));
                             }
                             catch (Exception eP) { ZLog.W("t:perf fail " + eP.GetBaseException().Message); }
                         }

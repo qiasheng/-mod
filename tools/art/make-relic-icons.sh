@@ -2,33 +2,45 @@
 # 生成遗物专属本地图标（自有、程序化绘制，不依赖外部素材；美术资源不入 git）。
 #
 # 用法（仓库根目录）：
-#   tools/art/make-relic-icons.sh            重新生成 icon_redheart.png / icon_unboundheart.png
+#   tools/art/make-relic-icons.sh            重新生成全部遗物本地图标（128 小图 + 512 大图）
 #   ZHIJI_ART=/path/to/art tools/art/make-relic-icons.sh
 # 依赖：ImageMagick 7（magick）。
 #
-# 设计：与 icon_bell.png 同一视觉语言——暗红/暗紫圆底 + 金色描边/高光；
-#       红神之心 = 金边红心 + 高光；失控之心 = 暗紫心 + 磁粉轮廓 + 金色裂缝。
-# 这些图标是 128×128 RGBA，遗物大图（BigIcon）没有对应 `_big` 时会回退到它们。
+# 设计：暗红/暗紫圆底 + 金色/红色描边与高光（扁平风格，自有）。
+# 3.3.74（W4）：补齐 8 件 noBig 遗物的 512 大图——icon_bell / icon_vile / icon_buff_reap /
+#   icon_buff_dodge_chance / icon_redheart / icon_unboundheart 全部按 512 画布以同一套几何重绘
+#   （p=4 坐标缩放，不把 128 小图放大充数）；同时把原先带不透明黑底的 icon_bell / icon_vile
+#   改为透明圆底（与其余本地图标一致）。
 set -euo pipefail
 ROOT="${ZHIJI_ROOT:-/home/firefly/zhiji-project}"
 ART="${ZHIJI_ART:-$ROOT/pkg/zhiji/art}"
 [ -d "$ART" ] || { echo "art dir missing: $ART" >&2; exit 1; }
 
-magick -size 128x128 xc:none \
-  -fill '#3a0c0c' -stroke '#7a1010' -strokewidth 4 -draw 'circle 64,64 64,6' \
-  -fill '#b3121a' -stroke '#e2b53a' -strokewidth 4 -draw 'path "M 64,108 C 30,84 14,64 14,44 C 14,28 27,16 42,16 C 51,16 59,21 64,29 C 69,21 77,16 86,16 C 101,16 114,28 114,44 C 114,64 98,84 64,108 Z"' \
-  -fill none -stroke '#ffb4a8' -strokewidth 3 -draw 'path "M 38,48 C 38,36 47,28 58,28"' \
-  -fill '#ffd166' -stroke none -draw 'circle 80,34 80,38' \
-  -depth 8 -strip "$ART/icon_redheart.png"
-
-magick -size 128x128 xc:none \
-  -fill '#160a12' -stroke '#3b0f28' -strokewidth 4 -draw 'circle 64,64 64,6' \
-  -fill '#3a0f1e' -stroke '#ff4f86' -strokewidth 4 -draw 'path "M 64,108 C 30,84 14,64 14,44 C 14,28 27,16 42,16 C 51,16 59,21 64,29 C 69,21 77,16 86,16 C 101,16 114,28 114,44 C 114,64 98,84 64,108 Z"' \
-  -fill none -stroke '#ffd166' -strokewidth 3 -draw 'path "M 64,28 L 57,44 L 68,56 L 59,72 L 66,92"' \
-  -fill none -stroke '#ff9ab5' -strokewidth 2 -draw 'path "M 36,46 C 36,36 44,28 54,27"' \
-  -depth 8 -strip "$ART/icon_unboundheart.png"
-
-echo "relic icons: icon_redheart.png icon_unboundheart.png -> $ART"
+# 红神之心：金边红心 + 高光
+make_redheart() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#3a0c0c' -stroke '#7a1010' -strokewidth $((4 * p)) -draw "circle $((64*p)),$((64*p)) $((64*p)),$((6*p))" \
+    -fill '#b3121a' -stroke '#e2b53a' -strokewidth $((4 * p)) -draw "path \"M $((64*p)),$((108*p)) C $((30*p)),$((84*p)) $((14*p)),$((64*p)) $((14*p)),$((44*p)) C $((14*p)),$((28*p)) $((27*p)),$((16*p)) $((42*p)),$((16*p)) C $((51*p)),$((16*p)) $((59*p)),$((21*p)) $((64*p)),$((29*p)) C $((69*p)),$((21*p)) $((77*p)),$((16*p)) $((86*p)),$((16*p)) C $((101*p)),$((16*p)) $((114*p)),$((28*p)) $((114*p)),$((44*p)) C $((114*p)),$((64*p)) $((98*p)),$((84*p)) $((64*p)),$((108*p)) Z\"" \
+    -fill none -stroke '#ffb4a8' -strokewidth $((3 * p)) -draw "path \"M $((38*p)),$((48*p)) C $((38*p)),$((36*p)) $((47*p)),$((28*p)) $((58*p)),$((28*p))\"" \
+    -fill '#ffd166' -stroke none -draw "circle $((80*p)),$((34*p)) $((80*p)),$((38*p))" \
+    -depth 8 -strip "$out"
+}
+# 失控之心：暗紫心 + 粉色轮廓 + 金色裂缝
+make_unboundheart() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#160a12' -stroke '#3b0f28' -strokewidth $((4 * p)) -draw "circle $((64*p)),$((64*p)) $((64*p)),$((6*p))" \
+    -fill '#3a0f1e' -stroke '#ff4f86' -strokewidth $((4 * p)) -draw "path \"M $((64*p)),$((108*p)) C $((30*p)),$((84*p)) $((14*p)),$((64*p)) $((14*p)),$((44*p)) C $((14*p)),$((28*p)) $((27*p)),$((16*p)) $((42*p)),$((16*p)) C $((51*p)),$((16*p)) $((59*p)),$((21*p)) $((64*p)),$((29*p)) C $((69*p)),$((21*p)) $((77*p)),$((16*p)) $((86*p)),$((16*p)) C $((101*p)),$((16*p)) $((114*p)),$((28*p)) $((114*p)),$((44*p)) C $((114*p)),$((64*p)) $((98*p)),$((84*p)) $((64*p)),$((108*p)) Z\"" \
+    -fill none -stroke '#ffd166' -strokewidth $((3 * p)) -draw "path \"M $((64*p)),$((28*p)) L $((57*p)),$((44*p)) L $((68*p)),$((56*p)) L $((59*p)),$((72*p)) L $((66*p)),$((92*p))\"" \
+    -fill none -stroke '#ff9ab5' -strokewidth $((2 * p)) -draw "path \"M $((36*p)),$((46*p)) C $((36*p)),$((36*p)) $((44*p)),$((28*p)) $((54*p)),$((27*p))\"" \
+    -depth 8 -strip "$out"
+}
+make_redheart 128 "$ART/icon_redheart.png" 1
+make_redheart 512 "$ART/icon_redheart_big.png" 4
+make_unboundheart 128 "$ART/icon_unboundheart.png" 1
+make_unboundheart 512 "$ART/icon_unboundheart_big.png" 4
+echo "relic icons: icon_redheart.png icon_redheart_big.png icon_unboundheart.png icon_unboundheart_big.png -> $ART"
 
 # 3.3.65（W3）：均衡纹章图标——暗红圆底 + 金色天平（128 小图 + 512 大图，均自有程序化绘制）。
 # 3.3.72（W4 修复）：旧版只放大了线宽，坐标仍按 128 基准写死，512 大图的天平只画在左上角
@@ -74,3 +86,61 @@ make_chime() {
 make_chime 128 "$ART/icon_chime.png" 1
 make_chime 512 "$ART/icon_chime_big.png" 4
 echo "relic icons: icon_chime.png icon_chime_big.png -> $ART"
+
+# 3.3.74（W4）：开饭铃（DinnerBell）——暗红圆底 + 金色铃身/底沿/铃舌 + 高光（128 小图 + 512 大图）。
+# 旧 icon_bell.png 的圆外是不透明黑底（详情页可见黑色方块），改为透明圆底；几何按 p 缩放。
+make_bell() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#4a0b0b' -stroke none -draw "circle $((64*p)),$((64*p)) $((64*p)),$((8*p))" \
+    -fill '#6a1010' -stroke none -draw "circle $((64*p)),$((64*p)) $((64*p)),$((14*p))" \
+    -fill '#ffe08a' -stroke none -draw "circle $((64*p)),$((23*p)) $((64*p)),$((16*p))" \
+    -fill '#d4a017' -stroke none -draw "path \"M $((36*p)),$((75*p)) C $((46*p)),$((68*p)) $((48*p)),$((58*p)) $((48*p)),$((50*p)) C $((48*p)),$((32*p)) $((54*p)),$((26*p)) $((64*p)),$((26*p)) C $((74*p)),$((26*p)) $((80*p)),$((32*p)) $((80*p)),$((50*p)) C $((80*p)),$((58*p)) $((82*p)),$((68*p)) $((92*p)),$((75*p)) Z\"" \
+    -fill '#d4a017' -stroke none -draw "roundrectangle $((35*p)),$((73*p)) $((93*p)),$((79*p)) $((2*p)),$((2*p))" \
+    -fill '#ffe08a' -stroke none -draw "roundrectangle $((38*p)),$((75*p)) $((90*p)),$((77*p)) $((1*p)),$((1*p))" \
+    -fill '#d4a017' -stroke none -draw "circle $((64*p)),$((89*p)) $((64*p)),$((95*p))" \
+    -fill '#ffd166' -stroke none -draw "circle $((57*p)),$((43*p)) $((57*p)),$((46*p))" \
+    -depth 8 -strip "$out"
+}
+make_bell 128 "$ART/icon_bell.png" 1
+make_bell 512 "$ART/icon_bell_big.png" 4
+echo "relic icons: icon_bell.png icon_bell_big.png -> $ART"
+
+# 3.3.74（W4）：收割石（Reapstone）——暗色圆底 + 金色外环 + 金色镰弧与立柱（512 大图；128 小图沿用原图）。
+make_reap() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#181214' -stroke '#7b671f' -strokewidth $((3 * p)) -draw "circle $((64*p)),$((64*p)) $((64*p)),$((4*p))" \
+    -fill none -stroke '#f1ca3d' -strokewidth $((6 * p)) -draw "path \"M $((33*p)),$((58*p)) C $((34*p)),$((40*p)) $((48*p)),$((29*p)) $((70*p)),$((29*p)) C $((92*p)),$((29*p)) $((106*p)),$((40*p)) $((107*p)),$((58*p))\"" \
+    -fill '#f1ca3d' -stroke none -draw "rectangle $((62*p)),$((68*p)) $((66*p)),$((96*p))" \
+    -depth 8 -strip "$out"
+}
+make_reap 512 "$ART/icon_buff_reap_big.png" 4
+echo "relic icons: icon_buff_reap_big.png -> $ART"
+
+# 3.3.74（W4）：残影斗篷（ShadowCloak）——暗色圆底 + 暗红圆环 + 红色斜刃（512 大图；128 小图沿用原图）。
+make_dodge() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#141012' -stroke '#71141a' -strokewidth $((3 * p)) -draw "circle $((64*p)),$((64*p)) $((64*p)),$((4*p))" \
+    -fill '#dc282d' -stroke none -draw "path \"M $((74*p)),$((36*p)) C $((68*p)),$((48*p)) $((62*p)),$((60*p)) $((58*p)),$((72*p)) C $((56*p)),$((80*p)) $((52*p)),$((88*p)) $((49*p)),$((92*p)) C $((50*p)),$((84*p)) $((52*p)),$((74*p)) $((54*p)),$((64*p)) C $((57*p)),$((52*p)) $((64*p)),$((44*p)) $((74*p)),$((36*p)) Z\"" \
+    -fill none -stroke '#7a1519' -strokewidth $((1 * p)) -draw "path \"M $((70*p)),$((43*p)) C $((64*p)),$((54*p)) $((58*p)),$((68*p)) $((52*p)),$((84*p))\"" \
+    -depth 8 -strip "$out"
+}
+make_dodge 512 "$ART/icon_buff_dodge_chance_big.png" 4
+echo "relic icons: icon_buff_dodge_chance_big.png -> $ART"
+
+# 3.3.74（W4）：卑贱系列（VilePurse/VileCrown/VileWatch）——暗红圆底 + 深红长刃 + 中央红珠与高光。
+# 旧 icon_vile.png 为不透明黑底方图；128 与 512 都改为透明圆底重绘。
+make_vile() {
+  local s="$1" out="$2" p="$3"
+  magick -size "${s}x${s}" xc:none \
+    -fill '#170608' -stroke '#4a1114' -strokewidth $((3 * p)) -draw "circle $((64*p)),$((64*p)) $((64*p)),$((6*p))" \
+    -fill '#c81e24' -stroke '#7a1015' -strokewidth $((1 * p)) -draw "path \"M $((12*p)),$((12*p)) C $((36*p)),$((34*p)) $((80*p)),$((74*p)) $((114*p)),$((114*p)) C $((84*p)),$((96*p)) $((56*p)),$((70*p)) $((34*p)),$((44*p)) C $((24*p)),$((32*p)) $((16*p)),$((20*p)) $((12*p)),$((12*p)) Z\"" \
+    -fill '#e23138' -stroke none -draw "circle $((62*p)),$((66*p)) $((62*p)),$((74*p))" \
+    -fill '#ffd9d0' -stroke none -draw "circle $((58*p)),$((62*p)) $((58*p)),$((64*p))" \
+    -depth 8 -strip "$out"
+}
+make_vile 128 "$ART/icon_vile.png" 1
+make_vile 512 "$ART/icon_vile_big.png" 4
+echo "relic icons: icon_vile.png icon_vile_big.png -> $ART"

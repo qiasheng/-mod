@@ -192,7 +192,9 @@ case "${1:-}" in
         run_case desc_help  "desc:SECOND_HELPING" "desc SECOND_HELPING up=.*vars=\[Add\] text=.*获得 6 点最大生命" 30
         run_case desc_echo  "desc:BLOOD_ECHO" "desc BLOOD_ECHO up=.*vars=\[\] text=.*升级：费用 -1" 30
         run_case upaudit    "t:upaudit" "t:upaudit total=.* noop=0 failed=0" 60
-        run_case perf       "t:perf"     "t:perf avg/max"   60
+        # 3.3.74（O-55）：新基准格式 + 零分配守卫——整树 UI 扫描（occlusionRaw/uiTop）每调用
+        # 托管分配须 <10KB（旧 GetChildren() 遍历约 70~90KB/次），且输出含 GC 计数。
+        run_case perf       "t:perf"     "t:perf avg/max/med/p95@allocB\\(30x,warm=2\\).*occlusionRaw=[^ ]*@[0-9]{1,4}B.*uiTop=[^ ]*@[0-9]{1,4}B.*\\| gc0="   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30
         # 3.3.70（W4）：红神变身规则可见化（卡面+机制词条）与 HUD 形态预告（t:hudtest 验证 HUD 共用的 StatFormHint）

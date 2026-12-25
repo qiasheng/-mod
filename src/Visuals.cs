@@ -196,7 +196,18 @@ namespace Zhiji
                 }
             }
             catch { }
-            foreach (var c in n.GetChildren()) flags |= ScanUiLayers(c, depth + 1);
+            // 3.3.74（O-55）：GetChildren() 每次返回新的 Array<Node>（整树扫描 ~70KB/次，触发 Gen0/1
+            // 停顿导致 uiTop 出现 16~21ms 尖峰）；改为 GetChildCount()+GetChild(i) 零托管分配遍历。
+            try
+            {
+                int cc = n.GetChildCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var c = n.GetChild(i);
+                    if (c != null) flags |= ScanUiLayers(c, depth + 1);
+                }
+            }
+            catch { }
             return flags;
         }
 
@@ -238,7 +249,17 @@ namespace Zhiji
                     ApplySceneCharacter(n, tn == "NMerchantCharacter");
                 }
             }
-            foreach (var c in n.GetChildren()) WalkScene(c);
+            // 3.3.74（O-55）：零分配遍历（同 ScanUiLayers）
+            try
+            {
+                int cc = n.GetChildCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var c = n.GetChild(i);
+                    if (c != null) WalkScene(c);
+                }
+            }
+            catch { }
         }
 
         static readonly HashSet<ulong> _playerCreatureDone = new HashSet<ulong>();
@@ -1052,7 +1073,17 @@ namespace Zhiji
                 var ci = n as CanvasItem;
                 if (ci != null && ci.Visible) { ci.Visible = false; _hiddenPlayCards.Add(ci); }
             }
-            foreach (var c in n.GetChildren()) HidePlayedCardsWalk(c, nowInHand, depth + 1);
+            // 3.3.74（O-55）：零分配遍历（同 ScanUiLayers）
+            try
+            {
+                int cc = n.GetChildCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var c = n.GetChild(i);
+                    if (c != null) HidePlayedCardsWalk(c, nowInHand, depth + 1);
+                }
+            }
+            catch { }
         }
 
         /// 演出期间把"正在打出的卡"隐藏掉，避免挡住目标
@@ -1456,7 +1487,17 @@ namespace Zhiji
                 if (!ci.Visible) return false;      // 父节点不渲染，子树也看不到 → 直接剪枝
                 foreach (var t in BlockingUiTypes) if (tn == t) return true;
             }
-            foreach (var ch in n.GetChildren()) if (ch is Godot.Node cn) { if (FindVisibleUi(cn, depth + 1)) return true; }
+            // 3.3.74（O-55）：零分配遍历（同 ScanUiLayers）
+            try
+            {
+                int cc = n.GetChildCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var cn = n.GetChild(i);
+                    if (cn != null && FindVisibleUi(cn, depth + 1)) return true;
+                }
+            }
+            catch { }
             return false;
         }
 
