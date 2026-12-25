@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.69**（2026-12-25，5 天优化第 11 轮；当前轮无美术资源改动，仅改卡面/详情页文本与 `UNBOUND_HEART` 稀有度标签，并做详情页 Event 标签截图验证）。
+> 当前版本：**3.3.70**（2026-12-25，5 天优化第 12 轮；无美术资源改动，改 `Visuals.cs` HUD 文本/缓存与卡面/机制词条：幼年形态预告「下次变身→红神·战/守/均（攻X/守Y）」、饥饿 100「变身就绪」、自助餐透支提示；V2 截图见 §16）。
 
 ## 0. 备份与回滚
 
@@ -443,3 +443,39 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 事件遗物标签颜色由 Rare 蓝紫改为 Event 绿，与红神之心一致，详情页语义统一；不改变图标/掉落/商店。
 - 8 件 noBig 遗物（DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）是否补 512 大图：需自有/许可高分辨率源图；本轮不做伪放大。若后续找到源图，按 §0 先备份再改本地 `art/` 并更新本节与 `RELICART noBig`。
 - `inspectrelic` 批量截图（VileCrown/VileWatch/VilePurse/ShadowCloak 等）可作为长局 V3 的详情页观感检查；本轮仅验证 `UNBOUND_HEART` 标签变更。
+
+## 16. 第 12 轮（2026-12-25，3.3.70）：无美术资源改动；HUD 形态预告/透支提示 + 机制说明（核心规则可见化）
+
+### 16.1 范围与备份
+
+- **未修改/新增/删除任何 `pkg/zhiji/art/` 文件**：根级 PNG 270、`_up` 95、根级文件 271（含 `summon_skill.webp`）、`art/` 总文件 874 均不变；`CharPatches.cs`/`Art.cs` 未改。无需从备份恢复；备份仍为 `/home/firefly/zhiji-art-backup/20261224/art/`、`20261225/art/`、`20261226/sources/`。
+- **改动的 UI 代码**（`src/Visuals.cs`）：
+  - 新增 `public static string StatFormHint(ZhijiState z)`：幼年形态返回 `下次变身→红神·战/守/均（攻X/守Y）`（`Atk>Def`→战，`Def>Atk`→守，相等→均），`Hunger>=100` 追加 `    变身就绪`；`GoldShroud` 返回 `黄金寿衣：永久幼年`；红神形态 `Atk+Def>0` 返回 `攻X/守Y`。
+  - `SyncStatPanel` 以 `StatFormHint(z)` 生成 `formHint`（原 `攻X/守Y` 仅在计数>0 时显示，现幼年形态始终有预告）；`z.Debt>0` 追加 `自助餐透支 N（回合结束失去等量生命）`；签名缓存加入 `z.Debt` 与 `z.GoldShroud`（仍只在变化时重建文本）。
+- **文案/词条**（`src/ModEntry.cs`，非资源）：`childhood_end.description` 增加形态判定规则一行；`MechanicTips` 新增「攻防计数」、`自助餐` 补透支规则。
+
+### 16.2 截图与排版观察（1920×1080，无头会话 r12；均保存在 `/home/firefly/zhiji-testenv/shots/`）
+
+| 截图 | HUD 文本（截取） | 观感 |
+|---|---|---|
+| `r12-hud-normal-mean.png` | 幼年 搏动 0 饥饿 3/100 / 自助餐 0 收割 0/100 下回合自伤 -1 **下次变身→红神·均（攻0/守0）** 闪避 15% | 第一行较短；第二行最长约到 x≈950/1920，未换行/裁切；与左上角遗物图标行间距正常 |
+| `r12-hud-war-preview2.png` | 幼年 … 饥饿 100/100 / … 下回合自伤 -9 饥饿反噬：+2搏动/-3生命 **下次变身→红神·战（攻3/守0） 变身就绪** 闪避 15% | 最长一行约到 x≈1500/1920，仍在屏内；描边/字号未变，无重叠 |
+| `r12-hud-guard-preview.png` | 幼年 … 饥饿 100/100 / … **下次变身→红神·守（攻0/守3）** 变身就绪 闪避 15% | 与战预告同宽量级；手牌 5+ 张时 HUD 不遮挡 |
+| `r12-hud-balance-preview.png` | 幼年 … **下次变身→红神·均（攻1/守1）** 变身就绪 闪避 15% | 1/1 平局预告为均，正确 |
+| `r12-hud-redguard.png` | **红神·守** 搏动 0 饥饿 100/100 / 自助餐 19 收割 0/100 **攻3/守6** 闪避 15% | 变身演出后 HUD 正确切为红神·守；无“下次变身”残留；红神立绘/血肉 60/60 正常 |
+| `r12-hud-debt.png` | 红神·守 … 自助餐 0 收割 60/100 攻3/守6 **自助餐透支 3（回合结束失去等量生命）** 闪避 15% | 透支行在卡牌动作演出中仍完整可读，行尾 x≈1200，未与右侧结束回合按钮重叠 |
+
+> 说明：`r12-hud-war-preview.png`（首张）因低帧率下 HUD 0.25s 刷新未到，显示的是旧帧；约 6 秒后重拍 `r12-hud-war-preview2.png` 才看到新文本，旧图未作为证据使用。无头环境 1 fps 时 HUD 文本更新会滞后数秒（既有行为，非本轮引入）。
+
+### 16.3 验证
+
+- **V1**：`tools/audit` 仍 `ART files=271 cards=95 baseOwn=95 upOwn=95`、`RELICART mapped=29 noBig=8`；`LOC entries=197 inline=0 notes=87`（+1 条机制词条）。
+- **V2（r12，隔离容器）**：HUD 截图 6 张（§16.2，证据副本 `evidence/r12-3.3.70-core/`）；`desc:CHILDHOOD_END` 含新规则行；`tips:CHILDHOOD_END` `entries=1` 含「攻防计数」与「自助餐」新说明；透支链日志 `feast overdraft 3 -> debt=3`；实际变身 `form=Guard`、`reddraw card` 5 张均守池、HUD `红神·守 … 攻3/守6`。
+- **V2 构建（r12c，`390deabb…`；之后仅缩进修正 `c6920a9`，等价源码重建最终 `7c543c21…`）**：`t:hudtest` 固定 5 例与 37 条 regress（含 `desc_child`/`tips_count`/`hudtest`）全部 PASS（`evidence/r12c-3.3.70-regress.txt`；`t:perf overlay=0.01/0.26 uiTop=0.39/3.62`、`t:mem managedMB=123 rssMB=1459`）——详见 `docs/优化/审计.md` §1.17.1。
+- **未验证**：黄金寿衣实机 HUD 截图（仅纯函数 `t:hudtest` 覆盖 `shroud=[黄金寿衣：永久幼年]`）；红神形态 0/0 时计数隐藏的实际外观；真实鼠标悬停在卡面/机制词条上的排版（无头 xdotool 不稳定，沿用 V3 待办）；8 件 noBig 遗物仍为 128 回退。
+
+### 16.4 下一轮 W4 建议
+
+- 8 件 noBig 遗物补 512 大图：需自有/许可高分辨率源图；当前 128 回退观感可接受，不伪放大。
+- 用 `inspectrelic` 批量截图其余长文案遗物（VileCrown/VileWatch/VilePurse/ShadowCloak）与 `tips:` 文本核对真实悬停；必要时继续压缩 HUD 第二行（当前最长 x≈1500/1920，仍可读）。
+- 卡图派生风格统一与手牌底部裁切（§4 遗留）仍待 V3 对照原版同屏手牌。
