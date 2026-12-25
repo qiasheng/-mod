@@ -195,6 +195,10 @@ case "${1:-}" in
         run_case perf       "t:perf"     "t:perf avg/max"   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30
+        # 3.3.70（W4）：红神变身规则可见化（卡面+机制词条）与 HUD 形态预告（t:hudtest 验证 HUD 共用的 StatFormHint）
+        run_case desc_child "desc:CHILDHOOD_END" "desc CHILDHOOD_END up=.*变身形态由攻防计数决定" 30
+        run_case tips_count "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1.*攻防计数—" 30
+        run_case hudtest    "t:hudtest" "t:hudtest war=\[下次变身→红神·战（攻3/守0） +变身就绪\] guard=\[下次变身→红神·守（攻0/守3）\] balance=\[下次变身→红神·均（攻1/守1）\] shroud=\[黄金寿衣：永久幼年\] red=\[攻3/守1\]" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

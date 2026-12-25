@@ -706,6 +706,26 @@ namespace Zhiji
             catch { }
         }
 
+        /// 形态提示（3.3.70）：HUD 与 t:hudtext 共用；空串表示红神形态下无攻防计数可显示。
+        public static string StatFormHint(ZhijiState z)
+        {
+            try
+            {
+                if (z == null) return "";
+                if (z.Form == ZhijiForm.Normal)
+                {
+                    if (z.GoldShroud) return "黄金寿衣：永久幼年";
+                    string pred = z.AtkCount > z.DefCount ? "红神·战"
+                        : (z.AtkCount < z.DefCount ? "红神·守" : "红神·均");
+                    return "下次变身→" + pred + "（攻" + z.AtkCount + "/守" + z.DefCount + "）"
+                        + (z.Hunger >= 100 ? "    变身就绪" : "");
+                }
+                if (z.AtkCount + z.DefCount > 0) return "攻" + z.AtkCount + "/守" + z.DefCount;
+            }
+            catch { }
+            return "";
+        }
+
         /// 每 0.25s 刷新一次：形态 / 搏动 / 饥饿 / 自助餐 / 收割
         public static void SyncStatPanel()
         {
@@ -767,6 +787,12 @@ namespace Zhiji
                 catch { }
                 int maxHpNow = 0;
                 try { if (pl.Creature != null) maxHpNow = (int)pl.Creature.MaxHp; } catch { }
+                // 3.3.70（W4）：核心形态规则可见化——幼年形态在 HUD 直接预告下次变身形态
+                // （攻>守→红神·战 / 守>攻→红神·守 / 相等→红神·均）、饥饿满 100 提示“变身就绪”，
+                // 黄金寿衣提示“永久幼年”；红神形态继续显示当前攻防计数；自助餐透支时显示回合结束将付的债务。
+                // 文本由 StatFormHint 统一生成（HUD 与 t:hudtext 调试/回归共用，避免两处口径漂移）。
+                string hintText = StatFormHint(z);
+                string formHint = hintText.Length > 0 ? ("    " + hintText) : "";
                 // 3.3.63（W5）：0.25s 每拍重建 HUD 字符串会持续产生拼接/装箱分配；
                 // 改用签名缓存，仅在形态/资源/攻防/血量/闪避/演出/心声变化时重建文本。
                 int sig = 17;
@@ -784,6 +810,8 @@ namespace Zhiji
                     sig = sig * 31 + dodgeP;
                     sig = sig * 31 + animCode;
                     sig = sig * 31 + maxHpNow;
+                    sig = sig * 31 + z.Debt;
+                    sig = sig * 31 + (z.GoldShroud ? 1 : 0);
                     sig = sig * 31 + (_thought != null ? _thought.GetHashCode() : 0);
                 }
                 if (sig != _lastStatSig || _lastStatText == null)
@@ -795,7 +823,8 @@ namespace Zhiji
                         + "    收割 " + z.Reap + "/100"
                         + (selfLoss > 0 ? ("    下回合自伤 -" + selfLoss) : "")
                         + (z.Form == ZhijiForm.Normal && z.Hunger >= 75 ? "    饥饿反噬：+2搏动/-3生命" : "")
-                        + (z.AtkCount + z.DefCount > 0 ? ("    攻" + z.AtkCount + "/守" + z.DefCount) : "")
+                        + formHint
+                        + (z.Debt > 0 ? ("    自助餐透支 " + z.Debt + "（回合结束失去等量生命）") : "")
                         + "    闪避 " + dodgeP + "%";
                     if (animCode == 0) textS += "    变身演出 关";
                     else if (animCode == 2) textS += "    变身演出 2x";

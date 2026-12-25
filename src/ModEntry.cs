@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.69");
+                        ZLog.W("entry build 3.3.70");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2659,6 +2659,39 @@ namespace Zhiji
                                     + PerfMemSuffix());
                             }
                             catch (Exception eM2) { ZLog.W("t:mem fail " + eM2.GetBaseException().Message); }
+                        }
+                        else if (which == "hudtext")
+                        {
+                            // 3.3.70（W4）：输出 HUD 形态提示的唯一计算结果（HUD 与回归共用 Visuals.StatFormHint）
+                            try
+                            {
+                                var plHt = DebugPlayer();
+                                if (plHt == null) ZLog.W("t:hudtext no player");
+                                else
+                                {
+                                    var zHt = ZhijiStore.Of(plHt);
+                                    ZLog.W("t:hudtext form=" + zHt.Form + " rform=" + zHt.RForm
+                                        + " atk=" + zHt.AtkCount + " def=" + zHt.DefCount
+                                        + " debt=" + zHt.Debt + " hint=[" + Visuals.StatFormHint(zHt) + "]");
+                                }
+                            }
+                            catch (Exception eHt) { ZLog.W("t:hudtext fail " + eHt.GetBaseException().Message); }
+                        }
+                        else if (which == "hudtest")
+                        {
+                            // 3.3.70（W4）：不依赖当前对局状态的 StatFormHint 纯函数回归（V2 固定样本，四种形态提示+寿衣+红神计数）
+                            try
+                            {
+                                var sW = new ZhijiState { AtkCount = 3, DefCount = 0, Hunger = 100 };
+                                var sG = new ZhijiState { AtkCount = 0, DefCount = 3, Hunger = 99 };
+                                var sB = new ZhijiState { AtkCount = 1, DefCount = 1, Hunger = 0 };
+                                var sS = new ZhijiState { AtkCount = 3, DefCount = 0, Hunger = 100, GoldShroud = true };
+                                var sR = new ZhijiState { AtkCount = 3, DefCount = 1, Form = ZhijiForm.RedGod, RForm = RedForm.War };
+                                ZLog.W("t:hudtest war=[" + Visuals.StatFormHint(sW) + "] guard=[" + Visuals.StatFormHint(sG)
+                                    + "] balance=[" + Visuals.StatFormHint(sB) + "] shroud=[" + Visuals.StatFormHint(sS)
+                                    + "] red=[" + Visuals.StatFormHint(sR) + "]");
+                            }
+                            catch (Exception eHt2) { ZLog.W("t:hudtest fail " + eHt2.GetBaseException().Message); }
                         }
                         else if (which.StartsWith("fps"))
                         {
@@ -8400,7 +8433,8 @@ namespace Zhiji
             ("空放", "无目标（拖到空白处）或打给自己：获得 3+费用×2 格挡与 1 搏动，并计为防守"),
             ("搏动", "每 4 点转化为 1 点饥饿（自然余数 0~3）；使骰点最多 +3"),
             ("饥饿", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）"),
-            ("自助餐", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1"),
+            ("自助餐", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1；不足时每张透支 3 点，回合结束按透支值失去生命"),
+            ("攻防计数", "幼年时打出攻击牌（敌方目标/全体敌方）攻 +1，防守牌或空放守 +1；变身时 攻>守→红神·战，攻<守→红神·守，相等→红神·均（红神牌不计）"),
             ("流血", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限"),
             ("替身", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿"),
             ("失控", "附魔牌伤害 +50%，打出后反伤（最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌"),
@@ -8762,7 +8796,7 @@ namespace Zhiji
                     {"prepare.title", "预备"},
                     {"prepare.description", "获得{Pulse}点[gold]搏动[/gold]，抽{Draw}张牌。"},
                     {"childhood_end.title", "童年的终结"},
-                    {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n使用后能量补满，手牌替换为红神牌。"},
+                    {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n变身形态由攻防计数决定：攻>守→战，攻<守→守，相等→均。\n使用后能量补满，手牌替换为红神牌。"},
                     {"gluttony.title", "贪食"},
                     {"gluttony.description", "造成{Damage}点伤害（随骰点浮动），消耗[gold]自助餐[/gold]增伤。\n骰点≥9 时：施加8层[gold]流血[/gold]并回复6点生命。\n击杀：额外获得7点[gold]自助餐[/gold]。"},
                     {"the_missing.title", "存在的缺失"},
