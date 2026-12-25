@@ -183,6 +183,34 @@ namespace Zhiji
             return 0;
         }
 
+        // 3.3.67（O-39）：血肉最大生命上限——普通 60，持有红神之心的眷属 80。
+        // 上限只约束之后的成长/召唤；旧档里已经超过上限的血肉保持原值，不回溯削减，
+        // 避免读档时把 CurrentHp 截到更低上限造成异常。所有成长入口都走 GrowOstyMaxHp。
+        public static bool HasRedGodHeart(Player p)
+        {
+            try { return p != null && p.Relics != null && p.Relics.Any(r => r is RedGodHeart); }
+            catch { return false; }
+        }
+
+        public static int OstyMaxHpCap(Player p) => HasRedGodHeart(p) ? 80 : 60;
+
+        // 直接成长入口：add 受上限钳制；heal 总是按调用方给的数值结算（可为 0）。
+        // 返回实际增加的最大生命（0 表示已在上限或血肉不在场）。
+        public static int GrowOstyMaxHp(Player p, int add, int heal)
+        {
+            try
+            {
+                if (p == null || p.Osty == null || p.Osty.IsDead) return 0;
+                int cap = OstyMaxHpCap(p);
+                int cur = (int)p.Osty.MaxHp;
+                int grow = System.Math.Max(0, System.Math.Min(add, cap - cur));
+                if (grow > 0) p.Osty.SetMaxHpInternal(p.Osty.MaxHp + grow);
+                if (heal > 0) p.Osty.HealInternal(heal);
+                return grow;
+            }
+            catch { return 0; }
+        }
+
         public static void Reset(Player p) { try { if (p != null) Map.Remove(p); } catch { } }
         public static void ResetAll() { /* CWT 无法整体清空，随玩家对象回收自动释放 */ }
 

@@ -1175,8 +1175,10 @@ namespace Zhiji
                     {
                         if (pl.Osty != null && !pl.Osty.IsDead)
                         {
-                            pl.Osty.SetMaxHpInternal(pl.Osty.MaxHp + 10);
-                            pl.Osty.HealInternal(10);
+                            // 3.3.67（O-39）：事件奖励的 +10 也走统一上限（普通 60 / 眷属 80）
+                            int ribGrow = ZhijiStore.GrowOstyMaxHp(pl, 10, 0);
+                            if (ribGrow > 0) pl.Osty.HealInternal(ribGrow);
+                            ZLog.W("red heart open rib grow +" + ribGrow + " max=" + pl.Osty.MaxHp);
                         }
                         else
                         {

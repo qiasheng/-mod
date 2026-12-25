@@ -176,6 +176,12 @@ case "${1:-}" in
         run_case desc_banquet "desc:GRAND_BANQUET" "desc GRAND_BANQUET up=.*vars=\[Hp\]" 30
         run_case desc_spike "desc:BLOOD_SPIKE" "desc BLOOD_SPIKE up=.*vars=\[Damage,Bonus,Vuln\]" 30
         run_case desc_tear  "desc:TEAR" "desc TEAR up=.*vars=\[Damage,Bleed\]" 30
+        # 3.3.67：召唤能力叠层/上限/增殖重做的文案与变量回归
+        run_case desc_cmd   "desc:COMMAND_GUEST" "desc COMMAND_GUEST up=.*vars=\[Stacks\]" 30
+        run_case desc_left  "desc:LEFTOVER_USE" "desc LEFTOVER_USE up=.*vars=\[Stacks\]" 30
+        run_case desc_mult  "desc:MULTIPLY_GUEST" "desc MULTIPLY_GUEST up=.*最大生命翻倍" 30
+        run_case desc_res   "desc:BLOOD_RESONANCE" "desc BLOOD_RESONANCE up=.*对所有敌人" 30
+        run_case desc_stack "desc:SUMMON_GUEST" "desc SUMMON_GUEST up=.*已有则叠加" 30
         run_case perf       "t:perf"     "t:perf avg/max"   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30

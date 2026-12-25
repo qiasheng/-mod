@@ -51,19 +51,21 @@ namespace Zhiji
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
-    /// 血之本能：每层使施加的流血额外 +1
+    /// 血神共鸣（3.3.67）：每层每回合对全体敌人造成血肉最大生命 1/5 的伤害（O-37 叠层生效）
     public sealed class ResonancePower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
+    /// 残渣利用（3.3.67）：血肉每次死亡时每层 +6 生命、+3 自助餐（每次死亡都触发，不再只每战一次）
     public sealed class LeftoverPower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
+    /// 号令（3.3.67）：每层每回合让血肉自动攻击一次（每次最大生命 1/4）
     public sealed class CommandPower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;

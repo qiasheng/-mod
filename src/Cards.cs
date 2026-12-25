@@ -460,13 +460,19 @@ namespace Zhiji
             try { ZLog.W("bleed applied +" + add + " target=" + (target != null ? target.Name : "null") + " now=" + (target != null ? target.GetPowerAmount<BleedPower>() : -1)); } catch { }
         }
 
+        // 3.3.67（O-39）：血肉最大生命成长上限（普通 60 / 眷属 80）。
+        // 直接成长牌（喂食/巨化/加餐/增殖）走这里，避免绕过上限；治疗按传入值照常结算。
+        protected int GrowOstyMaxHp(int add, int heal) => ZhijiStore.GrowOstyMaxHp(Owner, add, heal);
+
         // 用原版召唤系统召唤 Osty（抄骨妹），返回召唤后的血量
+        // 3.3.67：血肉存活时的“召唤”仍然叠加最大生命，但受 OstyMaxHpCap 钳制；
+        // 已到上限则不再召唤/成长，也不收 2 点生命代价（避免空放掉血）。
         protected async Task<int> SummonOsty(PlayerChoiceContext ctx, int hp)
         {
             try
             {
                 // 3.3.25：统一为单一召唤物「血肉」；拿到红神之心后升级成「眷属」
-                bool asc = Owner != null && Owner.Relics != null && Owner.Relics.Any(r => r is RedGodHeart);
+                bool asc = ZhijiStore.HasRedGodHeart(Owner);
                 // 3.3.61：开饭铃回到遗物池，召唤时生命上限额外 +10（与描述一致）；先加再套眷属 60 上限，保持卡面口径
                 int bellBonus = ZhijiStore.DinnerBellBonus(Owner);
                 if (bellBonus > 0) hp += bellBonus;
@@ -476,7 +482,31 @@ namespace Zhiji
                 // 现在把尚未领取的 +10 直接并入召唤生命，并在此后标记已领取。
                 bool growVassal = asc && !ZhijiRun.Has(Owner, ZhijiRun.VassalGrown);
                 if (growVassal) hp += 10;
-                var res = await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, hp, this);
+                var hadOsty = OstyAlive;
+                if (hadOsty)
+                {
+                    // 3.3.67（O-39）：存活时召唤 = 最大生命成长；超过上限的部分无效，已满则不扣血。
+                    int cap = ZhijiStore.OstyMaxHpCap(Owner);
+                    int room = System.Math.Max(0, cap - (int)Owner.Osty.MaxHp);
+                    int grow = System.Math.Min(hp, room);
+                    if (grow <= 0)
+                    {
+                        ZLog.W("osty at cap " + Owner.Osty.MaxHp + "/" + cap + ", summon growth blocked");
+                        return (int)Owner.Osty.CurrentHp;
+                    }
+                    await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, grow, this);
+                    if (asc) ZLog.W("osty ascended (眷属) grow=" + grow);
+                    if (growVassal && grow >= hp)
+                    {
+                        ZhijiRun.Set(Owner, ZhijiRun.VassalGrown);
+                        ZLog.W("vassal grow +10 baked into summon");
+                    }
+                    int curG = Owner.Osty != null ? (int)Owner.Osty.CurrentHp : -1;
+                    ZLog.W("osty grow hp=" + grow + " (requested " + hp + ", cap " + cap + ") -> " + curG);
+                    ChargeOstySummonCost();
+                    return curG;
+                }
+                await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, hp, this);
                 if (asc) ZLog.W("osty ascended (眷属) hp=" + hp);
                 if (growVassal)
                 {
@@ -485,22 +515,28 @@ namespace Zhiji
                 }
                 int cur = Owner.Osty != null ? (int)Owner.Osty.CurrentHp : -1;
                 ZLog.W("osty summon hp=" + hp + " -> " + cur);
-                try
-                {
-                    // 3.3.61（O-14）：召唤代价 2 点生命不可被戏服替身闪避/吸收（与旧 SummonMinion 一致）
-                    try
-                    {
-                        ZhijiPatcher.BypassStand = true;
-                        Owner.Creature.LoseHpInternal(2);
-                    }
-                    finally { ZhijiPatcher.BypassStand = false; }
-                    ZLog.W("tear flesh -2 (osty)");
-                }
-                catch { }
+                ChargeOstySummonCost();
                 return cur;
             }
             catch (Exception e) { ZLog.W("osty summon fail " + e.GetBaseException().Message); }
             return -1;
+        }
+
+        // 3.3.67：抽出召唤的 2 点生命代价（BypassStand，不被替身/闪避吸收）。
+        void ChargeOstySummonCost()
+        {
+            try
+            {
+                // 3.3.61（O-14）：召唤代价 2 点生命不可被戏服替身闪避/吸收（与旧 SummonMinion 一致）
+                try
+                {
+                    ZhijiPatcher.BypassStand = true;
+                    Owner.Creature.LoseHpInternal(2);
+                }
+                finally { ZhijiPatcher.BypassStand = false; }
+                ZLog.W("tear flesh -2 (osty)");
+            }
+            catch { }
         }
 
         protected bool OstyAlive => Owner != null && Owner.Osty != null && !Owner.Osty.IsDead && Owner.Osty.CurrentHp > 0;
@@ -2356,7 +2392,11 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         {
             CountUse(play);
             int add = DV("Hp", 4);
-            if (OstyAlive) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + add); Owner.Osty.HealInternal(add); }
+            if (OstyAlive)
+            {
+                int grew = GrowOstyMaxHp(add, 0);
+                if (grew > 0) Owner.Osty.HealInternal(grew);   // 与最大生命同量治疗；到上限后不再成长
+            }
             else await SummonOsty(ctx, add);
             St.AddFeast(2);
             ZhijiPatcher.RewardSummonBuff(Owner);
@@ -2434,7 +2474,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 血神共鸣（能力）：血肉每回合追加一次攻击
+    /// 血神共鸣（能力，3.3.67）：每层每回合对全体敌人造成血肉最大生命 1/5 的伤害（Rare 定位=群体）
     public sealed class BloodResonance : ZhijiCard
     {
         public BloodResonance() : base(2, CardType.Power, CardRarity.Rare, TargetType.Self) { }
@@ -2467,7 +2507,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             int add = DV("MaxHp", 12);
             int heal = DV("Heal", 6);
             bool hadOsty = OstyAlive;
-            if (hadOsty) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + add); Owner.Osty.HealInternal(heal); }
+            if (hadOsty) GrowOstyMaxHp(add, heal);
             else await SummonOsty(ctx, add);
             ZhijiPatcher.RewardSummonBuff(Owner);
             ZLog.W("giant growth +" + add + " max heal " + heal + " hadOsty=" + hadOsty);
@@ -2479,11 +2519,18 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class LeftoverUse : ZhijiCard
     {
         public LeftoverUse() : base(1, CardType.Power, CardRarity.Uncommon, TargetType.Self) { }
+        // 3.3.67（O-37）：叠层生效——每层血肉死亡时 +6 生命/ +3 自助餐；升级 +1 层（不再只降费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Stacks", 1m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Stacks")) DynamicVars["Stacks"].UpgradeValueBy(1m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<LeftoverPower>(ctx, Owner.Creature, 1, Owner.Creature, this, false);
-            ZLog.W("leftover use applied");
+            int stacks = DV("Stacks", 1);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<LeftoverPower>(ctx, Owner.Creature, stacks, Owner.Creature, this, false);
+            ZLog.W("leftover use applied x" + stacks);
             Sync(ctx);
         }
     }
@@ -2518,11 +2565,18 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class CommandGuest : ZhijiCard
     {
         public CommandGuest() : base(1, CardType.Power, CardRarity.Uncommon, TargetType.Self) { }
+        // 3.3.67（O-37）：每层每回合多打一次；升级 +1 层（不再只降费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Stacks", 1m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Stacks")) DynamicVars["Stacks"].UpgradeValueBy(1m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<CommandPower>(ctx, Owner.Creature, 1, Owner.Creature, this, false);
-            ZLog.W("command guest applied");
+            int stacks = DV("Stacks", 1);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<CommandPower>(ctx, Owner.Creature, stacks, Owner.Creature, this, false);
+            ZLog.W("command guest applied x" + stacks);
             Sync(ctx);
         }
     }
@@ -2552,16 +2606,29 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
 
-    /// 增殖：再召唤一个肉块
+    /// 增殖（3.3.67，O-40）：Rare 级成长引擎——血肉在场时最大生命翻倍（受上限约束）并回复增加的生命；
+    /// 不在场则按自助餐召唤。保留万灵盛宴 -1 与 +3 自助餐。
     public sealed class MultiplyGuest : ZhijiCard
     {
         public MultiplyGuest() : base(2, CardType.Skill, CardRarity.Rare, TargetType.Self) { }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            int hp = System.Math.Max(12, 12 + St.Feast / 2);
-            if (OstyAlive) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + 2); Owner.Osty.HealInternal(2); St.AddFeast(3); ZLog.W("multiply: osty +2 max"); }
-            else await SummonOsty(ctx, hp);
+            if (OstyAlive)
+            {
+                int before = (int)Owner.Osty.MaxHp;
+                int grew = GrowOstyMaxHp(before, 0);
+                int heal = System.Math.Max(10, grew);
+                Owner.Osty.HealInternal(heal);
+                St.AddFeast(3);
+                ZLog.W("multiply: osty max " + before + " -> " + Owner.Osty.MaxHp + " grew=" + grew + " heal=" + heal + " feast+3");
+            }
+            else
+            {
+                int hp = System.Math.Max(12, 12 + St.Feast / 2);
+                await SummonOsty(ctx, hp);
+                ZLog.W("multiply: summon hp=" + hp);
+            }
             ZhijiPatcher.RewardSummonBuff(Owner);
             Sync(ctx);
         }
@@ -2720,7 +2787,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
 
     // ===== 召唤流卡牌 =====
 
-    /// 招来食客：召唤一个替本体挨打的食客（+12 血，最多 30）
+    /// 唤醒血肉：召唤血肉（生命 12，升级 18）；血肉在场时改为叠加最大生命并回复等量（上限见 State.OstyMaxHpCap）
     public sealed class SummonGuest : ZhijiCard
     {
         public SummonGuest() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
@@ -2741,22 +2808,27 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 加餐：给食客补血（+6），并让它在下一回合多咬一口
+    /// 加餐（3.3.67）：给血肉 +6/+10 最大生命与等量治疗；不在场则直接召唤
     public sealed class SecondHelping : ZhijiCard
     {
         public SecondHelping() : base(0, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            if (OstyAlive) { Owner.Osty.SetMaxHpInternal(Owner.Osty.MaxHp + (Up ? 10 : 6)); Owner.Osty.HealInternal(Up ? 10 : 6); }
-            else await SummonOsty(ctx, Up ? 10 : 6);
+            int add = Up ? 10 : 6;
+            if (OstyAlive)
+            {
+                int grew = GrowOstyMaxHp(add, 0);
+                if (grew > 0) Owner.Osty.HealInternal(grew);
+            }
+            else await SummonOsty(ctx, add);
             ZLog.W("second helping -> osty");
             Sync(ctx);
             await Task.CompletedTask;
         }
     }
 
-    /// 群宴：一次叫出两个食客（+24 血）
+    /// 群宴：召唤血肉（生命 24，升级 34）；血肉在场时改为叠加最大生命并回复等量
     public sealed class GrandBanquet : ZhijiCard
     {
         public GrandBanquet() : base(2, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }

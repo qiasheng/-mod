@@ -373,11 +373,15 @@ namespace Zhiji
                         player.Osty.HealInternal(1);
                         ZLog.W("unbound osty grow +1 max=" + player.Osty.MaxHp);
                     }
-                    // 红神眷属：进化 + 每回合自动攻击
-                    try
+                }
+                // 3.3.67（O-43）：红神眷属/血神共鸣/号令不再要求失控之心。
+                // 旧实现把它们误包在 `if (unboundFlesh)` 内，导致未选孵化的玩家
+                // 打出号令/血神共鸣完全不触发；红神之心的眷属进化与自动攻击也随之失效。
+                // 红神眷属：进化 + 每回合自动攻击
+                try
+                {
+                    if (player.Relics != null && player.Relics.Any(r => r is RedGodHeart) && !st.Vassal)
                     {
-                        if (player.Relics != null && player.Relics.Any(r => r is RedGodHeart) && !st.Vassal)
-                        {
                             st.Vassal = true;
                             if (!ZhijiRun.Has(player, ZhijiRun.VassalGrown))
                             {
@@ -386,9 +390,11 @@ namespace Zhiji
                                 {
                                     if (player.Osty != null && !player.Osty.IsDead)
                                     {
-                                        player.Osty.SetMaxHpInternal(player.Osty.MaxHp + 10);
-                                        player.Osty.HealInternal(10);
-                                        grownNow = true;
+                                        // 3.3.67（O-39）：一次性 +10 也受血肉成长上限约束
+                                        int vg = ZhijiStore.GrowOstyMaxHp(player, 10, 0);
+                                        if (vg > 0) player.Osty.HealInternal(vg);
+                                        grownNow = vg > 0 || (int)player.Osty.MaxHp >= ZhijiStore.OstyMaxHpCap(player);
+                                        ZLog.W("vassal evolve grow +" + vg + " max=" + player.Osty.MaxHp);
                                     }
                                 }
                                 catch { }
@@ -426,7 +432,7 @@ namespace Zhiji
                         }
                     }
                     catch { }
-                    // 血神共鸣：追加一次攻击
+                    // 血神共鸣（3.3.67/O-37）：每层每回合一次，对全体敌人造成血肉最大生命 1/5 的伤害
                     try
                     {
                         int resN = player.Creature != null ? player.Creature.GetPowerAmount<ResonancePower>() : 0;
@@ -434,18 +440,24 @@ namespace Zhiji
                         {
                             var csR = player.Creature.CombatState;
                             if (csR != null && csR.Enemies != null)
-                                foreach (var enR in csR.Enemies)
+                            {
+                                int biteR = System.Math.Max(3, (int)player.Osty.MaxHp / 5);
+                                int hitsR = 0;
+                                for (int kR = 0; kR < resN; kR++)
                                 {
-                                    if (enR == null || enR.IsDead) continue;
-                                    int biteR = System.Math.Max(3, (int)player.Osty.MaxHp / 5);
-                                    enR.LoseHpInternal(biteR);
-                                    ZLog.W("resonance bite=" + biteR);
-                                    break;
+                                    foreach (var enR in csR.Enemies)
+                                    {
+                                        if (enR == null || enR.IsDead) continue;
+                                        enR.LoseHpInternal(biteR);
+                                        hitsR++;
+                                    }
                                 }
+                                ZLog.W("resonance aoe x" + resN + " bite=" + biteR + " hits=" + hitsR);
+                            }
                         }
                     }
                     catch { }
-                    // 号令：每回合血肉自动攻击
+                    // 号令（3.3.67/O-37）：每层每回合自动攻击一次（每次最大生命 1/4）
                     try
                     {
                         int cmdN = player.Creature != null ? player.Creature.GetPowerAmount<CommandPower>() : 0;
@@ -454,19 +466,26 @@ namespace Zhiji
                             var csA = player.Creature.CombatState;
                             if (csA != null && csA.Enemies != null)
                             {
-                                foreach (var en in csA.Enemies)
+                                int bite = System.Math.Max(3, (int)player.Osty.MaxHp / 4);
+                                int bites = 0;
+                                for (int kA = 0; kA < cmdN; kA++)
                                 {
-                                    if (en == null || en.IsDead) continue;
-                                    int bite = System.Math.Max(3, (int)player.Osty.MaxHp / 4);
-                                    en.LoseHpInternal(bite);
-                                    ZLog.W("command guest bite=" + bite + " max=" + player.Osty.MaxHp);
-                                    break;
+                                    MegaCrit.Sts2.Core.Entities.Creatures.Creature targetA = null;
+                                    foreach (var en in csA.Enemies)
+                                    {
+                                        if (en == null || en.IsDead) continue;
+                                        targetA = en;
+                                        break;
+                                    }
+                                    if (targetA == null) break;
+                                    targetA.LoseHpInternal(bite);
+                                    bites++;
                                 }
+                                ZLog.W("command guest x" + cmdN + " bites=" + bites + " bite=" + bite + " max=" + player.Osty.MaxHp);
                             }
                         }
                     }
                     catch { }
-                }
             }
             catch { }
             // 失控症状：手不听使唤（永久红神 15%，force 时 100%）
@@ -709,7 +728,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.66");
+                ZLog.W("entry build 3.3.67");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -6244,7 +6263,7 @@ namespace Zhiji
                     }
                 }
                 catch { }
-                // 血肉死亡爆裂：骨镰/血肉死亡时对全体造成最大生命一半伤害
+                // 血肉死亡爆裂（3.3.67/O-44）：仅持【红神之心】的眷属死亡时触发，每场战斗一次
                 try
                 {
                     var rmE = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
@@ -6257,7 +6276,24 @@ namespace Zhiji
                             if (amount >= __instance.CurrentHp && __instance.CurrentHp > 0)
                             {
                                 var stE = ZhijiStore.Of(plE);
-                                if (!stE.MinionDeathExploded)
+                                // 残渣利用（3.3.67/O-38）：血肉每次死亡都触发，按层数结算。
+                                // 旧实现放在“每战一次”的爆裂块内，失控之心复活后的后续死亡不再回血/给自助餐。
+                                try
+                                {
+                                    int lo = plE.Creature != null ? plE.Creature.GetPowerAmount<LeftoverPower>() : 0;
+                                    if (lo > 0)
+                                    {
+                                        int loHeal = 6 * lo;
+                                        int loFeast = 3 * lo;
+                                        plE.Creature.HealInternal(loHeal);
+                                        stE.AddFeast(loFeast);
+                                        ZLog.W("leftover use x" + lo + " heal " + loHeal + " feast+" + loFeast);
+                                    }
+                                }
+                                catch { }
+                                // 3.3.67（O-44）：死亡爆裂是【红神之心】眷属的效果，只有持有红神之心才触发。
+                                // 旧实现不判断红神之心，任何血肉死亡都白送一次（每战一次）未在卡面/遗物说明中的 AoE。
+                                if (ZhijiStore.HasRedGodHeart(plE) && !stE.MinionDeathExploded)
                                 {
                                     stE.MinionDeathExploded = true;
                                     int boom = System.Math.Max(4, (int)__instance.MaxHp / 2);
@@ -6266,17 +6302,6 @@ namespace Zhiji
                                         foreach (var en2 in csE2.Enemies)
                                             if (en2 != null && !en2.IsDead) en2.LoseHpInternal(boom);
                                     ZLog.W("vassal death explosion=" + boom);
-                                    try
-                                    {
-                                        int lo = plE.Creature != null ? plE.Creature.GetPowerAmount<LeftoverPower>() : 0;
-                                        if (lo > 0)
-                                        {
-                                            plE.Creature.HealInternal(6);
-                                            stE.AddFeast(3);
-                                            ZLog.W("leftover use heal 6 feast+3");
-                                        }
-                                    }
-                                    catch { }
                                 }
                             }
                         }
@@ -8297,10 +8322,10 @@ namespace Zhiji
             ("流血", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限"),
             ("替身", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿"),
             ("失控", "附魔牌伤害 +50%，打出后反伤（最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌"),
-            ("血肉", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿"),
-            ("眷属", "持红神之心的血肉：生命 +50%（上限 60），每回合攻击（最大生命 1/3），死亡时对全体造成最大生命一半的伤害"),
+            ("血肉", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿。最大生命上限 60（红神之心的眷属 80）；血肉已在场时，召唤牌改为叠加最大生命并回复等量"),
+            ("眷属", "持红神之心的血肉：召唤时生命 +50%（上限 60），成长上限 80；每回合攻击（最大生命 1/3），死亡时对全体造成最大生命一半的伤害"),
             ("收割", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现"),
-            ("残渣", "【残渣利用】：血肉死亡时回复 6 生命并获得 3 自助餐"),
+            ("残渣", "【残渣利用】：血肉每次死亡时，每层回复 6 生命并获得 3 自助餐"),
             ("卑贱之物", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害"),
             ("骰点", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制")
         };
@@ -8533,7 +8558,7 @@ namespace Zhiji
                     {"feast_finale.title", "万灵盛宴"},
                     {"feast_finale.description", "对所有敌人造成 {Damage} 点伤害（+[gold]自助餐[/gold]/2 + 每次召唤加成×2）。\n每用【开席】【喂食】【巨化】【增殖】强化一次[gold]血肉[/gold]，若本牌在手牌中，则费用 -1（最低 1）。"},
                     {"feast_call.title", "开席"},
-                    {"feast_call.description", "撕下一块[gold]血肉[/gold]（失去 2 点生命），召唤【血肉】（生命 = {Base} + [gold]自助餐[/gold]/2，上限 50）；压 8 点[gold]饥饿[/gold]，手牌中的【万灵盛宴】费用 -1。"},
+                    {"feast_call.description", "撕下一块[gold]血肉[/gold]（失去 2 点生命），召唤【血肉】（生命 = {Base} + [gold]自助餐[/gold]/2，上限 50；已有则叠加）；压 8 点[gold]饥饿[/gold]，手牌中的【万灵盛宴】费用 -1。"},
                     {"feed_guest.title", "喂食"},
                     {"feed_guest.description", "【[gold]血肉[/gold]】获得 {Hp} 点最大生命与等量生命；你获得 2 点[gold]自助餐[/gold]并压 6 点[gold]饥饿[/gold]；手牌中的【万灵盛宴】费用 -1。"},
                     {"dine_together.title", "共餐"},
@@ -8541,13 +8566,13 @@ namespace Zhiji
                     {"dodge_instinct.title", "疾影"},
                     {"dodge_instinct.description", "获得 {Pct}% 闪避概率（本场战斗）。"},
                     {"red_god_heart.title", "红神之心"},
-                    {"red_god_heart.description", "【红神之心】[gold]血肉[/gold]进化为红神[gold]眷属[/gold]：每回合自动攻击（最大生命 1/3），死亡时对全体造成最大生命一半伤害。"},
+                    {"red_god_heart.description", "【红神之心】[gold]血肉[/gold]进化为红神[gold]眷属[/gold]：召唤时生命 +50%（上限 60），成长上限 80；每回合自动攻击（最大生命 1/3），死亡时对全体造成最大生命一半伤害。"},
                     {"blood_resonance.title", "血神共鸣"},
-                    {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始[gold]血肉[/gold]追加一次攻击（最大生命 1/5）。"},
+                    {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始，[gold]血肉[/gold]对所有敌人造成其最大生命 1/5 的伤害（每层一次）。"},
                     {"giant_growth.title", "巨化"},
                     {"giant_growth.description", "[gold]血肉[/gold]最大生命 +{MaxHp}，并回复 {Heal} 点生命；若不在场则召唤它。\n手牌中的【万灵盛宴】费用 -1。"},
                     {"leftover_use.title", "残渣利用"},
-                    {"leftover_use.description", "获得 1 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]死亡时回复 6 点生命、获得 3 [gold]自助餐[/gold]。"},
+                    {"leftover_use.description", "获得 {Stacks} 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]每次死亡时，每层回复 6 点生命并获得 3 点[gold]自助餐[/gold]。"},
                     {"dismember.title", "断肢"},
                     {"dismember.description", "[gold]血肉[/gold]失去 4 点生命（至少留 1），抽 {Draw} 张牌；若因此死亡则再多抽 1 张。"},
                     {"flesh_pounce.title", "扑击"},
@@ -8557,7 +8582,7 @@ namespace Zhiji
                     {"blood_claw.title", "血爪"},
                     {"blood_claw.description", "造成 5 点伤害，附加[gold]流血[/gold]，数值为[gold]血肉[/gold]最大生命的 1/4。"},
                     {"command_guest.title", "号令"},
-                    {"command_guest.description", "获得 1 层【号令】：每回合开始[gold]血肉[/gold]自动攻击一次。"},
+                    {"command_guest.description", "获得 {Stacks} 层【号令】：每回合开始，[gold]血肉[/gold]自动攻击（每层一次，每次造成其最大生命 1/4 的伤害）。"},
                     {"dodge_step.title", "侧步"},
                     {"dodge_step.description", "本场战斗获得 {Pct}% 闪避概率；抽 1 张牌。"},
                     {"shadow_cloak.title", "残影斗篷"},
@@ -8573,7 +8598,7 @@ namespace Zhiji
                     {"unbound_roar.title", "失控·咆哮"},
                     {"unbound_roar.description", "对全体敌人造成 {Damage} 点伤害并施加 2 层[gold]卑贱之物[/gold]；失去 3 点生命。"},
                     {"multiply_guest.title", "增殖"},
-                    {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命 +2 并回复 2，你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它。\n手牌中的【万灵盛宴】费用 -1。"},
+                    {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命翻倍（不超过上限），并回复增加的生命（至少 10 点）；你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它：生命 = 12 + [gold]自助餐[/gold]/2（上限 50）。\n手牌中的【万灵盛宴】费用 -1。"},
                     {"protect_guest.title", "护食"},
                     {"protect_guest.description", "获得 {Block} 点格挡；【[gold]血肉[/gold]】回复 3 点生命。"},
                     {"devour_guest.title", "暴食"},
@@ -8599,7 +8624,7 @@ namespace Zhiji
                     {"blood_thirst_power.title", "越割越深"},
                     {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外+50%（由【越割越深】叠加，最多 6 层）。"},
                     {"summon_guest.title", "唤醒血肉"},
-                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60）。"},
+                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，已有则叠加；它替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60），成长上限提高到 80。"},
                     {"second_helping.title", "加餐"},
                     {"second_helping.description", "【[gold]血肉[/gold]】获得 6 点最大生命与等量治疗（升级 10）；若尚未召唤则直接召唤。"},
                     {"grand_banquet.title", "群宴"},
@@ -8736,7 +8761,7 @@ namespace Zhiji
                     {"golden_shroud.title", "黄金寿衣"},
                     {"golden_shroud.description", "永久保持幼年形态：不会受到[gold]饥饿[/gold]自伤，变身时会被强制回转。\n[gold]流血[/gold]无层数上限，且每次施加量提高 50%。\n身上有[gold]流血[/gold]的敌人无法回复生命。"},
                     {"red_god_heart.title", "红神之心"},
-                    {"red_god_heart.description", "【[gold]血肉[/gold]】进化为红神【眷属】：最大生命 +10（每次召唤额外 +50%，上限 60）；每回合自动攻击（最大生命 1/3）；死亡时对全体敌人造成其最大生命一半的伤害。"},
+                    {"red_god_heart.description", "【[gold]血肉[/gold]】进化为红神【眷属】：最大生命 +10（每次召唤额外 +50%，上限 60，成长上限提高到 80）；每回合自动攻击（最大生命 1/3）；死亡时对全体敌人造成其最大生命一半的伤害。"},
                     {"shadow_cloak.title", "残影斗篷"},
                     {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"flesh_stilts.title", "血肉高跷"},
@@ -8769,11 +8794,11 @@ namespace Zhiji
                     {"blood_thirst_power.title", "越割越深"},
                     {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外 +50%（由【越割越深】叠加，最多 6 层）。"},
                     {"resonance_power.title", "血神共鸣"},
-                    {"resonance_power.description", "每回合开始时，【[gold]血肉[/gold]】追加一次攻击（最大生命 1/5）。"},
+                    {"resonance_power.description", "每回合开始时，对所有敌人造成【[gold]血肉[/gold]】最大生命 1/5 的伤害（每层一次）。"},
                     {"leftover_power.title", "残渣利用"},
-                    {"leftover_power.description", "【[gold]血肉[/gold]】死亡时回复 6 点生命，并获得 3 点[gold]自助餐[/gold]。"},
+                    {"leftover_power.description", "【[gold]血肉[/gold]】每次死亡时，每层回复 6 点生命并获得 3 点[gold]自助餐[/gold]。"},
                     {"command_power.title", "号令"},
-                    {"command_power.description", "每回合开始时，【[gold]血肉[/gold]】自动攻击一次（最大生命 1/4）。"},
+                    {"command_power.description", "每回合开始时，【[gold]血肉[/gold]】自动攻击一次（每层一次，每次最大生命 1/4）。"},
                     {"dodge_chance_power.title", "闪避"},
                     {"dodge_chance_power.description", "受到的伤害有等同于层数的概率被完全闪避（上限 60%）。"},
                     {"blood_tide_power.title", "血潮"},
