@@ -168,6 +168,8 @@ namespace Zhiji
                     SetAmount(Amount - 10);
                     if (st != null) st.VileExtraTurns++;
                     ZLog.W("vile thing: extra turn triggered (" + (st != null ? st.VileExtraTurns : -1) + "/" + ExtraTurnCapPerCombat + "), left=" + Amount);
+                    // 3.3.75：真实触发时给屏幕反馈（独立 CanvasLayer 提示，4.5s 自动隐藏）；达上限分支不提示。
+                    Visuals.ShowVileExtraTurn(st != null ? st.VileExtraTurns : 0, ExtraTurnCapPerCombat);
                     return true;
                 }
             }

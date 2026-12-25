@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.74");
+                ZLog.W("entry build 3.3.75");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1587,7 +1587,7 @@ namespace Zhiji
                 Godot.SceneTreeTimer Next()
                 {
                     var t = tree.CreateTimer(0.25);
-                    t.Timeout += () => { try { DebugHotkeyTick(); AutoTestTick(); Visuals.TickSceneCharacters(); Visuals.SyncOverlayForRoom(); Visuals.SyncOverlayScale(); Visuals.SyncOverlayForUI(); Visuals.SyncStatPanel(); } catch { } Next(); };
+                    t.Timeout += () => { try { DebugHotkeyTick(); AutoTestTick(); Visuals.TickSceneCharacters(); Visuals.SyncOverlayForRoom(); Visuals.SyncOverlayScale(); Visuals.SyncOverlayForUI(); Visuals.SyncStatPanel(); Visuals.TickToast(); } catch { } Next(); };
                     return t;
                 }
                 Next();
@@ -2707,6 +2707,17 @@ namespace Zhiji
                                     + "] red=[" + Visuals.StatFormHint(sR) + "]");
                             }
                             catch (Exception eHt2) { ZLog.W("t:hudtest fail " + eHt2.GetBaseException().Message); }
+                        }
+                        else if (which == "viletoast")
+                        {
+                            // 3.3.75（W4）：卑贱额外回合触发提示——纯函数文本回归 + 实机弹出一次供截图/日志核对
+                            try
+                            {
+                                ZLog.W("t:viletoast one=[" + Visuals.VileExtraTurnToast(1, 2) + "] two=[" + Visuals.VileExtraTurnToast(2, 2)
+                                    + "] zero=[" + Visuals.VileExtraTurnToast(0, 2) + "] bad=[" + Visuals.VileExtraTurnToast(3, 2) + "]");
+                                Visuals.ShowVileExtraTurn(1, 2);
+                            }
+                            catch (Exception eVt) { ZLog.W("t:viletoast fail " + eVt.GetBaseException().Message); }
                         }
                         else if (which == "vilehud")
                         {

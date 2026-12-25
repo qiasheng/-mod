@@ -14,6 +14,9 @@
 #   tools/v2.sh status                   容器与日志状态
 #   tools/v2.sh audit                    运行 tools/audit 反射/文案/卡图审计（V1，不进容器）
 #   tools/v2.sh oldsave ...              合成/修改隔离存档（转调 tools/oldsave.py，见 --help）
+#   tools/v2.sh regress-old [--base B] [--session S] [--flags N] [--report FILE]
+#                                        旧档 flags 自动回归（转调 tools/oldsave-regress.sh）：
+#                                        复制 base→no-flags 样本→再写回 flags→逐个 start/continue/断言/stop
 #   tools/v2.sh regress [报告文件]        在当前会话跑固定回归序列（poolsizes/descallall/state/desc/tips/
 #                                        t:perf/t:mem/relics），每条按日志正则判定 PASS/FAIL 并写报告；
 #                                        有 FAIL 时退出码非 0。默认报告 testenv/evidence/regress-<session>-<时间>.txt
@@ -128,6 +131,10 @@ case "${1:-}" in
         shift
         python3 "$ROOT/tools/oldsave.py" --testenv "$TESTENV" "$@"
         ;;
+    regress-old)
+        shift
+        "$ROOT/tools/oldsave-regress.sh" "$@"
+        ;;
     regress)
         shift
         need_profile
@@ -213,6 +220,8 @@ case "${1:-}" in
         run_case give_bulwark "give:VILE_BULWARK" "debug give VILE_BULWARK ok=True" 30
         run_case desc_bulwark "desc:VILE_BULWARK" "desc VILE_BULWARK up=.*vars=\[Block,Per,Cap\] text=.*每2层" 30
         run_case vilehud    "t:vilehud" "t:vilehud zero=\[\] low=\[卑贱 4（额外回合 0/2）\] ready=\[卑贱 12（回合结束触发额外回合，已用 1/2）\] capped=\[卑贱 15（额外回合已用尽 2/2）\]" 30
+        # 3.3.75：卑贱额外回合触发提示（纯函数文本 + 触发时独立 Toast 层）
+        run_case viletoast  "t:viletoast" "t:viletoast one=\[卑贱之物：额外回合（1/2）\] two=\[卑贱之物：额外回合（2/2）\] zero=\[\] bad=\[\]" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;
