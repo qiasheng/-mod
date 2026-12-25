@@ -834,3 +834,17 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 真实鼠标悬停卡牌关键词、非 16:9 分辨率（事件页/toast/HUD）、奖励/商店节点缩略图、`UnboundHeart` 心声与 HUD 第三行同屏——仍未做，保留在下一轮队列。
 - 新卡面为派生图，未做专门的美术风格评审（与既有收割家族 `glean/reap_scythe/reap_rite` 同源，风格一致）；非中文/高对比/色盲模式未验证。
 - 截图路径与日志在 `/home/firefly/zhiji-testenv/evidence/r23a-3.3.81-reap/`、`r23e-3.3.81-reap/`（不入 git）。
+
+## 28. 第 24 轮（3.3.82）：无美术/UI 资源与布局改动；三连事件页回归截图
+
+- 本轮无任何 `pkg/zhiji/art/` 文件改动（顶层仍 292 个文件，无新增/覆盖/删除，无需备份），也未修改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 或 UI 布局代码。工程清理（`ModEntry.cs` 删除未注册旧补丁）不触及任何美术/UI 路径；`EventPortraitPrefix`/`EventRoomReadyPostfix`/`ApplyEventArt`/`Visuals` 周期路径保持不变。
+- 仍然拍了事件链截图作为“清理后 UI 未回退”的实机证据（均不入 git）：
+
+| 截图（`/home/firefly/zhiji-testenv/evidence/`） | 画面内容 | 核对项 | 结果 |
+|---|---|---|---|
+| `r24e-3.3.82-events/r24e-heart-options.png`（r24e 会话，最终构建 3.3.82） | 第二层 `ThisOrThat` 宿主 → 红神之心 | 标题/描述/3 个选项（接过心脏/剖开胸腔/关上门）正常，红神底图生效，无宿主原文残留 | 通过 |
+| `r24e-3.3.82-events/r24e-feast-options.png` | 第三层 `RoundTeaParty` 宿主 → 红神余宴 | 标题/描述/3 个选项（留下旧牌/留下血肉/什么也不留）正常，红神底图生效 | 通过 |
+| `r24h-3.3.82-hatchhost/r24h-hatch.png` | 第一层 `Reflections` 宿主 → 孵化完成 | 2 个选项（签下名字/推开合同）正常，原版 Reflections 场景仍在（孵化不使用红心底图） | 通过 |
+| `r24h-3.3.82-hatchhost/r24h-heart-on-reflections.png` | 第二层同一 `Reflections` 宿主 → 红神之心 | 3 个红神之心选项正常，红神底图生效；证明删除宿主层红心/余宴分支后包装层仍生效 | 通过 |
+
+- 未验证/仍开放（与上一轮相同）：真实鼠标悬停卡牌关键词、非 16:9 分辨率事件页/toast/HUD、奖励/商店节点缩略图、`UnboundHeart` 心声与 HUD 第三行同屏、原版事件场景与文案意象不匹配（孵化仍使用 Reflections 原版场景）。
