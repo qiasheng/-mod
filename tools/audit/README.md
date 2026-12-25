@@ -37,7 +37,7 @@ cd /home/firefly/zhiji-project
 生成金色调升级图。升级图是本地美术资源，**不提交 git**；脚本只进仓库，改动范围记录在
 `docs/优化/美术UI.md`。
 
-## 死补丁/死方法检查（3.3.82 起）
+## 死补丁/死方法检查（3.3.82 起；3.3.84 扩展私有方法）
 
 `tools/audit/deadcode.py` 是独立的离线 V1 检查（不加载游戏程序集）：扫描 `src/ModEntry.cs` 中
 `ZhijiPatcher` 的 `public static` 方法，在去掉 C# 注释后的 `src/*.cs` 里统计名字出现次数；
@@ -48,7 +48,15 @@ cd /home/firefly/zhiji-project
 ```bash
 python3 tools/audit/deadcode.py
 # DEADCODE publicHooks=147 dead=0
+# DEADCODE privateMethods=158 dead=0
 ```
 
 新增 Harmony 钩子后请同时跑本检查；确需保留但暂不注册的 API 不应以 `public static` 形式留在
 `ZhijiPatcher`（改为私有/移出或加显式说明并在脚本里维护白名单，当前无需白名单）。
+
+3.3.84 起追加第二轮扫描：`src/*.cs` 中以 4 空格缩进的顶层 `class` 切块，匹配 8 空格成员缩进的
+**非 public 方法**声明，统计裸名在该类块内出现次数；只出现 1 次（只有声明）即报告。
+这覆盖了 3.3.82 的 public 钩子检查看不到的私有死代码（3.3.84 清理了 `DinerEvent.Buy`/`GiveCard`、
+`BloodGiftEvent.Offer`、`ZhijiPatcher.TryPatchAllOverloads`/`AutoProceedEvent`/`ShowHint`/
+`ApplyEventPortrait`/`HasRelic`）。Harmony 反射名 `TargetMethod`/`Prefix`/`Postfix`/`Transpiler`/
+`Finalizer`/`Prepare`/`Cleanup` 因为由反射按名调用，列入白名单。当前 `privateMethods=158 dead=0`。

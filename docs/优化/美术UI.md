@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.83**（2026-12-26，5 天优化第 26 轮；本轮未改任何美术资源（art 文件 292），只改 HUD/心声/诊断 UI 代码，新增真实鼠标悬停、奖励选牌缩略图、16:10 布局截图，见 §30；§19 卑贱壁垒 HUD、§20 遗物大图、§21 卑贱 toast、§22 闪避事件 UI、§27 收割新卡图）。
+> 当前版本：**3.3.84**（2026-12-26，5 天优化第 27 轮；本轮新增 3 个本地派生美术文件（`foretell.png`/`foretell_up.png`/`icon_buff_foretell.png`，art 292→295、不提交 git、未覆盖既有资源），其余为闪避流「预判」相关卡面/能力图标/截图，见 §31；§30 为上一轮 HUD 替身/心声与 16:10 实机）。
 
 ## 0. 备份与回滚
 
@@ -914,3 +914,46 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 更窄物理分辨率 / 高 DPI / 大字号下的换行；21:9 逻辑布局（`twenty_one_by_nine` 对应 2580x1080）。
 - `UnboundHeart` 心声 12 秒随机节奏、4 句通用文本在真实跑团中的观感（是否改情境化文本留待后续，仅文本表、不涉数值）。
 - 原版事件场景与自建事件文案意象的美术匹配（已在 §22/§25 记录为独立待办，本轮未动事件底图）。
+
+## 31. 第 27 轮（3.3.84）：新卡「预判」本地派生卡图/升级图/能力图标（新增 3 个文件，无覆盖）
+
+### 31.1 美术资源与备份
+
+- **新增 3 个本地文件**（`pkg/zhiji/art/` 顶层文件 **292→295**，不提交 git）：
+
+| 文件 | 来源 | 处理 | 许可/说明 |
+|---|---|---|---|
+| `foretell.png` | `dodge_whirl.png`（项目既有本地卡图） | `magick dodge_whirl.png -flop -modulate 100,115,195 -depth 8 -strip`（水平翻转 + 冷青色调） | 派生自有素材；源文件未改动 |
+| `foretell_up.png` | `foretell.png` | `-modulate 122,112,100 -fill '#e2b53a' -tint 35% -colorize 8%`（沿用 `tools/art/make-up-art.sh` 的保留黑底金色公式） | 同上 |
+| `icon_buff_foretell.png` | `icon_buff_dodge_chance.png`（项目既有能力图标，128×128） | `-modulate 100,120,195 -depth 8 -strip`（色相偏移到冷青） | 同上；与红色系能力图标区分 |
+
+- **未覆盖/未修改/未删除任何既有美术文件**（无旧文件需备份）；源文件 `dodge_whirl.png`、`icon_buff_dodge_chance.png` 保持原样；`tools/art/make-foretell-art.sh` 记录生成命令，可重复生成。
+- 回滚点：删除上述 3 个文件并 revert 提交 `ddc5913` 涉及的代码即可；美术文件不在 git 中。
+
+### 31.2 UI 代码改动
+
+| 文件 | 改动 | 玩家可见效果 | 验证 |
+|---|---|---|---|
+| `src/Cards.cs` | 新增 `Foretell`（1 费 Uncommon Skill，`Amt` 1/2） | 手牌出现「预判」卡图（青色人物、1 费、描述“获得 1 层【预判】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。”） | `r27f-3.3.84-foretell-hand.png` |
+| `src/Powers.cs` + `PowerArtMap` | 新增 `ForetellPower`；`PowerArtMap` 加 `ForetellPower→dodge_instinct` | 能力栏出现冷青图标（`icon_buff_foretell.png`）与层数 1/2；悬停标题/描述由 `foretell_power.title/description` 提供 | `r27f-3.3.84-foretell-power.png`（能力栏图标 +1）；`t:foretell keys=4/4` |
+| `src/Character.cs`、`src/Events.cs` | 入卡池 / 残影岔路牌池 5→6 | 奖励/商店可获得；残影岔路“追影/买铃”的随机闪避牌可抽到预判 | `filtered(113)` 含 `FORETELL`；`t:forktest pool=6` |
+
+### 31.3 实机截图（`/home/firefly/zhiji-testenv/evidence/`，仓库外）
+
+| 截图 | 环境/状态 | 画面内容 | 结论 |
+|---|---|---|---|
+| `r27f-3.3.84-foretell/r27f-3.3.84-foretell-hand.png` | 3.3.84，1920x1080，Bygone Effigy 测试战，`give:FORETELL` 后 | 手牌最右「预判」1 费 Skill，冷青卡图；HUD 三行（无 UnboundHeart 的 profile）；能量 1/3；无缺字/裁切 | 通过 |
+| `r27f-3.3.84-foretell/r27f-3.3.84-foretell-power.png` | 同上，`play:FORETELL` 后 | 玩家血条下方能力栏最右多一个冷青图标 ×1（`FORETELL_POWER=1`）；能量 0/3、防御计数 3 | 通过（能力图标与层数可见） |
+| `r27f-3.3.84-foretell/r27f-final.png` | 同上，多轮 `hurt:`/`relic:`/`giveup:` 之后 | 战斗界面与 HUD 正常，无异常堆叠/残影 | 通过（长会话稳定性） |
+
+### 31.4 布局/可读性核对
+
+- 1920×1080：手牌区 6 张时「预判」仍完整可见（最右一张，1 费左上角）；卡图与描述无溢出；能力栏图标位于血条下方、与既有 5 个能力图标同尺寸。
+- 文字：卡面 3 行描述（“获得 1 层【预判】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。”）在手牌 512 卡图上未超框；能力描述由引擎按 `{Amt}` 渲染为层数。
+- 未改任何既有字号/颜色/布局代码；`sim` 之外未测更高 DPI。
+
+### 31.5 未验证/仍开放
+
+- 预判在奖励页/商店节点缩略图与悬停机制词条（`预判` 是能力名，非新关键词；悬停能力图标应显示 `foretell_power.description`，本轮未截图悬停能力图标，只验证了图标+层数）；商店节点缩略图 O-63 仍开放。
+- 21:9 / 更窄物理分辨率（O-64 环境限制）。
+- 原版事件场景与自建事件文案意象匹配（未动）。
