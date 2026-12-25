@@ -1029,3 +1029,37 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 新基础牌卡图在商店/奖励/牌库列表中的实际渲染截图（卡图文件已存在，V1/V2 均通过；本轮 V2 以 `deck`/`desc` 日志验证，尚未单独截图）。
 - 用户提出的“卡牌特性改悬停浮窗”（每个关键词独立 tip、不再把定义写在卡面）尚未实施——属下一轮内容/UI 批次（计划 §2.1 顶部 ①）。
 - PotionPool/能量色/卡框仍沿用 ironclad（身份泄露审计见 `审计.md` R34-07，未改美术）。
+
+## 34. 第 30 轮（3.3.87）：卡牌特性改悬停浮窗（O-70）——无美术资源改动，原生 HoverTip 逐词浮窗实机
+
+### 34.1 美术资源改动
+
+- **无**：本轮没有新增、修改、覆盖或删除 `pkg/zhiji/art/` 下任何文件（`ART files=303` 与 3.3.86 相同）；因此没有新的美术备份。基线备份仍在 `/home/firefly/zhiji-art-backup/20261224/art/`。
+
+### 34.2 UI/文本改动（代码/数据，不是贴图）
+
+- `src/Cards.cs` `ZhijiCard.ExtraHoverTips`：从“整张卡一条 `机制说明`”改为按关键词逐条 `HoverTip`（标题=关键词；图标复用既有 128 图标：`icon_pulse`/`icon_hunger`/`icon_feast`/`icon_balance`/`icon_bleed`/`icon_stand`/`icon_unboundheart`/`icon_buff_diner_guest`/`icon_redheart`/`icon_buff_reap`/`icon_buff_leftover`/`icon_buff_vile_thing`/`icon_buff_dodge_chance`/`icon_buff_foretell`；空放/骰点无图）。
+- 原生状态（易伤/虚弱/力量）改用游戏 `HoverTipFactory.FromPower<...>()`：带游戏原生能力图标/标题/描述，当前英文环境标题为 `Vulnerable`/`Weak`/`Strength`。这是游戏原生 HoverTip 数据，不是 mod 新增贴图。
+- `src/ModEntry.cs` cards 表新增 16 个 `mechanic_*.title`（空放/搏动/饥饿/自助餐/攻防计数/流血/替身/失控/血肉/眷属/收割/残渣/卑贱之物/闪避/预判/骰点）；删除 `mechanic_note.title`；删除 cards 表 6 条无卡牌类的旧 Loc（red_god_heart / shadow_cloak / blood_thirst_power 的 title+description，均已在 relics/powers 表有正确版本）。
+- 卡面 Loc 精简：`foretell`（预判定义移入词条）、`summon_guest`（血肉/眷属规则移入词条）、`childhood_end`（攻>守/攻<守/相等三分支移入「攻防计数」）、`pulse_aid`（“（拖到空白/自己）”移除）、`leftover_use`（残渣利用完整效果移入「残渣」）；`CardDescPostfix` 不再给 `DotStyle` 卡追加“流血：每回合开始失去 1 层…”的定义行。
+- `Loc.MechanicTipsForCard` 同时扫描卡名+描述（如「失控·撕咬」→失控、「血肉撕裂」→血肉+自助餐、「饥饿共鸣」→饥饿+搏动）。
+- 未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`，未改 HUD、卡框、手牌布局或字号。
+
+### 34.3 实机悬停截图与验证（V3，隔离容器 v0.115.0，1920×1080，真实鼠标 xdotool）
+
+- 环境：r31b（`newprofile r18e-profile`，Bygone Effigy 测试战）。`give:ESCAPE` 后手牌 6 张；游玩 3 张牌（`ZHIJI_BRACE`/`PULSE_AID`/`FEED_GUEST`，含召唤血肉）后剩 3 张，再 `mousemove 1140 960` 悬停最右【逃离】。
+- 证据目录 `/home/firefly/zhiji-testenv/evidence/r31b-3.3.87-hover/`：
+  - `r31b-hover-escape-5tips.png`：卡面放大显示 `逃离`；卡面正文精简为“造成4点伤害，获得4点搏动；骰点≥9时施加3层流血与1层易伤。空放：获得3点格挡与3点搏动。”；右侧**5 个独立浮窗**依次为 空放、搏动、流血、骰点、Vulnerable（前四个自有图标，Vulnerable 为游戏原生蓝字定义）。这是 O-70“每个关键词独立 tip、卡面只留规则数字”的直接 V3 证据。
+  - `r31b-hover-pulseaid-2tips.png`：悬停【搏动】显示 空放 + 搏动 两条；卡面“空放：获得7点格挡与6点搏动。”已无“（拖到空白/自己）”。
+  - `r31b-hand-escape-given.png` / `r31b-hand-nohover.png`：悬停前手牌与卡面基线（卡面下缘被原版手牌扇面自然裁切，悬停后完整显示）。
+  - `zero70-command-excerpts.txt`、`zhiji_log.txt`、`game.log`、`current_run.save`。
+- 悬停截图观察：逐词浮窗替代旧单块「机制说明」后，卡面不再被大段定义占满；5 条浮窗在右侧纵向堆叠，文本可读、未互相覆盖；第 5 条（Vulnerable）位于最下仍完整可见。原生状态条目标题是英文（游戏语言），与中文自有词条混排；这是“优先原生 HoverTip”的预期结果，是否本土化见 §34.4。
+- 说明：无头 llvmpipe 下鼠标进入/离开手牌后约 8~15 秒才完成悬停/排版（初次 2 秒截图未生效），属软件渲染慢；重复 `mousemove` 到同一卡片时旧浮窗可能停留。最终截图均在等待充足后取得。
+
+### 34.4 未验证/仍开放
+
+- V3 只实拍了【逃离】(5 条) 与【搏动】(2 条)；其余 14 个关键词与全部 105 张卡的词条数量由 V1（`tips=127`）与 V2 `t:tips` 数据断言覆盖，未逐卡截图。
+- 奖励选牌页、牌库查看、商店库存、事件奖励卡牌的悬停浮窗实拍未做（同一 `ExtraHoverTips` 路径，卡名+描述扫描相同）。
+- 真实跑团长局里 5 条浮窗同时弹出的右侧/底部遮挡（尤其 4 敌意图栏）、字号/滚动观感待多场 V3。
+- 英文原生标题（Vulnerable/Weak/Strength）与中文自有词条混排是否可接受，待用户/后续 V3 反馈；若要求全中文，可在 `Loc.MechanicTips` 增加对应的中文自有词条（代价：不再使用原生定义，需自行维护与游戏版本一致性）。
+- 未改任何美术资源、HUD 或布局代码；O-64（21:9/窄屏）、O-69（Diner 商店原版 Power 兜底）、PotionPool/能量色/卡框/SFX 身份泄露仍开放。
