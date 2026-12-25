@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.68**（2026-12-25，5 天优化第 10 轮；当前轮无美术资源改动，仅补 O-34 详情页/奖励页验证与 flavor/解锁修复）。
+> 当前版本：**3.3.69**（2026-12-25，5 天优化第 11 轮；当前轮无美术资源改动，仅改卡面/详情页文本与 `UNBOUND_HEART` 稀有度标签，并做详情页 Event 标签截图验证）。
 
 ## 0. 备份与回滚
 
@@ -417,3 +417,29 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 其余 27 条新 flavor 的逐条文案风格复核（本轮只验证了开饭铃、红神之心、失控之心三条的详情页排版）。
 - 详情页正文在 1920×1080 下的换行/字号：红神之心描述较长（6 行），未溢出；失控之心 8 行，未溢出。长局中更多遗物
   （如 VileCrown/VileWatch 等）可用 `inspectrelic` 批量截图做 V3 观感检查。
+
+## 15. 第 11 轮（2026-12-25，3.3.69）：无美术资源改动；卡面升级说明 + 事件遗物稀有度标签
+
+### 15.1 范围与备份
+
+- **未修改/新增/删除任何 `pkg/zhiji/art/` 文件**：根级 PNG 270、`_up` 95、根级文件 271（含 `summon_skill.webp`）、`art/` 总文件 874 均不变；`src/Visuals.cs`、`src/CharPatches.cs`、`src/Art.cs` 均未改。无需从备份恢复。
+- 基线备份仍为 `/home/firefly/zhiji-art-backup/20261224/art/`（3.3.58）、`20261225/art/`（3.3.61 派生 47 张 `_up` 后）、`20261226/sources/`（第 4 轮 2 张派生源）。
+- **本轮 UI/文本改动**（均为 `src/ModEntry.cs` / `src/Cards.cs` / `src/Relics.cs` 的代码内文本/数据，非贴图）：
+
+### 15.2 卡面/详情页文本
+
+1. **加餐 `SECOND_HELPING`**：`{Add}` 动态变量后，基础卡面“获得 6 点最大生命与等量治疗”、升级卡面“获得 10 点…”，去掉原来写死的“（升级 10）”；V2 `desc:SECOND_HELPING` base/up 均 PASS。
+2. **6 张降费牌卡面**：`BLOOD_ECHO`/`BLOOD_RESONANCE`/`DEVOUR_GUEST`/`LULLABY_GUEST`/`MULTIPLY_GUEST`/`UNBOUND_FEAST` 的描述末尾增加一行“升级：费用 -1。”（`REAP_SCYTHE` 原已有“升级：费用 -1 且伤害 +35%”）；V2 `desc:BLOOD_ECHO` 实际渲染为“升级：费用 -1。”+ 机制词条。
+3. **失控之心稀有度标签**：`UnboundHeart.Rarity` Rare→Event；`inspectrelic:UNBOUND_HEART` 详情页顶部由“Rare Relic”改为“Event Relic”（与红神之心一致），标题/描述/flavor/图标不变。V2 截图 `shots/r11b-inspect-unboundheart.png`（证据副本 `evidence/r11b-3.3.69-core/r11b-inspect-unboundheart.png`）。
+
+### 15.3 验证与截图
+
+- **V2 r11b（最终构建，隔离容器）**：`inspectrelic:UNBOUND_HEART` → 日志 `inspectrelic opened UNBOUND_HEART rarity=Event n=10`；截图 1920×1080：标题“失控之心”、副标题“Event Relic”（绿色 Event 标签）、128px 心形图标居中、描述 6 行、flavor“合同撕了，渴望还在。”，无溢出/裁切；HUD 立绘与血肉 20/20 正常。
+- **V2 r11b 回归**：34/34 PASS（`evidence/r11b-3.3.69-regress.txt`），其中 `desc_help`（加餐 6 点）、`desc_echo`（升级说明）PASS。
+- **未验证**：真实鼠标点击顶栏遗物→详情页（`inspectrelic` 只验证同一 `Open` 渲染路径；无头 xdotool 不稳定）；其余 6 张降费牌未逐张截图（文本仅追加同一行，V2 `desc` 可覆盖；下一轮如做 W4 可批量 `desc`/截图）；8 件 noBig 遗物仍为 128 回退（观感可接受，未伪造放大）。
+
+### 15.4 观察与下一轮 W4 建议
+
+- 事件遗物标签颜色由 Rare 蓝紫改为 Event 绿，与红神之心一致，详情页语义统一；不改变图标/掉落/商店。
+- 8 件 noBig 遗物（DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）是否补 512 大图：需自有/许可高分辨率源图；本轮不做伪放大。若后续找到源图，按 §0 先备份再改本地 `art/` 并更新本节与 `RELICART noBig`。
+- `inspectrelic` 批量截图（VileCrown/VileWatch/VilePurse/ShadowCloak 等）可作为长局 V3 的详情页观感检查；本轮仅验证 `UNBOUND_HEART` 标签变更。

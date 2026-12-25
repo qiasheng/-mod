@@ -4,12 +4,14 @@
 
 ## 覆盖内容
 
-- **卡牌（95 个 `ZhijiCard`，3.3.68）**：标题/描述缺失、`{占位符}` 未定义变量、有变量卡的升级变化（`upNoVarChange` 视为提示，不失败）、重名卡；当前 `noVars=10 upTested=85`（3.3.68 给 `RELENTLESS_BITE` 加 `Hits`、`DINE_TOGETHER`/`SACRIFICE_GUEST` 加 `Pct`、`FLESH_POUNCE` 加 `Cap`、`BLOOD_CLAW` 加 `Damage`+`Pct`，升级不再只降费）。
+- **卡牌（95 个 `ZhijiCard`，3.3.69）**：标题/描述缺失、`{占位符}` 未定义变量、重名卡；**升级审计覆盖全部可升级卡**（3.3.69 起不只带有变量卡）：对每张 `MaxUpgradeLevel>0` 的卡调用 `OnUpgrade`，比较 `DynamicVars` 值是否变化或基础费用是否 >0（canonical 模型的 `EnergyCost.UpgradeBy` 因 `AssertMutable` 不会真正降费，真实费用由 V2 `t:upaudit` 验证）；无任何变量变化且基础费用为 0 → `upNoop`（纳入失败条件）；`MaxUpgradeLevel<=0` 的卡计入 `notUpgradable`（当前 `CHILDHOOD_END`/`HUNGER_FEAST`，0 费且升级原本是空操作）；无变量可升级卡的卡面必须写明“升级”（`upTextMissing`，纳入失败条件）。
+  当前 `AUDIT cards=95 ... noVars=9 notUpgradable=2 upTested=93 upFail=0 upNoop=0 upTextMissing=0`；`NOVARS` 列出 9 张无变量卡（其中 7 张可升级、均为降费升级，`CHILDHOOD_END`/`HUNGER_FEAST` 不可升级）。
 - **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
 - **遗物图标互审（3.3.64 起）**：`RELICART` 行——对每个 `RelicModel` 调用运行时 `CharPatches.RelicIconKey`，检查映射 key 的本地小图是否存在、是否有 `_big` 大图（没有 `_big` 时详情页回退小图）；`missing` 是真正缺图。
 - **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留、机制词条数；遗物 29 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 23 个的 Loc 描述缺失。
 - **ID 冲突（3.3.66 起）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 95 卡/29 遗物/23 能力比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322），`conflicts=0` 为通过。
-- 输出 `AUDIT` / `ART` / `RELICART` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/重名/ID 冲突时为 1。
+- 输出 `AUDIT` / `NOVARS` / `NOTUPGRADABLE` / `UPNOOP` / `UPNOTEXT` / `ART` / `RELICART` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/`upNoop`/`upTextMissing`/重名/ID 冲突时为 1。
+- **离线运行注意（3.3.69）**：本工具无 Godot 引擎，`Zhiji.ZLog.W` 内部的 `Godot.GD.Print` 会原生段错误；`Main` 开头已置 `Zhiji.ZLog.Muted = true`（`ZLog` 的测试开关，游戏内默认 false），因此可安全调用 `OnUpgrade` 的降费日志分支。
 
 ## 前置
 
