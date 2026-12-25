@@ -518,3 +518,61 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **V2**：`r13` 固定回归 41/41 PASS（含 `desc_whirl`/`desc_strike`/`desc_retort`/`tips_dodge`）；三张新卡手牌/升级截图见 §17.3；`t:perf overlay=0.02/0.2943 uiTop=0.40/3.7576 statPanel=0.00/0.058`（未改 UI 渲染代码，`uiTop` 仍为软件渲染抖动）。
 - **未验证**：真实鼠标悬停/拖拽这些新卡；奖励/商店节点中三张新卡的实机缩略图（仅手牌与 `filter` 验证）；三张新卡的大图/详情（卡牌无详情页）。
 - **下一轮 W4 建议**：沿用 §16.4（8 件 noBig 遗物 512 大图需自有/许可源图；`inspectrelic` 批量详情页；卡图派生风格统一与手牌底部裁切）；可优先在真实悬停中确认「闪避」词条在 `DODGE_STEP`/`DODGE_WHIRL`/`SHADOW_STRIKE` 上的排版。
+
+## 18. 第 14 轮（2026-12-25，3.3.72）：残影风铃图标 + 均衡纹章大图修复 + 详情页 HUD 隐藏
+
+### 18.1 范围、备份与许可
+
+- **新增**（本地，不入 git）：`pkg/zhiji/art/icon_chime.png`（128×128）、`icon_chime_big.png`（512×512）——残影风铃的遗物图标/详情大图。
+  来源：`tools/art/make-relic-icons.sh` 中新增的 `make_chime` **自有程序化绘制**（暗紫红圆底 + 青绿残影风弧 + 金色风铃 + 红色短册），
+  不使用外部图片、不联网下载；与 `icon_bell.png`/`icon_balance.png` 同一扁平金色视觉语言。
+- **修复**（本地，不入 git）：`icon_balance_big.png`（均衡纹章 512 大图）。旧版 512×512 画布上只有左上角 131×131 有内容
+  （`magick icon_balance_big.png -trim` → `131x131+0+0`）：`tools/art/make-relic-icons.sh` 的 `make_balance` 只按比例放大线宽，
+  没放大坐标，详情页看起来像“小图标浮在空白大图左上角”。已改为所有坐标乘 `p`，重新生成后内容 `481x481+16+16` 居中。
+  - 旧文件备份：`/home/firefly/zhiji-art-backup/20261225/art/icon_balance_big.png`（sha256 `2479346f3bed3b9e4c45f1a1b8e2880e19d3d50e30e7b44360b53656bca2f709`）；
+    新文件 sha256 `2c3b307ae0acb910bce47499a15f5e804db10c0625ccd19758d6fed81af8e174`。
+  - 128 小图 `icon_balance.png` 未重生成/未改（本轮只从脚本抽取函数调用 `make_balance 512` 与 `make_chime`，没有跑整段脚本，未触碰 `icon_redheart`/`icon_unboundheart`）。
+- **代码侧（非资源）**：`RelicIconKey` 新增 `AfterimageChime → icon_chime`；`Visuals.UiLayerFlags` 新增 `RelicInspect`，在 `NInspectRelicScreen` 打开时隐藏 HUD（见 §18.4）。
+- 备份基线仍为 `/home/firefly/zhiji-art-backup/20261224/art/`（§0）；新文件不提交 git，仓库只提交脚本/文档。
+
+### 18.2 新遗物图标观感（本地 128 / 512）
+
+| 文件 | 尺寸 | 说明 |
+|---|---|---|
+| `icon_chime.png` | 128×128 RGBA | 暗紫红圆底、金色风铃、红色短册、两条青绿残影风弧；顶栏/详情缩略图可辨；与 `开饭铃`（纯金铃、红底）区分在青绿风弧与短册 |
+| `icon_chime_big.png` | 512×512 RGBA | 同一几何按 4× 直接绘制（不是把 128 插值放大），内容 `481x481+16+16`；详情页边框内居中 |
+
+### 18.3 均衡纹章大图修复（前后对照）
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| `icon_balance_big.png` 内容边界（`-trim`） | `131x131+0+0`（512 画布左上角） | `481x481+16+16`（居中） |
+| 详情页观感 | 小天平漂浮在空白大图左上角（历史证据：旧 `icon_balance_big.png` 文件，hash 见 §18.1） | `shots/r14-inspect-balance.png`：天平铺满边框、金/暗红配色与均衡纹章一致 |
+| 脚本根因 | `make_balance` 线宽 ×p、坐标仍 128 基准 | 坐标与线宽全部 ×p（128 输出逐像素不变，512 正确铺满） |
+
+> 说明：没有旧版详情页的实机截图（修复前未用 `inspectrelic:BALANCE_SIGIL` 拍过），以前后文件 `-trim` 边界 + 修复后 `inspectrelic` 截图作为证据；
+> 旧文件已按规范备份，可回滚。
+
+### 18.4 遗物详情页 HUD 遮挡（r14 截图发现并修复）
+
+- **现象**：r14 打开 `inspectrelic:AFTERIMAGE_CHIME` / `inspectrelic:BALANCE_SIGIL` 时，左上角 HUD 第二行
+  `下次变身→红神·均（攻0/守0）    闪避 15%` 仍绘制在详情页之上，`闪避 15%` 正好压在金色标题「残影风铃」/「均衡纹章」上。
+  r11b 的旧截图（`r11b-inspect-unboundheart.png`）因当时第二行更短（无“下次变身→…”）未暴露；3.3.70 加长第二行后问题才出现。
+- **修复**：`src/Visuals.cs` 的 `UiLayerFlags` 新增 `RelicInspect = 8`，`UiLayerOfType` 识别 `NInspectRelicScreen`；
+  `SyncStatPanel` 检测到该层时隐藏 `_statLabel` 并提前 return，关闭详情页后 0.25s 内恢复。复用同帧 UI 扫描缓存，不增加每拍遍历；
+  `Pile/Shop/Overlay` 的既有行为不变（未把详情页塞进 `_fullScreenNames`，避免顺带改变场景替身/立绘显隐）。
+- **对照截图**（1920×1080，无头会话 r14/r14b；原图在 testenv `shots/`，副本见 `evidence/`）：
+
+| 截图 | 内容 | 观感 |
+|---|---|---|
+| `r14-inspect-chime.png` | 残影风铃详情页（旧构建） | 512 大图正常；HUD `闪避 15%` 压住标题「残影风铃」；背景场景/立绘可见（既有） |
+| `r14-inspect-balance.png` | 均衡纹章详情页（旧构建） | 修复后的大图居中铺满；HUD 同样压住标题（本轮随后修复） |
+| `r14b-inspect-chime-hudfix.png` | 残影风铃详情页（最终构建） | HUD 已隐藏，标题/副标题/描述/flavor/512 大图完整可读 |
+
+### 18.5 验证
+
+- **V1**：`ART dir=…/pkg/zhiji/art files=279 cards=98 baseOwn=98 baseFallback=0 baseMissing=0 upOwn=98 upFallback=0 upMissing=0`（277→279：+icon_chime、+icon_chime_big；
+  icon_balance_big 覆盖不改计数）；`RELICART mapped=30 missing=0 noBig=8`（新遗物有 `_big`，noBig 仍 8）；`tools/audit` 退出码 0。
+- **V2**：r14 `regress` 43/43、`inspectrelic` 两件遗物截图、`icon_balance_big` 修复后实机；r14b（最终构建）`inspectrelic:AFTERIMAGE_CHIME` 截图确认 HUD 隐藏。
+- **未验证**：真实鼠标点击顶栏遗物→详情页（`inspectrelic` 复用同一 `Open` 路径）；其它全屏界面（奖励/选牌/商店）打开时 HUD 是否也应隐藏——本轮只修遗物详情页，留观察项。
+- **下一轮 W4 建议**：批量 `inspectrelic` 截图剩余长文案遗物；8 件 noBig 遗物中可用 `make_*` 程序化绘制的（DinnerBell/Reapstone 等）补 512 大图；真实悬停「闪避」词条；卡图派生风格统一/手牌底部裁切。
