@@ -742,7 +742,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.85");
+                ZLog.W("entry build 3.3.86");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -968,6 +968,8 @@ namespace Zhiji
             // 卡面附魔图标：使用原版贴图（不再自定义）
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Models.CardModel", "GetResultLocationForCardPlay", "PowerExhaustPostfix"); } catch { }
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Entities.Creatures.Creature", "get_Name", "CreatureNamePostfix"); } catch { }
+            // 3.3.86：LogName 同样按怪物 Title 返回「Osty」，与 Name 共用同一改名规则（PetOwner 判定）
+            try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Entities.Creatures.Creature", "get_LogName", "CreatureLogNamePostfix"); } catch { }
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Models.PowerModel", "get_Description", "PowerDescPostfix"); } catch { }
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Models.PowerModel", "get_IconPath", "PowerIconPostfix"); } catch { }
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NPower", "_Ready", "PowerNodeIconPostfix"); } catch { }
@@ -986,20 +988,6 @@ namespace Zhiji
                 else ZLog.W("overlay stack push not found");
             }
             catch (Exception eOV) { ZLog.W("overlay push patch fail " + eOV.Message); }
-            try
-            {
-                var capT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Models.Relics.LargeCapsule", false) : null;
-                var capM = capT != null ? capT.GetMethod("AfterObtained", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) : null;
-                if (capM != null)
-                {
-                    var hPre = typeof(ZhijiPatcher).GetMethod("LargeCapsulePrefix", BindingFlags.Public | BindingFlags.Static);
-                    var hPost = typeof(ZhijiPatcher).GetMethod("LargeCapsulePostfix", BindingFlags.Public | BindingFlags.Static);
-                    harmony.Patch(capM, prefix: new HarmonyMethod(hPre), postfix: new HarmonyMethod(hPost));
-                    ZLog.W("patched large capsule AfterObtained");
-                }
-                else ZLog.W("large capsule method not found");
-            }
-            catch (Exception eCap) { ZLog.W("large capsule patch fail " + eCap.Message); }
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", "_Ready", "EventRoomReadyPostfix"); } catch (Exception eRH2) { ZLog.W("event ready patch fail " + eRH2.Message); }
             try { TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", "SetPortrait", "EventPortraitPrefix"); } catch (Exception eRH3) { ZLog.W("setportrait patch fail " + eRH3.Message); }
             // 所有覆盖了 Title/InitialDescription 的事件也要经过我们的前缀（保证强制孵化完成时标题也替换）
@@ -3483,6 +3471,187 @@ namespace Zhiji
                     catch (Exception eCap2) { ZLog.W("debug capsule fail " + eCap2.GetBaseException().Message); }
                     return;
                 }
+                if (cmd && cmdText == "t:capsulecheck")
+                {
+                    // 3.3.86：直接反射 v0.115 的 LargeCapsule.GetStrikeForCharacter/GetDefendForCharacter，
+                    // 验证角色卡池里确实有 Basic + Strike/Defend 标签的自有基础牌（原生路径不再 .First 抛异常）。
+                    try
+                    {
+                        var plCC = DebugPlayer();
+                        string sCC = "null", dCC = "null";
+                        if (plCC != null && plCC.Character != null)
+                        {
+                            var tCC = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Models.Relics.LargeCapsule", false) : null;
+                            if (tCC == null) { sCC = dCC = "no-type"; }
+                            else
+                            {
+                                var ms = tCC.GetMethod("GetStrikeForCharacter", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                                var md = tCC.GetMethod("GetDefendForCharacter", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                                try { var rS = ms != null ? ms.Invoke(null, new object[] { plCC.Character }) as MegaCrit.Sts2.Core.Models.CardModel : null; sCC = rS != null ? rS.Id.Entry : "null"; }
+                                catch (Exception eS) { sCC = "ERR:" + eS.GetBaseException().Message; }
+                                try { var rD = md != null ? md.Invoke(null, new object[] { plCC.Character }) as MegaCrit.Sts2.Core.Models.CardModel : null; dCC = rD != null ? rD.Id.Entry : "null"; }
+                                catch (Exception eD) { dCC = "ERR:" + eD.GetBaseException().Message; }
+                            }
+                        }
+                        ZLog.W("t:capsulecheck strike=" + sCC + " defend=" + dCC);
+                    }
+                    catch (Exception eCC2) { ZLog.W("t:capsulecheck fail " + eCC2.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "t:reliccheck")
+                {
+                    // 3.3.86：初始遗物必须是 Starter（不进 RelicGrabBag 的 Common/Uncommon/Rare 抓取袋，避免被重复抽出）
+                    try
+                    {
+                        var fsRC = MegaCrit.Sts2.Core.Models.ModelDb.Relic<FleshStilts>();
+                        var poolRC = MegaCrit.Sts2.Core.Models.ModelDb.RelicPool<ZhijiRelicPool>();
+                        int rcC = 0, rcU = 0, rcR = 0, rcS = 0;
+                        if (poolRC != null && poolRC.AllRelics != null)
+                            foreach (var rRC in poolRC.AllRelics)
+                            {
+                                if (rRC == null) continue;
+                                var rarRC = rRC.Rarity.ToString();
+                                if (rarRC == "Common") rcC++;
+                                else if (rarRC == "Uncommon") rcU++;
+                                else if (rarRC == "Rare") rcR++;
+                                else if (rarRC == "Starter") rcS++;
+                            }
+                        ZLog.W("t:reliccheck flesh=" + (fsRC != null ? fsRC.Rarity.ToString() : "null")
+                            + " poolCommon=" + rcC + " poolUncommon=" + rcU + " poolRare=" + rcR + " poolStarter=" + rcS);
+                    }
+                    catch (Exception eRC2) { ZLog.W("t:reliccheck fail " + eRC2.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "t:startdeck")
+                {
+                    // 3.3.86：核对新局初始牌组（新档 3 张自有打击 + 3 张自有防御；旧档仍保留铁甲基础牌）
+                    try
+                    {
+                        var plSD = DebugPlayer();
+                        var sd = plSD != null && plSD.Character != null ? plSD.Character.StartingDeck : null;
+                        int nSD = 0, sSD = 0, dSD = 0;
+                        var sbSD = new System.Text.StringBuilder();
+                        if (sd != null)
+                            foreach (var c in sd)
+                            {
+                                if (c == null) continue;
+                                nSD++;
+                                sbSD.Append(c.Id.Entry).Append(' ');
+                                if (c.Id.Entry == "ZHIJI_STRIKE") sSD++;
+                                if (c.Id.Entry == "ZHIJI_DEFEND") dSD++;
+                            }
+                        ZLog.W("t:startdeck n=" + nSD + " strike=" + sSD + " defend=" + dSD + " : " + sbSD.ToString());
+                    }
+                    catch (Exception eSD2) { ZLog.W("t:startdeck fail " + eSD2.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "t:ostyname")
+                {
+                    // 3.3.86：玩家可见召唤物名牌——普通「血肉」、持红神之心「眷属」（Name/LogName 同一规则）。
+                    try
+                    {
+                        var plON = DebugPlayer();
+                        var oON = plON != null ? plON.Osty : null;
+                        string nameON = "none", logON = "none"; bool heartON = false, vassalON = false;
+                        if (oON != null)
+                        {
+                            try { nameON = oON.Name; } catch { nameON = "ERR"; }
+                            try { logON = oON.LogName; } catch { logON = "ERR"; }
+                        }
+                        if (plON != null)
+                        {
+                            try { vassalON = ZhijiStore.Of(plON).Vassal; } catch { }
+                            try { heartON = plON.Relics != null && plON.Relics.Any(r => r is RedGodHeart); } catch { }
+                        }
+                        ZLog.W("t:ostyname name=" + nameON + " log=" + logON + " heart=" + heartON + " vassal=" + vassalON);
+                    }
+                    catch (Exception eON) { ZLog.W("t:ostyname fail " + eON.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "t:ancientopts")
+                {
+                    // 3.3.86：先古事件开局选项审计——对当前事件分别调用未打补丁的
+                    // GenerateInitialOptions（raw）与打过 AncientOptionsPostfix 的包装（wrapped），
+                    // 统计 TOY_BOX（巨大扭蛋/玩具箱）在原始池里出现、在最终选项里被剔除。
+                    try
+                    {
+                        MegaCrit.Sts2.Core.Models.EventModel evAO = null;
+                        try
+                        {
+                            var tNR4 = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", false) : null;
+                            var inst4 = tNR4 != null ? tNR4.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) : null;
+                            if (inst4 != null)
+                            {
+                                var fEv4 = inst4.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
+                                if (fEv4 != null) evAO = fEv4.GetValue(inst4) as MegaCrit.Sts2.Core.Models.EventModel;
+                            }
+                        }
+                        catch { }
+                        if (evAO == null) { ZLog.W("t:ancientopts none"); }
+                        else
+                        {
+                            bool ancient = false;
+                            for (var bt = evAO.GetType(); bt != null; bt = bt.BaseType)
+                                if (bt.Name == "AncientEventModel" || bt.FullName == "MegaCrit.Sts2.Core.Models.AncientEventModel") { ancient = true; break; }
+                            if (!ancient) ZLog.W("t:ancientopts not-ancient host=" + evAO.GetType().Name);
+                            else
+                            {
+                                System.Reflection.MethodInfo FindM(Type ty, string nm)
+                                {
+                                    for (var bt = ty; bt != null; bt = bt.BaseType)
+                                    {
+                                        var mi = bt.GetMethod(nm, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                                        if (mi != null) return mi;
+                                    }
+                                    return null;
+                                }
+                                var mRaw = FindM(evAO.GetType(), "GenerateInitialOptions");
+                                var mWrap = FindM(evAO.GetType(), "GenerateInitialOptionsWrapper");
+                                int CountToy(object lst)
+                                {
+                                    int c = 0;
+                                    var en = lst as System.Collections.IEnumerable;
+                                    if (en == null) return -1;
+                                    foreach (var op in en)
+                                    {
+                                        if (op == null) continue;
+                                        try
+                                        {
+                                            var rel = op.GetType().GetProperty("Relic")?.GetValue(op) as MegaCrit.Sts2.Core.Models.RelicModel;
+                                            if (rel != null && rel.Id.Entry == "TOY_BOX") c++;
+                                        }
+                                        catch { }
+                                    }
+                                    return c;
+                                }
+                                int CountOpts(object lst)
+                                {
+                                    int c = 0;
+                                    var en = lst as System.Collections.IEnumerable;
+                                    if (en == null) return -1;
+                                    foreach (var op in en) if (op != null) c++;
+                                    return c;
+                                }
+                                int rawHits = 0, wrapHits = 0, rawN = 0, wrapN = 0, rawToy = 0, wrapToy = 0, rawReal = 0, wrapReal = 0;
+                                for (int i = 0; i < 40; i++)
+                                {
+                                    try
+                                    {
+                                        var r = mRaw != null ? mRaw.Invoke(evAO, null) : null;
+                                        if (r != null) { rawN++; int c = CountToy(r); if (c > 0) { rawHits++; rawToy += c; } if (CountOpts(r) > 1) rawReal++; }
+                                    }
+                                    catch { }
+                                    try
+                                    {
+                                        var w = mWrap != null ? mWrap.Invoke(evAO, null) : null;
+                                        if (w != null) { wrapN++; int c = CountToy(w); if (c > 0) { wrapHits++; wrapToy += c; } if (CountOpts(w) > 1) wrapReal++; }
+                                    }
+                                    catch { }
+                                }
+                                ZLog.W("t:ancientopts host=" + evAO.GetType().Name + " raw=" + rawHits + "/" + rawN
+                                    + " rawToy=" + rawToy + " rawReal=" + rawReal + " wrapped=" + wrapHits + "/" + wrapN
+                                    + " wrappedToy=" + wrapToy + " wrappedReal=" + wrapReal);
+                            }
+                        }
+                    }
+                    catch (Exception eAO2) { ZLog.W("t:ancientopts fail " + eAO2.GetBaseException().Message); }
+                }
                 if (cmd && cmdText == "redheart")
                 {
                     _forceRedHeartCached = true;
@@ -5491,7 +5660,7 @@ namespace Zhiji
 
         // 奖励偏向：DOT 流玩家更容易刷到 DOT 卡；普通玩家更容易刷到咿幼年卡
         static readonly System.Random _rewardRng = new System.Random();
-        // 奖励卡池守卫：强制只用角色卡池（70% 专属 + 30% 精选通用），避免外部共享池稀释
+        // 奖励卡池守卫：强制只用角色卡池（3.3.86 起全是吱咿自有牌，不再混入铁甲牌）
         public static void RewardPoolPrefix(MegaCrit.Sts2.Core.Entities.Players.Player player,
             ref MegaCrit.Sts2.Core.Runs.CardCreationOptions options)
         {
@@ -5949,77 +6118,6 @@ namespace Zhiji
         }
 
         static long _lastRunTick;
-        public static bool LargeCapsulePrefix(MegaCrit.Sts2.Core.Models.Relics.LargeCapsule __instance, ref System.Threading.Tasks.Task __result)
-        {
-            ZLog.W("large capsule AfterObtained start (custom safe path)");
-            try
-            {
-                var owner = __instance != null ? __instance.Owner : null;
-                if (owner == null) return true;
-                __result = CapsuleSafe(owner);
-                return false;
-            }
-            catch (Exception e) { ZLog.W("capsule safe fail " + e.Message); return true; }
-        }
-
-        static async System.Threading.Tasks.Task CapsuleSafe(MegaCrit.Sts2.Core.Entities.Players.Player owner)
-        {
-            try
-            {
-                var pool = new List<MegaCrit.Sts2.Core.Models.RelicModel>();
-                var owned = new System.Collections.Generic.HashSet<string>();
-                try { if (owner.Relics != null) foreach (var r in owner.Relics) owned.Add(r.Id.Entry); } catch { }
-                foreach (var r in MegaCrit.Sts2.Core.Models.ModelDb.AllRelics)
-                {
-                    if (r == null) continue;
-                    try { if (owned.Contains(r.Id.Entry)) continue; } catch { }
-                    try { if (r.Rarity.ToString() == "Boss") continue; } catch { }
-                    try { if (r.Rarity.ToString() == "Event") continue; } catch { }
-                    pool.Add(r);
-                }
-                var rng = new System.Random();
-                int got = 0;
-                for (int i = 0; i < 2 && pool.Count > 0; i++)
-                {
-                    var pick = pool[rng.Next(pool.Count)];
-                    pool.Remove(pick);
-                    try
-                    {
-                        var mut = pick.ToMutable();
-                        await MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain(mut, owner);
-                        got++;
-                        ZLog.W("capsule safe relic +" + pick.Id.Entry);
-                    }
-                    catch (Exception eR) { ZLog.W("capsule relic fail " + pick.Id.Entry + " " + eR.GetBaseException().Message); }
-                }
-                // 一对打击/防御：从牌组里找原型复制
-                try
-                {
-                    var rs = owner.RunState;
-                    foreach (var want in new[] { "STRIKE", "DEFEND" })
-                    {
-                        MegaCrit.Sts2.Core.Models.CardModel proto = null;
-                        try { if (owner.Deck != null && owner.Deck.Cards != null) foreach (var c in owner.Deck.Cards) if (c != null && c.Id.Entry.ToUpperInvariant().Contains(want)) { proto = c; break; } } catch { }
-                        ZLog.W("capsule card proto " + want + " = " + (proto != null ? proto.Id.Entry : "null"));
-                        if (proto == null) continue;
-                        // 牌组里拿到的是可变实例，引擎拒绝（"Mutable model ... used in incorrect place"）；
-                        // 必须用 ModelDb 里的 canonical 模型来 CreateCard。
-                        MegaCrit.Sts2.Core.Models.CardModel canonical = null;
-                        try { canonical = MegaCrit.Sts2.Core.Models.ModelDb.GetByIdOrNull<MegaCrit.Sts2.Core.Models.CardModel>(proto.Id); } catch { }
-                        if (canonical == null) { ZLog.W("capsule card canonical null " + proto.Id.Entry); continue; }
-                        var inst = rs != null ? rs.CreateCard(canonical, owner) : null;
-                        if (inst == null) continue;
-                        _ = MegaCrit.Sts2.Core.Commands.CardPileCmd.Add(inst, MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck, MegaCrit.Sts2.Core.Entities.Cards.CardPilePosition.Bottom, null, false);
-                        ZLog.W("capsule card added " + inst.Id.Entry);
-                    }
-                }
-                catch (Exception eC) { ZLog.W("capsule cards fail " + eC.GetBaseException().Message); }
-                ZLog.W("capsule safe done relics=" + got);
-            }
-            catch (Exception e) { ZLog.W("capsule safe grant fail " + e.GetBaseException().Message); }
-        }
-        public static void LargeCapsulePostfix(object __instance) { ZLog.W("large capsule AfterObtained returned"); }
-
         public static void NRunProcessPostfix()
         {
             try
@@ -6150,15 +6248,44 @@ namespace Zhiji
             catch { }
         }
 
+        // 3.3.86：召唤物公开名——普通「血肉」、持有红神之心后「眷属」。
+        // 旧实现只判断 __instance.Player（宠物 Osty 的 Player 为 null，应查 PetOwner），
+        // 导致战斗名牌/日志仍显示原版怪物名「Osty」。引擎内部 Id 不改。
+        static string ZhijiOstyName(MegaCrit.Sts2.Core.Entities.Creatures.Creature c, out bool matched)
+        {
+            matched = false;
+            try
+            {
+                if (c == null || c.Monster == null) return null;
+                if (c.Monster.GetType().Name != "Osty") return null;
+                var pl = c.Player ?? c.PetOwner;
+                if (pl == null || pl.Character == null || pl.Character.Id.Entry != "ZHIJI") return null;
+                matched = true;
+                bool heart = false;
+                try { heart = pl.Relics != null && pl.Relics.Any(r => r is RedGodHeart); } catch { }
+                return heart ? "眷属" : "血肉";
+            }
+            catch { return null; }
+        }
+
         public static void CreatureNamePostfix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref string __result)
         {
             try
             {
-                if (__instance == null) return;
-                if (__instance.Monster == null) return;
-                if (__instance.Monster.GetType().Name != "Osty") return;
-                var pl = __instance.Player;
-                if (pl != null && pl.Character != null && pl.Character.Id.Entry == "ZHIJI") __result = "血肉";
+                bool matched;
+                var nm = ZhijiOstyName(__instance, out matched);
+                if (matched && nm != null) __result = nm;
+            }
+            catch { }
+        }
+
+        public static void CreatureLogNamePostfix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref string __result)
+        {
+            try
+            {
+                bool matched;
+                var nm = ZhijiOstyName(__instance, out matched);
+                if (matched && nm != null) __result = nm;
             }
             catch { }
         }
@@ -8880,6 +9007,11 @@ namespace Zhiji
                 case "cards": return new Dictionary<string, string>
                 {
                     {"mechanic_note.title", "机制说明"},
+                    // 3.3.86：吱咿自有基础牌（Basic + Strike/Defend 标签）
+                    {"zhiji_strike.title", "打击"},
+                    {"zhiji_strike.description", "造成 {Damage} 点伤害。"},
+                    {"zhiji_defend.title", "防御"},
+                    {"zhiji_defend.description", "获得 {Block} 点格挡。"},
                     {"chew.title", "咀嚼"},
                     {"chew.description", "造成{Damage}点伤害，获得{Pulse}点[gold]搏动[/gold]。"},
                     {"tangled_tongue.title", "缠舌"},

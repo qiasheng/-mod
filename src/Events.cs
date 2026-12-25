@@ -1326,8 +1326,11 @@ namespace Zhiji
         static bool IsBasicStrikeOrDefend(CardModel c)
         {
             if (c == null) return false;
+            // 3.3.86：新档初始牌组改为自有基础牌（ZhiJiStrike/ZhiJiDefend）；旧档仍是铁甲基础牌，两者都算。
             return c is MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad
-                || c is MegaCrit.Sts2.Core.Models.Cards.DefendIronclad;
+                || c is MegaCrit.Sts2.Core.Models.Cards.DefendIronclad
+                || c is ZhijiStrike
+                || c is ZhijiDefend;
         }
 
         static async Task Luggage(EventModel ev)

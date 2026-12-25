@@ -245,6 +245,23 @@ case "${1:-}" in
         run_case omen      "t:omen" "t:omen title=预兆 keys=2/2 card=True inPool=True dmg=6" 30
         run_case foresee   "t:foresee" "t:foresee title=先见之匣 keys=3/3 relic=True inPool=True" 30
         run_case relic_foresee "relic:foresee_charm" "foresee charm granted" 30
+        # 3.3.86（第 29 轮）：牌池去铁甲 + 自有 Basic 打击/防御（Strike/Defend 标签）+ LargeCapsule 原生路径
+        # + 召唤物公开名（血肉/眷属，PetOwner）+ 先古开局选项 ToyBox 剔除
+        run_case poolcount "poolcount" "poolcount total=105 vanilla=0" 30
+        run_case desc_zstrike "desc:ZHIJI_STRIKE" "desc ZHIJI_STRIKE up=.*vars=\[Damage\] text=造成 6 点伤害" 30
+        run_case desc_zdefend "desc:ZHIJI_DEFEND" "desc ZHIJI_DEFEND up=.*vars=\[Block\] text=获得 5 点格挡" 30
+        run_case capsulecheck "t:capsulecheck" "t:capsulecheck strike=ZHIJI_STRIKE defend=ZHIJI_DEFEND" 30
+        run_case startdeck "t:startdeck" "t:startdeck n=12 strike=3 defend=3 " 30
+        run_case reliccheck "t:reliccheck" "t:reliccheck flesh=Starter poolCommon=8 poolUncommon=11 poolRare=9 poolStarter=1" 30
+        run_case give_summon "give:SUMMON_GUEST" "debug give SUMMON_GUEST ok=True" 30
+        run_case play_summon "play:SUMMON_GUEST" "cpldone SUMMON_GUEST " 120
+        run_case ostyname "t:ostyname" "t:ostyname name=血肉 log=血肉 heart=False vassal=False" 30
+        run_case relic_redheart "relic:red_god_heart" "debug relic red god heart" 30
+        run_case ostyname_vassal "t:ostyname" "t:ostyname name=眷属 log=眷属 heart=True vassal=False" 30
+        run_case capsule "capsule" "debug capsule obtain ok=True ex=$" 90
+        run_case deck_capsule "deck" "deck\(14\).*ZHIJI_STRIKE.*ZHIJI_DEFEND" 30
+        run_case evm_tezcatara "t:evm:Tezcatara" "t:evm tezcatara ok=" 90
+        run_case ancientopts "t:ancientopts" "t:ancientopts host=Tezcatara .*wrappedToy=0" 180
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

@@ -47,18 +47,10 @@ namespace Zhiji
                         if (z2 != null && z2.RedGod) continue;
                         list.Add(c); has = true; break;
                     }
-                    if (!has)
-                    {
-                        foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                        {
-                            if (c == null || c.Rarity != rar) continue;
-                            var zz = c as ZhijiCard;
-                            if (zz != null && zz.RedGod) continue;      // 红神卡绝不进奖励
-                            if (c is ChildhoodEnd || c is HungerFeast) continue;
-                            list.Add(c); has = true; break;
-                        }
-                    }
-                    ZLog.W("ensure rarity " + rar + " -> " + has);
+                    // 3.3.86：不再从 ModelDb.AllCards 乱抓非吱咿牌兜底（角色池必须只含自有牌）。
+                    // 当前自有牌的 普通 37 / 罕见 38 / 稀有 17 已覆盖三档；若未来删牌导致某档为空，
+                    // 这里只记录日志，由回归/测试暴露后补自有牌，而不是混入其它角色的牌。
+                    ZLog.W("ensure rarity " + rar + " -> " + has + " (zhiji-only)");
                 }
             }
             catch (Exception e) { ZLog.W("ensure rarity fail " + e.Message); }
@@ -75,6 +67,9 @@ namespace Zhiji
         {
             return new CardModel[]
             {
+                // 3.3.86：自有 Basic 打击/防御（Strike/Defend 标签）——LargeCapsule 等原版逻辑会按标签找它们
+                C<ZhijiStrike>(),
+                C<ZhijiDefend>(),
                 C<Drive>(),
                 C<DriveGuard>(),
                 C<Escape>(),
@@ -184,43 +179,7 @@ namespace Zhiji
                 C<Omen>()
             }
             .Where(x => x != null)
-            .Concat(SharedCards())
             .ToArray();
-        }
-
-        // 只并入少量通用牌，避免原版大池子稀释专属卡（构筑空间=专属卡为主）
-        static IEnumerable<CardModel> SharedCards()
-        {
-            var outList = new List<CardModel>();
-            void Add<T>() where T : CardModel
-            {
-                try { var c = ModelDb.Card<T>(); if (c != null && !outList.Contains(c)) outList.Add(c); }
-                catch (Exception e) { ZLog.W("shared skip " + typeof(T).Name + ": " + e.Message); }
-            }
-            Add<MegaCrit.Sts2.Core.Models.Cards.PommelStrike>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.ShrugItOff>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.IronWave>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Armaments>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.BattleTrance>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Uppercut>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Bash>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Headbutt>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Whirlwind>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.TrueGrit>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Shockwave>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Rampage>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.SecondWind>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.FlameBarrier>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Bloodletting>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Inflame>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.TwinStrike>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.BodySlam>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Havoc>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Entrench>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.Rupture>();
-            Add<MegaCrit.Sts2.Core.Models.Cards.BurningPact>();
-            ZLog.W("shared currated cards " + outList.Count);
-            return outList;
         }
     }
 
@@ -301,12 +260,14 @@ namespace Zhiji
             var list = new CardModel[]
         {
             // 常规起点：3 打击 + 3 防御 + 2 张专属（构筑空间留给奖励/商店/事件）
-            ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad>(),
-            ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad>(),
-            ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad>(),
-            ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.DefendIronclad>(),
-            ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.DefendIronclad>(),
-            ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.DefendIronclad>(),
+            // 3.3.86：改用自有 Basic 打击/防御（Basic + Strike/Defend 标签，进 ZhijiCardPool）；
+            // 旧档牌组里的 STRIKE_IRONCLAD/DEFEND_IRONCLAD 仍可正常使用（原版卡未删除）。
+            ModelDb.Card<ZhijiStrike>(),
+            ModelDb.Card<ZhijiStrike>(),
+            ModelDb.Card<ZhijiStrike>(),
+            ModelDb.Card<ZhijiDefend>(),
+            ModelDb.Card<ZhijiDefend>(),
+            ModelDb.Card<ZhijiDefend>(),
             ModelDb.Card<Drive>(),
             ModelDb.Card<PulseAid>(),
             // 3.3.33（W1）：初始牌组 8 -> 12 张：小牌组里"3打3防转起来"太稳，抽到单张强牌概率也过高

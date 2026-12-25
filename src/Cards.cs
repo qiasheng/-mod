@@ -602,6 +602,51 @@ namespace Zhiji
         }
     }
 
+    /// <summary>
+    /// 吱咿自有基础打击（3.3.86）：Basic 稀有度 + Strike 标签，进 ZhijiCardPool 与初始牌组。
+    /// 原因：v0.115.0 的 LargeCapsule.GetStrikeForCharacter 会在角色卡池里
+    /// `AllCards.First(c => c.Rarity == CardRarity.Basic && c.Tags.Contains(CardTag.Strike))`；
+    /// 旧实现初始牌组用铁甲 Strike/Defend 且它们不在本卡池，绕过 mod 前缀的路径会抛
+    /// "Sequence contains no matching element"，让先古事件/巨大扭蛋的 await 永不完成。
+    /// 数值与铁甲基础牌一致（1 费 6 伤，升级 +3）；不调用 CountUse，保持旧初始牌组的攻防计数行为。
+    /// </summary>
+    public sealed class ZhijiStrike : ZhijiCard
+    {
+        public ZhijiStrike() : base(1, CardType.Attack, CardRarity.Basic, TargetType.AnyEnemy) { }
+        protected override HashSet<CardTag> CanonicalTags => new HashSet<CardTag> { CardTag.Strike };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new DamageVar(6m, ValueProp.Move) };
+        protected override void OnUpgrade()
+        {
+            try { if (DynamicVars.ContainsKey("Damage")) DynamicVars["Damage"].UpgradeValueBy(3m); } catch { }
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            await Hit(ctx, play, play.Target, DV("Damage", 6), "vfx/vfx_attack_slash");
+            Sync(ctx);
+        }
+    }
+
+    /// <summary>
+    /// 吱咿自有基础防御（3.3.86）：Basic 稀有度 + Defend 标签，进 ZhijiCardPool 与初始牌组。
+    /// 与 ZhijiStrike 同一原因（LargeCapsule.GetDefendForCharacter 的 .First 假设）；1 费 5 格挡，升级 +3。
+    /// </summary>
+    public sealed class ZhijiDefend : ZhijiCard
+    {
+        public ZhijiDefend() : base(1, CardType.Skill, CardRarity.Basic, TargetType.Self) { }
+        public override bool GainsBlock => true;
+        protected override HashSet<CardTag> CanonicalTags => new HashSet<CardTag> { CardTag.Defend };
+        protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar(5m, ValueProp.Move) };
+        protected override void OnUpgrade()
+        {
+            try { if (DynamicVars.ContainsKey("Block")) DynamicVars["Block"].UpgradeValueBy(3m); } catch { }
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 5), ValueProp.Move, play, false);
+            Sync(ctx);
+        }
+    }
+
     public sealed class Drive : ZhijiCard
     {
         public Drive() : base(1, CardType.Attack, CardRarity.Basic, TargetType.AnyEnemy) { }

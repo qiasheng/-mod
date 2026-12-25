@@ -14,7 +14,10 @@ namespace Zhiji
     /// 血肉高跷：每回合开始+4搏动；变身额外+25自助餐
     public sealed class FleshStilts : RelicModel
     {
-        public override RelicRarity Rarity => RelicRarity.Rare;
+        // 3.3.86：初始遗物应为 Starter（与原版 BurningBlood 等一致）。旧实现是 Rare，会留在
+        // RelicGrabBag 里被 LargeCapsule/遗物奖励重复抽出（初始遗物复制、ZhijiRunFlags 不同步）。
+        // Starter 不进抓取袋/奖励/商店；新一局由 StartingRelics 正常发放；旧档已持有的遗物不受影响。
+        public override RelicRarity Rarity => RelicRarity.Starter;
 
         // 3.3.56：局内一次性标记随存档持久化（孵化已见/红神之心已完成/眷属已成长）。
         // FleshStilts 是初始遗物、每局必然存在，SavedProperty 会随 SerializableRelic.Props 写入
