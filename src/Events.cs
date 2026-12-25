@@ -662,6 +662,121 @@ namespace Zhiji
     }
 
 
+    // ===== 残影岔路（闪避体系专属事件；借用原版 ThisOrThat 宿主）=====
+    // 3.3.76：闪避流此前只有构筑件（疾影/侧步/回旋/影袭/影返/残影斗篷/残影风铃），
+    // 没有事件获取路径。本事件提供“用最大生命换 2 张闪避牌”与“买残影风铃”两条路，
+    // 已持有风铃时改为补 1 张闪避牌，金币不足时不扣款并给出独立结算页。
+    public static class AfterimageForkEvent
+    {
+        public const string Hijacked = "MegaCrit.Sts2.Core.Models.Events.ThisOrThat";
+        public const int ChimePrice = 45;
+        public const int MaxHpLossPercent = 8;
+
+        static LocString L(string key) => new LocString("events", key);
+        public static LocString Title() => L("AFTERIMAGE_FORK.title");
+        public static LocString InitialDescription() => L("AFTERIMAGE_FORK.pages.INITIAL.description");
+
+        // 闪避体系的全部可获卡（与卡池/奖励池同一批牌，不发放红神牌/成对旧牌）。
+        public static bool IsDodgeCard(CardModel c)
+        {
+            return c is DodgeInstinct || c is DodgeStep || c is DodgeWhirl || c is ShadowStrike || c is DodgeRetort;
+        }
+
+        public static IReadOnlyList<EventOption> BuildOptions(EventModel ev)
+        {
+            var chase = new EventOption(ev, EvGuard.Wrap(ev, "AFTERIMAGE_FORK.pages.INITIAL.description", "afterimagefork", () => Chase(ev)), L("AFTERIMAGE_FORK.options.CHASE.title"), L("AFTERIMAGE_FORK.options.CHASE.description"), "CHASE", System.Array.Empty<IHoverTip>());
+            var buy = new EventOption(ev, EvGuard.Wrap(ev, "AFTERIMAGE_FORK.pages.INITIAL.description", "afterimagefork", () => Buy(ev)), L("AFTERIMAGE_FORK.options.BUY.title"), L("AFTERIMAGE_FORK.options.BUY.description"), "BUY", System.Array.Empty<IHoverTip>());
+            var leave = new EventOption(ev, EvGuard.Wrap(ev, "AFTERIMAGE_FORK.pages.INITIAL.description", "afterimagefork", () => Leave(ev)), L("AFTERIMAGE_FORK.options.LEAVE.title"), L("AFTERIMAGE_FORK.options.LEAVE.description"), "LEAVE", System.Array.Empty<IHoverTip>());
+            return new List<EventOption> { chase, buy, leave };
+        }
+
+        static void Finish(EventModel ev, string key)
+        {
+            try
+            {
+                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (m != null) m.Invoke(ev, new object[] { L(key) });
+            }
+            catch (Exception e) { ZLog.W("afterimage fork finish fail " + e.Message); }
+        }
+
+        static async Task Chase(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    int loss = 0;
+                    if (pl.Creature != null)
+                    {
+                        loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * (MaxHpLossPercent / 100.0));
+                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                    }
+                    RedCradleEvent.AddCardsPublic(pl, IsDodgeCard, 2);
+                    ZLog.W("afterimage fork: chase left maxhp -" + loss + " dodge cards +2");
+                }
+            }
+            catch (Exception e) { ZLog.W("afterimage fork chase fail " + e.Message); }
+            Finish(ev, "AFTERIMAGE_FORK.pages.CHASE.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Buy(EventModel ev)
+        {
+            string page = "AFTERIMAGE_FORK.pages.BUY.description";
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    bool owns = false;
+                    try { if (pl.Relics != null) foreach (var r in pl.Relics) if (r is AfterimageChime) { owns = true; break; } } catch { }
+                    if (owns)
+                    {
+                        RedCradleEvent.AddCardsPublic(pl, IsDodgeCard, 1);
+                        page = "AFTERIMAGE_FORK.pages.OWNED.description";
+                        ZLog.W("afterimage fork: already owned chime -> dodge card +1");
+                    }
+                    else if (pl.Gold >= ChimePrice)
+                    {
+                        pl.Gold -= ChimePrice;
+                        _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<AfterimageChime>(pl)
+                            .ContinueWith(x => ZLog.W("afterimage fork chime ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) + " gold=" + pl.Gold));
+                        ZLog.W("afterimage fork: bought chime gold=" + pl.Gold);
+                    }
+                    else
+                    {
+                        page = "AFTERIMAGE_FORK.pages.POOR.description";
+                        ZLog.W("afterimage fork: not enough gold gold=" + pl.Gold + " need=" + ChimePrice);
+                    }
+                }
+                else page = "AFTERIMAGE_FORK.pages.POOR.description";
+            }
+            catch (Exception e) { ZLog.W("afterimage fork buy fail " + e.Message); }
+            Finish(ev, page);
+            await Task.CompletedTask;
+        }
+
+        static async Task Leave(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null && pl.Creature != null)
+                {
+                    int heal = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
+                    pl.Creature.HealInternal(heal);
+                    ZLog.W("afterimage fork: leave heal=" + heal);
+                }
+            }
+            catch (Exception e) { ZLog.W("afterimage fork leave fail " + e.Message); }
+            Finish(ev, "AFTERIMAGE_FORK.pages.LEAVE.description");
+            await Task.CompletedTask;
+        }
+    }
+
+
     // ===== 血之馈赠（DOT 体系专属事件）=====
     public static class BloodGiftEvent
     {

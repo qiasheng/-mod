@@ -222,6 +222,8 @@ case "${1:-}" in
         run_case vilehud    "t:vilehud" "t:vilehud zero=\[\] low=\[卑贱 4（额外回合 0/2）\] ready=\[卑贱 12（回合结束触发额外回合，已用 1/2）\] capped=\[卑贱 15（额外回合已用尽 2/2）\]" 30
         # 3.3.75：卑贱额外回合触发提示（纯函数文本 + 触发时独立 Toast 层）
         run_case viletoast  "t:viletoast" "t:viletoast one=\[卑贱之物：额外回合（1/2）\] two=\[卑贱之物：额外回合（2/2）\] zero=\[\] bad=\[\]" 30
+        # 3.3.76：残影岔路（闪避事件）——13 个 Loc 键/3 选项/5 张闪避牌池/价格与代价常量
+        run_case forktest   "t:forktest" "t:forktest title=残影岔路 options=3 keys=13/13 pool=5 price=45 loss=8" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

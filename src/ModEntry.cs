@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.75");
+                ZLog.W("entry build 3.3.76");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1025,6 +1025,7 @@ namespace Zhiji
                 TryPatchPrefix(harmony, RedChurchEvent.Hijacked, "GenerateInitialOptions", "ChurchOptionsPrefix");
                 TryPatchPrefix(harmony, CrimsonAltarEvent.Hijacked, "GenerateInitialOptions", "AltarOptionsPrefix");
                 TryPatchPrefix(harmony, VileMarketEvent.Hijacked, "GenerateInitialOptions", "MarketOptionsPrefix");
+                TryPatchPrefix(harmony, AfterimageForkEvent.Hijacked, "GenerateInitialOptions", "ForkOptionsPrefix");
                 TryPatchPrefix(harmony, BloodGiftEvent.Hijacked, "GenerateInitialOptions", "GiftOptionsPrefix");
                 TryPatchPrefix(harmony, HungerTheaterEvent.Hijacked, "GenerateInitialOptions", "TheaterOptionsPrefix");
                 TryPatchPrefix(harmony, WarCouncilEvent.Hijacked, "GenerateInitialOptions", "CouncilOptionsPrefix");
@@ -2426,6 +2427,19 @@ namespace Zhiji
                     }
                     catch (Exception eM2) { ZLog.W("market open fail " + eM2.GetBaseException().Message); }
                 }
+                if (cmd && cmdText == "crossroad")
+                {
+                    try
+                    {
+                        var evFk = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.ThisOrThat>();
+                        if (evFk != null)
+                        {
+                            var tFk = MegaCrit.Sts2.Core.Runs.RunManager.Instance.EnterRoomDebug(MegaCrit.Sts2.Core.Rooms.RoomType.Event, MegaCrit.Sts2.Core.Map.MapPointType.Unassigned, evFk, true);
+                            _ = tFk.ContinueWith(x => ZLog.W("crossroad room ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                        }
+                    }
+                    catch (Exception eFk) { ZLog.W("crossroad open fail " + eFk.GetBaseException().Message); }
+                }
                 if (cmd && cmdText == "altar")
                 {
                     try
@@ -2742,6 +2756,35 @@ namespace Zhiji
                                     + " power=" + (plDi.Creature != null ? plDi.Creature.GetPowerAmount<DodgeChancePower>() : -1));
                             }
                             catch (Exception eDi) { ZLog.W("t:dodgeinfo fail " + eDi.GetBaseException().Message); }
+                        }
+                        else if (which == "forktest")
+                        {
+                            // 3.3.76：残影岔路（闪避事件）纯函数/文案回归——13 个 Loc 键、3 个选项、
+                            // 5 张闪避牌池与价格/最大生命代价常量，避免后续改卡名/Loc 键导致事件缺文。
+                            try
+                            {
+                                string[] keysFk = {
+                                    "AFTERIMAGE_FORK.title", "AFTERIMAGE_FORK.pages.INITIAL.description",
+                                    "AFTERIMAGE_FORK.options.CHASE.title", "AFTERIMAGE_FORK.options.CHASE.description",
+                                    "AFTERIMAGE_FORK.options.BUY.title", "AFTERIMAGE_FORK.options.BUY.description",
+                                    "AFTERIMAGE_FORK.options.LEAVE.title", "AFTERIMAGE_FORK.options.LEAVE.description",
+                                    "AFTERIMAGE_FORK.pages.CHASE.description", "AFTERIMAGE_FORK.pages.BUY.description",
+                                    "AFTERIMAGE_FORK.pages.OWNED.description", "AFTERIMAGE_FORK.pages.POOR.description",
+                                    "AFTERIMAGE_FORK.pages.LEAVE.description"
+                                };
+                                int nFk = 0; string titleFk = "?";
+                                foreach (var kFk in keysFk)
+                                {
+                                    if (Loc.TryGet("events", kFk, out string vFk)) { nFk++; if (kFk == "AFTERIMAGE_FORK.title") titleFk = vFk; }
+                                }
+                                var evFk = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.ThisOrThat>();
+                                var opsFk = AfterimageForkEvent.BuildOptions(evFk);
+                                int poolFk = 0;
+                                foreach (var cFk in MegaCrit.Sts2.Core.Models.ModelDb.AllCards) if (AfterimageForkEvent.IsDodgeCard(cFk)) poolFk++;
+                                ZLog.W("t:forktest title=" + titleFk + " options=" + opsFk.Count + " keys=" + nFk + "/" + keysFk.Length
+                                    + " pool=" + poolFk + " price=" + AfterimageForkEvent.ChimePrice + " loss=" + AfterimageForkEvent.MaxHpLossPercent);
+                            }
+                            catch (Exception eFk) { ZLog.W("t:forktest fail " + eFk.GetBaseException().Message); }
                         }
                         else if (which == "forcedodge" || which == "forcedodge:on" || which == "forcedodge:off")
                         {
@@ -6113,6 +6156,7 @@ namespace Zhiji
                     if (!IsZhijiRun()) return true;
                     if (fn == CrimsonAltarEvent.Hijacked) { __result = CrimsonAltarEvent.Title(); return false; }
                     if (fn == VileMarketEvent.Hijacked) { __result = VileMarketEvent.Title(); return false; }
+                    if (fn == AfterimageForkEvent.Hijacked) { __result = AfterimageForkEvent.Title(); return false; }
                     if (fn == BloodGiftEvent.Hijacked) { __result = BloodGiftEvent.Title(); return false; }
                     if (fn == HungerTheaterEvent.Hijacked) { __result = HungerTheaterEvent.Title(); return false; }
                     if (fn == WarCouncilEvent.Hijacked) { __result = WarCouncilEvent.Title(); return false; }
@@ -6142,6 +6186,7 @@ namespace Zhiji
                     if (!IsZhijiRun()) return true;
                     if (fn == CrimsonAltarEvent.Hijacked) { __result = CrimsonAltarEvent.InitialDescription(); return false; }
                     if (fn == VileMarketEvent.Hijacked) { __result = VileMarketEvent.InitialDescription(); return false; }
+                    if (fn == AfterimageForkEvent.Hijacked) { __result = AfterimageForkEvent.InitialDescription(); return false; }
                     if (fn == BloodGiftEvent.Hijacked) { __result = BloodGiftEvent.InitialDescription(); return false; }
                     if (fn == HungerTheaterEvent.Hijacked) { __result = HungerTheaterEvent.InitialDescription(); return false; }
                     if (fn == WarCouncilEvent.Hijacked) { __result = WarCouncilEvent.InitialDescription(); return false; }
@@ -6243,6 +6288,21 @@ namespace Zhiji
                 }
             }
             catch (Exception e) { ZLog.W("market options fail " + e.Message); }
+            return true;
+        }
+
+        public static bool ForkOptionsPrefix(MegaCrit.Sts2.Core.Models.EventModel __instance, ref System.Collections.Generic.IReadOnlyList<MegaCrit.Sts2.Core.Events.EventOption> __result)
+        {
+            try
+            {
+                if (!IsZhijiRun()) return true;
+                if (__instance != null && __instance.GetType().FullName == AfterimageForkEvent.Hijacked)
+                {
+                    __result = AfterimageForkEvent.BuildOptions(__instance);
+                    return false;
+                }
+            }
+            catch (Exception e) { ZLog.W("afterimage fork options fail " + e.Message); }
             return true;
         }
 
@@ -8670,6 +8730,19 @@ namespace Zhiji
                     {"VILE_MARKET.pages.BUY.description", "信封里是几张写着字的皮肤。商人说：「用的时候别念出声。」"},
                     {"VILE_MARKET.pages.PLEDGE.description", "纸袋商人量了量你的血，点点头：「成色不错。」一顶轻飘飘的冠扣在你头上。"},
                     {"VILE_MARKET.pages.LEAVE.description", "你退出铺子。身后传来翻合同的声音，像有人在数你的工龄。"},
+                    {"AFTERIMAGE_FORK.title", "残影岔路"},
+                    {"AFTERIMAGE_FORK.pages.INITIAL.description", "展厅尽头分成两条一模一样的岔路，连墙上的裂纹都对称。\n你的影子先一步走了出去，在路口裂成两半：一半往左，一半往右。\n左边的影子回头朝你招手；右边的影子脚边，躺着一只还在轻轻响的铃。\n「选吧，」它们同时说，「反正哪一个都不是你。」"},
+                    {"AFTERIMAGE_FORK.options.CHASE.title", "追进左边的岔路"},
+                    {"AFTERIMAGE_FORK.options.CHASE.description", "失去 8% 最大生命；获得 2 张随机【[gold]闪避[/gold]】牌。"},
+                    {"AFTERIMAGE_FORK.options.BUY.title", "买下右影的铃"},
+                    {"AFTERIMAGE_FORK.options.BUY.description", "支付 45 金币；获得遗物【残影风铃】。若已拥有，改为获得 1 张随机【[gold]闪避[/gold]】牌。"},
+                    {"AFTERIMAGE_FORK.options.LEAVE.title", "留在原地"},
+                    {"AFTERIMAGE_FORK.options.LEAVE.description", "回复 10% 最大生命。"},
+                    {"AFTERIMAGE_FORK.pages.CHASE.description", "你跟着左边的影子跑进窄道。它总比你快半步，正好够你把两张写着闪避口诀的牌从它口袋里抽出来。\n影子回过头，笑了：「现在你欠我一次追不上。」"},
+                    {"AFTERIMAGE_FORK.pages.BUY.description", "你把金币放进右边影子的手心，凉得像放进水里。它把铃递给你，铃舌在无人触碰时自己响了一声，像是替谁数过一次心跳。"},
+                    {"AFTERIMAGE_FORK.pages.OWNED.description", "你晃了晃已经挂在身上的铃。右边的影子耸耸肩，从怀里摸出一张牌抵账：「那就拿这个吧，反正影子用不上牌。」"},
+                    {"AFTERIMAGE_FORK.pages.POOR.description", "你把钱袋翻了个底朝天，硬币不够。右边的影子摊开手，把铃重新揣回怀里：「那就当没听见它响过。」"},
+                    {"AFTERIMAGE_FORK.pages.LEAVE.description", "你在岔路口站了一会儿。两道影子等得不耐烦，先并回你的脚下。走廊深处传来一声很轻的铃响，像谁在笑。"},
                     {"CRIMSON_ALTAR.title", "猩红祭坛"},
                     {"CRIMSON_ALTAR.pages.INITIAL.description", "一座由[gold]血肉[/gold]与金线垒成的祭坛立在走廊尽头。\n坛上摆着半碗还温着的红汤，汤面倒映出一个更红、更[gold]饥饿[/gold]的自己。\n旁边的牌位写着：「献给未来的品牌人格。」"},
                     {"CRIMSON_ALTAR.options.FEED.title", "饮下红汤"},
