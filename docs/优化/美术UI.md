@@ -1002,3 +1002,30 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 21:9（2560×1080）与更窄物理分辨率（O-64，无头 Xvfb 限制；需真实显示器/窗口管理器）。
 - 商店库存中恰好出现「预兆/先见之匣」或 `FORETELL` 的实拍（库存随机；卡图本身已在上图手牌/详情页验证，奖励池 `filtered(114)` 已含 `OMEN`）。
 - 预兆/先见之匣在真实跑团（多战、长局）中的观感与选取率；预判→预兆多件套的抽牌节奏。
+
+## 33. 第 29 轮（3.3.85 → 3.3.86）：V3 边界样本无美术改动；自有基础牌「打击/防御」4 个本地派生卡图
+
+### 33.1 V3 边界样本（3.3.85 阶段）
+
+- `tools/v3-boundary.py` 只调用游戏内真实 `play:`/`endturn` 与调试 `state`/`powers`/`minions`/`t:foes`，不触及美术/UI 渲染路径；3.3.85 阶段（V3 证据 r29a/r29b/r29d/r29e/r29h）没有 `pkg/zhiji/art/` 改动，也没有 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 改动。
+- 说明：3.3.86 批次修改了 `Creature.Name`/`LogName` 的补丁（召唤物名牌「血肉/眷属」）——属于玩家可见文本/UI 正确性，不是美术资源改动；名牌文本来自 `NCreatureStateDisplay` 的 `creature.Name`，不涉及贴图/布局。
+
+### 33.2 自有基础牌卡图（3.3.86，新增 4 个文件，未覆盖/未删除任何既有文件）
+
+| 文件 | 来源（均为项目既有自有素材） | 生成方式 | 用途 |
+|---|---|---|---|
+| `pkg/zhiji/art/zhiji_strike.png` | `drive.png`（自有） | `magick drive.png -modulate 95,110,100` | `ZhijiStrike`（Basic 打击，ID `ZHIJI_STRIKE`）基础卡图 |
+| `pkg/zhiji/art/zhiji_strike_up.png` | `drive_up.png`（自有） | 同上 | `ZhijiStrike` 升级卡图 |
+| `pkg/zhiji/art/zhiji_defend.png` | `brace.png`（自有） | `magick brace.png -modulate 105,95,100` | `ZhijiDefend`（Basic 防御，ID `ZHIJI_DEFEND`）基础卡图 |
+| `pkg/zhiji/art/zhiji_defend_up.png` | `brace_up.png`（自有） | 同上 | `ZhijiDefend` 升级卡图 |
+
+- 生成脚本：`tools/art/make-basic-art.sh`（仓库内，可复现；美术文件本身不入 git）。仅做轻微色相/饱和度调整以区分于 `Drive`/`蓄势`，不做大改美术。
+- 这些文件是 `LargeCapsule.GetStrikeForCharacter/GetDefendForCharacter` 在吱咿卡池中找到基础牌后、新档初始牌组与巨大扭蛋发牌所用的卡图；`CharPatches.ArtCandidates` 先找 `zhiji_strike(_up)`/`zhiji_defend(_up)`，缺失时才回退 `zhiji_idle`/`drive`。
+- 验证：V1 `ART files=303 cards=105 baseOwn=105 baseFallback=0 baseMissing=0 upOwn=105 upFallback=0 upMissing=0`（3.3.85 为 files=299、cards=103）；V2 新档 `ZHIJI_STRIKE`/`ZHIJI_DEFEND` 在初始牌组、被胶囊加入牌组后卡图可正常读取（回归 `desc_zstrike`/`desc_zdefend`/`deck_capsule`）。
+- 备份：本轮未修改/覆盖既有美术文件，无需新增备份；基线备份仍在 `/home/firefly/zhiji-art-backup/20261224/art/`。
+
+### 33.3 未验证/仍开放
+
+- 新基础牌卡图在商店/奖励/牌库列表中的实际渲染截图（卡图文件已存在，V1/V2 均通过；本轮 V2 以 `deck`/`desc` 日志验证，尚未单独截图）。
+- 用户提出的“卡牌特性改悬停浮窗”（每个关键词独立 tip、不再把定义写在卡面）尚未实施——属下一轮内容/UI 批次（计划 §2.1 顶部 ①）。
+- PotionPool/能量色/卡框仍沿用 ironclad（身份泄露审计见 `审计.md` R34-07，未改美术）。
