@@ -194,6 +194,23 @@ namespace Zhiji
 
         public static int OstyMaxHpCap(Player p) => HasRedGodHeart(p) ? 80 : 60;
 
+        // 3.3.71：闪避概率统一入口（基础 10% + 残影斗篷 5% + 闪避能力层数，上限 60%）。
+        // 玩家受击、血肉替伤闪避、“影袭”的 20% 条件都读这里，避免三处公式各自漂移。
+        public static int DodgeChance(Player p)
+        {
+            int chance = 10;
+            try
+            {
+                if (p != null)
+                {
+                    if (p.Relics != null) foreach (var r in p.Relics) if (r is ShadowCloak) { chance += 5; break; }
+                    if (p.Creature != null) chance += p.Creature.GetPowerAmount<DodgeChancePower>();
+                }
+            }
+            catch { }
+            return chance > 60 ? 60 : chance;
+        }
+
         // 直接成长入口：add 受上限钳制；heal 总是按调用方给的数值结算（可为 0）。
         // 返回实际增加的最大生命（0 表示已在上限或血肉不在场）。
         public static int GrowOstyMaxHp(Player p, int add, int heal)

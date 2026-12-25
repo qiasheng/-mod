@@ -199,6 +199,11 @@ case "${1:-}" in
         run_case desc_child "desc:CHILDHOOD_END" "desc CHILDHOOD_END up=.*变身形态由攻防计数决定" 30
         run_case tips_count "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1.*攻防计数—" 30
         run_case hudtest    "t:hudtest" "t:hudtest war=\[下次变身→红神·战（攻3/守0） +变身就绪\] guard=\[下次变身→红神·守（攻0/守3）\] balance=\[下次变身→红神·均（攻1/守1）\] shroud=\[黄金寿衣：永久幼年\] red=\[攻3/守1\]" 30
+        # 3.3.71：闪避流补全（回旋/影袭/影返）之文案、变量与「闪避」机制词条
+        run_case desc_whirl  "desc:DODGE_WHIRL" "desc DODGE_WHIRL up=.*vars=\[Block,Pct\] text=.*获得 5 点格挡" 30
+        run_case desc_strike "desc:SHADOW_STRIKE" "desc SHADOW_STRIKE up=.*vars=\[Damage\] text=.*闪避概率至少 20%" 30
+        run_case desc_retort "desc:DODGE_RETORT" "desc DODGE_RETORT up=.*vars=\[Amt\] text=.*每当你闪避成功" 30
+        run_case tips_dodge  "tips:DODGE_STEP" "tips DODGE_STEP cards=1 withTips=1.*闪避—" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

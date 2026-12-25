@@ -78,6 +78,13 @@ namespace Zhiji
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
+    /// 影返（3.3.71）：每当你闪避成功，对随机敌人造成等同于层数的伤害
+    public sealed class DodgeRetortPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+    }
+
     public sealed class BloodTidePower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;

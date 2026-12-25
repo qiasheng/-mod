@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.70");
+                ZLog.W("entry build 3.3.71");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2692,6 +2692,19 @@ namespace Zhiji
                                     + "] red=[" + Visuals.StatFormHint(sR) + "]");
                             }
                             catch (Exception eHt2) { ZLog.W("t:hudtest fail " + eHt2.GetBaseException().Message); }
+                        }
+                        else if (which == "dodgeinfo")
+                        {
+                            // 3.3.71：输出统一闪避概率入口的结果（V2 验证 基础/遗物/能力层数与上限）
+                            try
+                            {
+                                var plDi = DebugPlayer();
+                                if (plDi == null) ZLog.W("t:dodgeinfo no player");
+                                else ZLog.W("t:dodgeinfo chance=" + ZhijiStore.DodgeChance(plDi)
+                                    + " base=10 relic=" + ((plDi.Relics != null && plDi.Relics.Any(r => r is ShadowCloak)) ? 5 : 0)
+                                    + " power=" + (plDi.Creature != null ? plDi.Creature.GetPowerAmount<DodgeChancePower>() : -1));
+                            }
+                            catch (Exception eDi) { ZLog.W("t:dodgeinfo fail " + eDi.GetBaseException().Message); }
                         }
                         else if (which.StartsWith("fps"))
                         {
@@ -5606,6 +5619,7 @@ namespace Zhiji
             {"StandPower","escape"}, {"FaminePower","hunger_echo"}, {"BloodThirstPower","blood_let"},
             {"ResonancePower","blood_resonance"}, {"LeftoverPower","leftover_use"},
             {"CommandPower","command_guest"}, {"DodgeChancePower","dodge_instinct"}, {"BloodTidePower","blood_tide"},
+            {"DodgeRetortPower","dodge_instinct"},
             {"BleedInstinctPower","bleed_instinct"}, {"HungerRhythmPower","hunger_rhythm"},
             {"VileResonancePower","vile_resonance"}, {"HungerPactPower","hunger_pact"},
             {"GluttonInstinctPower","glutton_instinct"}, {"BleedCapPower","blood_vessel"},
@@ -6281,6 +6295,27 @@ namespace Zhiji
 
         static decimal _lastStandUsed;
 
+        // 3.3.71：【影返】闪避成功后的反击。由玩家受击闪避分支调用（LoseHpPrefix 已排除 dryRun/自伤），
+        // 随机挑一个存活敌人直接失去等同层数的生命；不触发攻击牌/骰点/吸血等“攻击”附带效果。
+        static void TriggerDodgeRetort(MegaCrit.Sts2.Core.Entities.Players.Player p)
+        {
+            try
+            {
+                if (p == null || p.Creature == null) return;
+                int amt = p.Creature.GetPowerAmount<DodgeRetortPower>();
+                if (amt <= 0) return;
+                var csR = p.Creature.CombatState;
+                if (csR == null || csR.Enemies == null) return;
+                var alive = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Entities.Creatures.Creature>();
+                foreach (var eR in csR.Enemies) if (eR != null && !eR.IsDead) alive.Add(eR);
+                if (alive.Count == 0) return;
+                var targetR = alive[_autoRng.Next(alive.Count)];
+                targetR.LoseHpInternal(amt);
+                ZLog.W("dodge retort " + amt + " -> " + targetR.Name);
+            }
+            catch (Exception eR) { ZLog.W("dodge retort fail " + eR.Message); }
+        }
+
         public static void LoseHpPrefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount, bool dryRun)
         {
             // v0.115.0 起 LoseHpInternal 会被伤害预览以 dryRun=true 调用；预览不得改状态或吸伤害
@@ -6337,14 +6372,7 @@ namespace Zhiji
                         {
                             if (plD2 == null || plD2.Osty == null || plD2.Osty != __instance) continue;
                             if (amount <= 0) continue;
-                            int chanceD2 = 10;
-                            try
-                            {
-                                if (plD2.Relics != null) foreach (var rr in plD2.Relics) if (rr is ShadowCloak) { chanceD2 += 5; break; }
-                                if (plD2.Creature != null) chanceD2 += plD2.Creature.GetPowerAmount<DodgeChancePower>();
-                            }
-                            catch { }
-                            if (chanceD2 > 60) chanceD2 = 60;
+                            int chanceD2 = ZhijiStore.DodgeChance(plD2);
                             if (!BypassOstyDodge && _autoRng.Next(100) < chanceD2)
                             {
                                 amount = 0;
@@ -6422,20 +6450,14 @@ namespace Zhiji
                     if (amount > 0)
                     {
                         var pD = PlayerOf(__instance);
-                        var stD = pD != null ? ZhijiStore.Of(pD) : null;
-                        int chance = 10;
-                        try
-                        {
-                            if (pD.Relics != null) foreach (var rD in pD.Relics) if (rD is ShadowCloak) { chance += 5; break; }
-                            if (pD.Creature != null) chance += pD.Creature.GetPowerAmount<DodgeChancePower>();
-                        }
-                        catch { }
-                        if (chance > 60) chance = 60;
+                        int chance = ZhijiStore.DodgeChance(pD);
                         if (_autoRng.Next(100) < chance)
                         {
                             amount = 0;
                             Visuals.Dodge();
                             ZLog.W("dodge! chance=" + chance);
+                            // 3.3.71：【影返】——闪避成功时反击随机敌人（只结算一次，不递归玩家闪避）
+                            try { TriggerDodgeRetort(pD); } catch { }
                             return;
                         }
                     }
@@ -8443,6 +8465,7 @@ namespace Zhiji
             ("收割", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现"),
             ("残渣", "【残渣利用】：血肉每次死亡时，每层回复 6 生命并获得 3 自助餐"),
             ("卑贱之物", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害"),
+            ("闪避", "基础 10%（残影斗篷 +5%，闪避能力每层 +1%，上限 60%）：受击时按概率完全免除该次伤害；玩家与血肉共用同一概率"),
             ("骰点", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制")
         };
 
@@ -8701,6 +8724,12 @@ namespace Zhiji
                     {"command_guest.description", "获得 {Stacks} 层【号令】：每回合开始，[gold]血肉[/gold]自动攻击（每层一次，每次造成其最大生命 1/4 的伤害）。"},
                     {"dodge_step.title", "侧步"},
                     {"dodge_step.description", "本场战斗获得 {Pct}% 闪避概率；抽 1 张牌。"},
+                    {"dodge_whirl.title", "回旋"},
+                    {"dodge_whirl.description", "获得 {Block} 点格挡。\n本场战斗闪避概率 +{Pct}%。"},
+                    {"shadow_strike.title", "影袭"},
+                    {"shadow_strike.description", "造成 {Damage} 点伤害。\n若你本场闪避概率至少 20%，额外造成 {Damage} 点伤害。"},
+                    {"dodge_retort.title", "影返"},
+                    {"dodge_retort.description", "获得 1 层【影返】：每当你闪避成功，对随机敌人造成 {Amt} 点伤害。"},
                     {"shadow_cloak.title", "残影斗篷"},
                     {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"blood_tide.title", "血潮"},
@@ -8947,6 +8976,8 @@ namespace Zhiji
                     {"command_power.description", "每回合开始时，【[gold]血肉[/gold]】自动攻击一次（每层一次，每次最大生命 1/4）。"},
                     {"dodge_chance_power.title", "闪避"},
                     {"dodge_chance_power.description", "受到的伤害有等同于层数的概率被完全闪避（上限 60%）。"},
+                    {"dodge_retort_power.title", "影返"},
+                    {"dodge_retort_power.description", "每当你闪避成功，对随机敌人造成等同于层数的伤害。"},
                     {"blood_tide_power.title", "血潮"},
                     {"blood_tide_power.description", "每层使你的攻击额外对目标施加等同于伤害的[gold]流血[/gold]（每层 +100%）。"},
                     {"bleed_cap_power.title", "血之容器"},

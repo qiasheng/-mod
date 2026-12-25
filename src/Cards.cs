@@ -2118,6 +2118,73 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
+    // ===== 3.3.71：闪避流补全（回旋 / 影袭 / 影返）=====
+    // 此前闪避只有疾影（+10%/15%）、侧步（0 费 +5%/8% 抽 1）与残影斗篷（+5%）三处来源，
+    // 没有任何“把闪避变成收益”的牌，堆到上限也只是更耐打。三张新牌分别补：
+    // 回旋 = 防守 + 叠概率；影袭 = 用概率门槛换双段伤害；影返 = 把闪避成功变成反击。
+
+    /// 回旋（技能，3.3.71）：格挡 + 本场闪避概率
+    public sealed class DodgeWhirl : ZhijiCard
+    {
+        public DodgeWhirl() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new BlockVar(5m, ValueProp.Move),
+            new DynamicVar("Pct", 4m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Pct")) DynamicVars["Pct"].UpgradeValueBy(2m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await MegaCrit.Sts2.Core.Commands.CreatureCmd.GainBlock(Owner.Creature, DV("Block", 5), ValueProp.Move, play, false);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<DodgeChancePower>(ctx, Owner.Creature, DV("Pct", 4), Owner.Creature, this, false);
+            ZLog.W("whirl +" + DV("Pct", 4) + "% dodge (block " + DV("Block", 5) + ")");
+            Sync(ctx);
+        }
+    }
+
+    /// 影袭（攻击，3.3.71）：本场闪避概率 ≥20% 时额外再打一次
+    public sealed class ShadowStrike : ZhijiCard
+    {
+        public ShadowStrike() : base(1, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DamageVar(6m, ValueProp.Move) };
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            if (IsSelfPlay(play) || play.Target == null) { Sync(ctx); return; }
+            int dodge = ZhijiStore.DodgeChance(Owner);
+            int dmg = DV("Damage", 6);
+            await Hit(ctx, play, play.Target, dmg, "vfx/vfx_attack_slash");
+            bool second = dodge >= 20 && !play.Target.IsDead && play.Target.CurrentHp > 0;
+            if (second)
+                await Hit(ctx, play, play.Target, dmg, "vfx/vfx_attack_slash");
+            if (play.Target.IsDead || play.Target.CurrentHp <= 0) OnKillBonus(play.Target);
+            ZLog.W("shadow strike dodge=" + dodge + " dmg=" + dmg + " second=" + second);
+            Sync(ctx);
+        }
+    }
+
+    /// 影返（能力，3.3.71）：每次闪避成功对随机敌人造成伤害
+    public sealed class DodgeRetort : ZhijiCard
+    {
+        public DodgeRetort() : base(1, CardType.Power, CardRarity.Rare, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Amt", 3m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Amt")) DynamicVars["Amt"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<DodgeRetortPower>(ctx, Owner.Creature, DV("Amt", 3), Owner.Creature, this, false);
+            ZLog.W("dodge retort applied amt=" + DV("Amt", 3) + " dodge=" + ZhijiStore.DodgeChance(Owner));
+            Sync(ctx);
+        }
+    }
+
     // ===== 能力牌（Power）：把机制从被动拆到卡牌 =====
 
     /// 血之本能（能力）：每层使施加的流血 +1

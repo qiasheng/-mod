@@ -169,7 +169,11 @@ namespace Zhiji
                 C<VileEnd>(),
                 C<VileReckoning>(),
                 C<HungerEcho>(),
-                C<FeastEve>()
+                C<FeastEve>(),
+                // 3.3.71：闪避流补全（回旋/影袭/影返）
+                C<DodgeWhirl>(),
+                C<ShadowStrike>(),
+                C<DodgeRetort>()
             }
             .Where(x => x != null)
             .Concat(SharedCards())
