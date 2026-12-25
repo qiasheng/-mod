@@ -779,3 +779,26 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 布局观察：4 个选项纵向排列在右侧，仍在原版事件页安全区内；结果页标题/正文/Proceed 与顶栏无重叠。无新美术需求，本轮不做布局改动。
 - 未验证/仍开放：W4 真实鼠标点击/悬停（`bin/input.sh`）、非 16:9 分辨率下事件页/toast/HUD、奖励/商店节点缩略图、`UnboundHeart` 心声与 HUD 第三行同屏、原版事件场景与文案意象的美术匹配；本轮只验证了「签均纹章」分支，战/守/不签分支未重跑。
+
+## 26. 第 22 轮（3.3.80）：红神余宴事件页（复用红心底图）+ 真实鼠标悬停/点击 + 底图泄漏修复
+
+- 本轮**未修改/新增/删除任何 `pkg/zhiji/art/` 文件**（art 文件 287 不变，无备份）；未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 的绘制代码。第三层「红神余宴」沿用已有 `event_red_heart.png`（红神教堂，1920×1080，左侧心脏构图）作为被劫持事件房的底图；新增的玩家可见 UI 是事件标题/描述/3 选项/3 结果页的 11 条中文字串（`RED_AFTERFEAST.*`）。
+- 修复的可见问题（R26-03）：`_redHeartArtActive` 在红神之心事件后从不复位，后续任意事件房都会被换成 `event_red_heart.png` 底图（即使标题/选项已是原版事件）。现在 `EventRoomReadyPostfix` 每次按当前事件重算该标志并回写，`HookRoomEvents` 进入非事件房时清位；V2 用 `HungryForMushrooms` 验证原始篝火场景恢复。
+- 截图证据（`/home/firefly/zhiji-testenv/evidence/r22-3.3.80-chain/`、`r22r-3.3.80-final/`，1920×1080，llvmpipe，未入 git）：
+
+| 截图 | 画面内容 | 核对项 | 结果 |
+|---|---|---|---|
+| `r22a-heart-initial.png` | 第二层红神之心（共享宿主 `RoundTeaParty` 被劫持） | 标题「红神之心」、初始文案、3 选项（接过心脏/剖开胸腔/关上门）、顶栏 HP 139/139 金 223、红心底图 | 通过；选项已由包装层替换（修复前此处会显示宿主原选项）；无重叠/截断 |
+| `r22a-feast-initial.png` | 第三层红神余宴初始页（`RoundTeaParty` 宿主） | 标题「红神余宴」、初始文案、3 选项（留旧牌/留血肉/什么也不留）、HUD 125/125、13 层 | 通过；红心底图与文字/选项分区，无残留宿主场景元素 |
+| `r22a-feast-luggage-page.png` | 选「留下旧牌」后的结果页（r22a 构建；含 `t:report` 调试 toast） | 标题/结果文案/Proceed、HUD 金 239→283 动画中 | 通过（有调试 toast，仅测试路径）；llvmpipe 下结果文字淡入约 5~7s |
+| `r22a-feast-flesh-page.png` | 选「留下血肉」后的结果页 | 结果文案 + 两张升级卡预览（PulseAid+、Brace+）；HUD 115/115、牌组 11 | 通过；升级预览来自引擎 `CardCmd.Upgrade`（与原版升级事件一致），会暂时盖住正文；`t:report` toast 为调试路径 |
+| `r22a-feast-leave-page.png` | 选「什么也不留」后的结果页 | 结果文案；HUD 88/115、金 313 | 通过 |
+| `r22r-feast-initial-clean.png` | 最终构建；第三层余宴初始页（宿主 `ThisOrThat`，未等待淡入） | 标题/描述/3 选项/红心底图；HUD 125/125 | 通过；无宿主残影场景（`ThisOrThat` 的分岔/影子未出现） |
+| `r22r-feast-luggage-page-clean.png` | 最终构建；选「留下旧牌」后等待 9s 的干净结果页 | 标题「红神余宴」、完整结果文案、Proceed；顶栏 125/125、金 283、牌组 11 | 通过；无调试 toast，文字淡入完成 |
+| `r22a-after-done-normal-event.png` | 余宴完成后进入 `HungryForMushrooms`（原版第三层事件） | 原版标题/英文文案/篝火场景/原版选项 | 通过；无红心底图泄漏（修复前此处会被替换为红心背景） |
+| `r22a-feast-mouse-before.png` | 真实鼠标测试前（余宴初始页） | 3 选项默认态 | 通过 |
+| `r22a-feast-mouse-hover.png` | `input.sh mousemove 1300 640` 后 | 首选项「留下旧牌」出现青色描边高亮 | 通过；真实鼠标悬停生效 |
+
+- 真实鼠标：`bin/input.sh --session r22a mousemove 1300 640`（截图见上）后 `click 1`，真实点击「留下旧牌」→ 日志 `red afterfeast: luggage removed=STRIKE_IRONCLAD basics=5 deck=10 gold=373`（点击前 deck 11 / gold 313），验证事件选项的真实鼠标点击路径（此前只用 `press:` 调试命令）；W4 真实鼠标点击/悬停事件选项就此关闭。
+- 布局/可读性观察：事件页 1920×1080 下标题、正文（约 5 行）、3 个选项（各 2 行标题+描述）都在原版安全区，选项与 HUD/顶栏无重叠；文字沿用游戏中文字体；结果页在 llvmpipe 下淡入慢（已与 3.3.76 的 5~7s 观察一致，非新问题）；「留下血肉」的升级卡预览会短暂盖住结果页正文（引擎自带升级预览，可接受；正常 GPU 下时间更短）。
+- 仍开放：W4 卡牌/关键词真实鼠标悬停；非 16:9 分辨率下事件页/toast/HUD；奖励/商店节点缩略图；`UnboundHeart` 心声与 HUD 第三行同屏；原版事件场景与其它自建事件文案意象匹配。本轮复用的红心底图与被强制劫持的第三层宿主场景（如 `ThisOrThat`、`RoundTeaParty`）在截图中未出现明显残留，但“任意宿主”的极端场景（如带粒子/自定义布局的事件）仍未逐一验证。
