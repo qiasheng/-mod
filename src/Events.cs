@@ -611,7 +611,8 @@ namespace Zhiji
                 if (pl != null && pl.Gold >= 60)
                 {
                     pl.Gold -= 60;
-                    RedCradleEvent.AddCardsPublic(pl, c => c is VileBrand || c is VileWhisper || c is VileOffering || c is VileEnd, 2);
+                    // 3.3.73：新牌「卑贱壁垒」同属卑贱样本包（2 张随机卑贱卡），给新防御件一个事件获取路径。
+                    RedCradleEvent.AddCardsPublic(pl, c => c is VileBrand || c is VileWhisper || c is VileBulwark || c is VileOffering || c is VileEnd, 2);
                     ZLog.W("vile market: bought 2 vile cards, gold=" + pl.Gold);
                 }
                 else ZLog.W("vile market: not enough gold");

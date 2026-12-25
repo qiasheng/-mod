@@ -1900,6 +1900,36 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
+    /// 卑贱壁垒（3.3.73）：1 费 Uncommon 防御牌，按当前卑贱层数把资源转成格挡（不消耗层数）。
+    /// 卑贱流此前唯一的防御是 0 费 2 格挡的卑贱低语；每场 2 次额外回合用尽后，长战缺少站场手段。
+    public sealed class VileBulwark : ZhijiCard
+    {
+        public VileBulwark() : base(1, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new BlockVar(5m, ValueProp.Move),
+            new DynamicVar("Per", 2m),
+            new DynamicVar("Cap", 10m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            // 格挡 5→7 由基类按 BlockVar +30% 自动成长；升级额外把层数加成上限 10→14。
+            if (DynamicVars.ContainsKey("Cap")) DynamicVars["Cap"].UpgradeValueBy(4m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            int stacks = 0;
+            try { stacks = Owner.Creature.GetPowerAmount<VileThingPower>(); } catch { }
+            int per = System.Math.Max(1, DV("Per", 2));
+            int bonus = System.Math.Min(DV("Cap", 10), stacks / per);
+            int block = DV("Block", 5) + bonus;
+            await CreatureCmd.GainBlock(Owner.Creature, block, ValueProp.Move, play, false);
+            ZLog.W("vile bulwark stacks=" + stacks + " bonus=" + bonus + " block=" + block);
+            Sync(ctx);
+        }
+    }
+
     /// 卑贱献祭：自伤换 3 层
     public sealed class VileOffering : ZhijiCard
     {

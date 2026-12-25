@@ -165,6 +165,7 @@ namespace Zhiji
                 C<UnboundRoar>(),
                 C<VileBrand>(),
                 C<VileWhisper>(),
+                C<VileBulwark>(),
                 C<VileOffering>(),
                 C<VileEnd>(),
                 C<VileReckoning>(),

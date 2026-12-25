@@ -207,6 +207,10 @@ case "${1:-}" in
         # 3.3.72：闪避流遗物「残影风铃」（每回合首次闪避成功抽 1）——发放 + 纯函数回合门控断言
         run_case relic_chime "relic:afterimage_chime" "afterimage chime granted" 30
         run_case chimetest   "t:chimetest" "t:chimetest has=True turn11=True again=False turn12=True" 30
+        # 3.3.73：卑贱流补强——新牌「卑贱壁垒」文案/升级变量 + HUD 卑贱提示纯函数
+        run_case give_bulwark "give:VILE_BULWARK" "debug give VILE_BULWARK ok=True" 30
+        run_case desc_bulwark "desc:VILE_BULWARK" "desc VILE_BULWARK up=.*vars=\[Block,Per,Cap\] text=.*每2层" 30
+        run_case vilehud    "t:vilehud" "t:vilehud zero=\[\] low=\[卑贱 4（额外回合 0/2）\] ready=\[卑贱 12（回合结束触发额外回合，已用 1/2）\] capped=\[卑贱 15（额外回合已用尽 2/2）\]" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

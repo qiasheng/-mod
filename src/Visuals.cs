@@ -363,7 +363,8 @@ namespace Zhiji
                 _statLabel.LabelSettings = ls;
                 _statLayer.AddChild(_statLabel);
                 _thoughtLabel = new Label();
-                _thoughtLabel.Position = new Vector2(18, 236);
+                // 3.3.73：HUD 在有卑贱层数时会多出第三行，心声标签下移避免与其重叠（地图上无 HUD，位置变化无影响）。
+                _thoughtLabel.Position = new Vector2(18, 272);
                 _thoughtLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
                 var lsT = new LabelSettings();
                 lsT.FontSize = 24;
@@ -727,6 +728,23 @@ namespace Zhiji
             return "";
         }
 
+        /// 卑贱流 HUD 提示（3.3.73）：HUD 与 t:vilehud 共用；卑贱层数 ≥10 时预告回合结束的额外回合，
+        /// 并把每场战斗 2 次的额外回合上限显示出来（此前只能悬停力量图标查看）。
+        public static string StatVileHint(int stacks, int extraUsed)
+        {
+            try
+            {
+                if (stacks < 0) stacks = 0;
+                if (extraUsed < 0) extraUsed = 0;
+                int cap = VileThingPower.ExtraTurnCapPerCombat;
+                if (stacks == 0 && extraUsed == 0) return "";
+                if (extraUsed >= cap) return "卑贱 " + stacks + "（额外回合已用尽 " + extraUsed + "/" + cap + "）";
+                if (stacks >= 10) return "卑贱 " + stacks + "（回合结束触发额外回合，已用 " + extraUsed + "/" + cap + "）";
+                return "卑贱 " + stacks + "（额外回合 " + extraUsed + "/" + cap + "）";
+            }
+            catch { return ""; }
+        }
+
         /// 每 0.25s 刷新一次：形态 / 搏动 / 饥饿 / 自助餐 / 收割
         public static void SyncStatPanel()
         {
@@ -798,6 +816,11 @@ namespace Zhiji
                     animCode = !ZhijiPrefs.AnimOn ? 0 : (ZhijiPrefs.AnimSpeed >= 2 ? 2 : 1);
                 }
                 catch { }
+                // 3.3.73（W4）：卑贱流资源在 HUD 可见——层数、本场已用额外回合、是否会在回合结束触发。
+                // 放在第二行之后的独立第三行，避免把已经很长的一行继续拉宽；无卑贱层数/额外回合时不显示。
+                int vileStacks = 0;
+                try { if (pl.Creature != null) vileStacks = pl.Creature.GetPowerAmount<VileThingPower>(); } catch { }
+                string vileHint = StatVileHint(vileStacks, z.VileExtraTurns);
                 int maxHpNow = 0;
                 try { if (pl.Creature != null) maxHpNow = (int)pl.Creature.MaxHp; } catch { }
                 // 3.3.70（W4）：核心形态规则可见化——幼年形态在 HUD 直接预告下次变身形态
@@ -821,6 +844,8 @@ namespace Zhiji
                     sig = sig * 31 + z.DefCount;
                     sig = sig * 31 + selfLoss;
                     sig = sig * 31 + dodgeP;
+                    sig = sig * 31 + vileStacks;
+                    sig = sig * 31 + z.VileExtraTurns;
                     sig = sig * 31 + animCode;
                     sig = sig * 31 + maxHpNow;
                     sig = sig * 31 + z.Debt;
@@ -841,6 +866,7 @@ namespace Zhiji
                         + "    闪避 " + dodgeP + "%";
                     if (animCode == 0) textS += "    变身演出 关";
                     else if (animCode == 2) textS += "    变身演出 2x";
+                    if (vileHint.Length > 0) textS += "\n" + vileHint;
                     _lastStatSig = sig;
                     _lastStatText = textS;
                 }

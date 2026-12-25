@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.72");
+                ZLog.W("entry build 3.3.73");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2707,6 +2707,17 @@ namespace Zhiji
                                     + "] red=[" + Visuals.StatFormHint(sR) + "]");
                             }
                             catch (Exception eHt2) { ZLog.W("t:hudtest fail " + eHt2.GetBaseException().Message); }
+                        }
+                        else if (which == "vilehud")
+                        {
+                            // 3.3.73（W4）：卑贱流 HUD 提示纯函数回归（层数/额外回合已用/上限/触发预告）
+                            try
+                            {
+                                ZLog.W("t:vilehud zero=[" + Visuals.StatVileHint(0, 0) + "] low=[" + Visuals.StatVileHint(4, 0)
+                                    + "] ready=[" + Visuals.StatVileHint(12, 1) + "] capped=[" + Visuals.StatVileHint(15, 2)
+                                    + "] used0=[" + Visuals.StatVileHint(0, 1) + "]");
+                            }
+                            catch (Exception eVh) { ZLog.W("t:vilehud fail " + eVh.GetBaseException().Message); }
                         }
                         else if (which == "dodgeinfo")
                         {
@@ -8723,6 +8734,8 @@ namespace Zhiji
                     {"vile_brand.description", "造成{Damage}点伤害，获得{Vile}层【[gold]卑贱之物[/gold]】。"},
                     {"vile_whisper.title", "卑贱低语"},
                     {"vile_whisper.description", "获得{Block}点格挡，获得{Vile}层【[gold]卑贱之物[/gold]】。"},
+                    {"vile_bulwark.title", "卑贱壁垒"},
+                    {"vile_bulwark.description", "获得{Block}点格挡；每{Per}层【[gold]卑贱之物[/gold]】额外获得 1 点格挡（至多 +{Cap}）。"},
                     {"vile_offering.title", "卑贱献祭"},
                     {"vile_offering.description", "失去{Hp}点生命，获得{Vile}层【[gold]卑贱之物[/gold]】。"},
                     {"vile_loop.title", "卑贱循环"},
