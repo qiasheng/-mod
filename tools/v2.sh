@@ -182,6 +182,12 @@ case "${1:-}" in
         run_case desc_mult  "desc:MULTIPLY_GUEST" "desc MULTIPLY_GUEST up=.*最大生命翻倍" 30
         run_case desc_res   "desc:BLOOD_RESONANCE" "desc BLOOD_RESONANCE up=.*对所有敌人" 30
         run_case desc_stack "desc:SUMMON_GUEST" "desc SUMMON_GUEST up=.*已有则叠加" 30
+        # 3.3.68：O-41 五张牌改为数值升级后的文案与变量回归
+        run_case desc_bite  "desc:RELENTLESS_BITE" "desc RELENTLESS_BITE up=.*vars=\[Hits\] text=造成 2 次伤害" 30
+        run_case desc_dine  "desc:DINE_TOGETHER" "desc DINE_TOGETHER up=.*vars=\[Pct\] text=.*其当前生命的 50%" 30
+        run_case desc_pounce "desc:FLESH_POUNCE" "desc FLESH_POUNCE up=.*vars=\[Cap\] text=.*失去至多 8 点生命" 30
+        run_case desc_claw  "desc:BLOOD_CLAW" "desc BLOOD_CLAW up=.*vars=\[Damage,Pct\] text=造成 5 点伤害.*最大生命的 25%" 30
+        run_case desc_sac   "desc:SACRIFICE_GUEST" "desc SACRIFICE_GUEST up=.*vars=\[Pct\] text=.*其当前生命的 50%" 30
         run_case perf       "t:perf"     "t:perf avg/max"   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30

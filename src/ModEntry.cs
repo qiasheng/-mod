@@ -728,7 +728,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.67");
+                ZLog.W("entry build 3.3.68");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -865,6 +865,7 @@ namespace Zhiji
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectButton", "Init", "ButtonInitPostfix");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectButton", "Select", "ButtonSelectPostfix");
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Unlocks.UnlockState", "get_Characters", "AfterUnlockCharacters");
+            TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Unlocks.UnlockState", "get_Relics", "AfterUnlockRelics");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen", "SelectCharacter", "ScreenSelectPostfix");
             TryAddFinalizer(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen", "SelectCharacter", "SelectFinalizer");
             TryAddFinalizer(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectButton", "Select", "SelectFinalizer");
@@ -1099,6 +1100,7 @@ namespace Zhiji
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Cards.NCard", "UpdatePortrait", "NCardPortraitPostfix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_DynamicDescription", "RelicDynamicDescPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_BigIcon", "RelicBigIconPrefix");
+            TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_Pool", "RelicPoolPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.CardModel", "IsValidTarget", "IsValidTargetPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NCardPlay", "TryPlayCard", "TryPlayCardPrefix");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Models.AncientEventModel", "GenerateInitialOptionsWrapper", "AncientOptionsPostfix");
@@ -3252,6 +3254,57 @@ namespace Zhiji
                     }
                     catch (Exception eRl) { ZLog.W("relics fail " + eRl.GetBaseException().Message); }
                 }
+                if (cmd && (cmdText == "inspectrelic" || cmdText.StartsWith("inspectrelic:")))
+                {
+                    // 3.3.68（O-34 测试台）：打开原版遗物详情页（NInspectRelicScreen），走与顶栏遗物点击相同的 Open 路径，
+                    // 用于无头会话截图核对 RelicBigIcon 的本地大图/128 回退。参数可选：遗物 ID 片段（如 RED_GOD_HEART）。
+                    try
+                    {
+                        var plIR = DebugPlayer();
+                        if (plIR == null || plIR.Relics == null || plIR.Relics.Count == 0) ZLog.W("inspectrelic: no relics");
+                        else
+                        {
+                            string wantIR = cmdText.StartsWith("inspectrelic:") ? cmdText.Substring(13).Trim().ToUpperInvariant() : "";
+                            var listIR = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.RelicModel>();
+                            foreach (var rIR in plIR.Relics) listIR.Add(rIR);
+                            var pickIR = listIR[listIR.Count - 1];
+                            if (!string.IsNullOrEmpty(wantIR))
+                                foreach (var rIR in listIR)
+                                    if (rIR.Id.Entry.ToUpperInvariant().Contains(wantIR)) { pickIR = rIR; break; }
+                            var ngIR = MegaCrit.Sts2.Core.Nodes.NGame.Instance;
+                            if (ngIR == null) ZLog.W("inspectrelic: no NGame");
+                            else
+                            {
+                                ngIR.GetInspectRelicScreen().Open(listIR, pickIR);
+                                ZLog.W("inspectrelic opened " + pickIR.Id.Entry + " n=" + listIR.Count);
+                            }
+                        }
+                    }
+                    catch (Exception eIR)
+                    {
+                        string stIR = "";
+                        try { var linesIR = (eIR.GetBaseException().StackTrace ?? "").Split('\n'); if (linesIR.Length > 0) stIR = linesIR[0].Trim(); } catch { }
+                        ZLog.W("inspectrelic fail " + eIR.GetBaseException().Message + (stIR.Length > 0 ? " @ " + stIR : ""));
+                    }
+                }
+                if (cmd && cmdText == "savequit")
+                {
+                    // 3.3.68（O-35 测试台）：等价于暂停菜单「保存并退出」——只调用原版 ReturnToMainMenu；
+                    // 存档由游戏在上一个检查点写入（战斗结束/进房时），本命令不额外写盘。
+                    try
+                    {
+                        var ngSQ = MegaCrit.Sts2.Core.Nodes.NGame.Instance;
+                        if (ngSQ == null) ZLog.W("savequit: no NGame");
+                        else
+                        {
+                            ZLog.W("savequit: ReturnToMainMenu");
+                            var tSQ = ngSQ.ReturnToMainMenu();
+                            if (tSQ != null) _ = tSQ.ContinueWith(x => ZLog.W("savequit done status=" + x.Status
+                                + (x.Exception != null ? (" err=" + x.Exception.GetBaseException().Message) : "")));
+                        }
+                    }
+                    catch (Exception eSQ) { ZLog.W("savequit fail " + eSQ.GetBaseException().Message); }
+                }
                 if (cmd && cmdText == "enchcheck")
                 {
                     try
@@ -4651,6 +4704,9 @@ namespace Zhiji
 
         public static bool RelicIconPrefix(MegaCrit.Sts2.Core.Models.RelicModel __instance, ref Godot.Texture2D __result)
             => CharPatches.RelicIcon(__instance, ref __result);
+
+        public static bool RelicPoolPrefix(MegaCrit.Sts2.Core.Models.RelicModel __instance, ref MegaCrit.Sts2.Core.Models.RelicPoolModel __result)
+            => CharPatches.RelicPool(__instance, ref __result);
 
         // 把会造成卡死的 ToyBox（巨大扭蛋）从先古事件选项里剔除
         public static void AncientOptionsPostfix(ref System.Collections.Generic.IReadOnlyList<MegaCrit.Sts2.Core.Events.EventOption> __result)
@@ -7671,6 +7727,26 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("unlock chars fail " + e.Message); }
         }
 
+        // 3.3.68（O-34 验证时新发现）：红神之心/失控之心是事件遗物，不在任何 RelicPool 的 AllRelics 里，
+        // 因而也不在 UnlockState.Relics 中；原版遗物详情页（NInspectRelicScreen）对“不在解锁集合”的遗物
+        // 一律显示 Locked，即使玩家已经持有。把两件事件遗物并入解锁集合（它们本来就没有时间线解锁门槛；
+        // 是否已见仍由 DiscoveredRelics 决定，未见过会显示 Undiscovered 而不是 Locked）。
+        public static void AfterUnlockRelics(ref IEnumerable<RelicModel> __result)
+        {
+            try
+            {
+                var list = __result != null ? new List<RelicModel>(__result) : new List<RelicModel>();
+                bool changed = false;
+                foreach (var r in new RelicModel[] { ModelDb.Relic<RedGodHeart>(), ModelDb.Relic<UnboundHeart>() })
+                {
+                    if (r == null) continue;
+                    if (!list.Any(x => x != null && x.Id == r.Id)) { list.Add(r); changed = true; }
+                }
+                if (changed) __result = list;
+            }
+            catch (Exception e) { ZLog.W("unlock relics fail " + e.Message); }
+        }
+
         static bool _loggedChars;
 
         public static void AfterAllCharacters(ref IEnumerable<CharacterModel> __result)
@@ -8562,7 +8638,7 @@ namespace Zhiji
                     {"feed_guest.title", "喂食"},
                     {"feed_guest.description", "【[gold]血肉[/gold]】获得 {Hp} 点最大生命与等量生命；你获得 2 点[gold]自助餐[/gold]并压 6 点[gold]饥饿[/gold]；手牌中的【万灵盛宴】费用 -1。"},
                     {"dine_together.title", "共餐"},
-                    {"dine_together.description", "【[gold]血肉[/gold]】发动一次攻击（伤害 = 其当前生命的一半）；你回复伤害的一半。"},
+                    {"dine_together.description", "【[gold]血肉[/gold]】发动一次攻击（伤害 = 其当前生命的 {Pct}%）；你回复伤害的一半。"},
                     {"dodge_instinct.title", "疾影"},
                     {"dodge_instinct.description", "获得 {Pct}% 闪避概率（本场战斗）。"},
                     {"red_god_heart.title", "红神之心"},
@@ -8576,11 +8652,11 @@ namespace Zhiji
                     {"dismember.title", "断肢"},
                     {"dismember.description", "[gold]血肉[/gold]失去 4 点生命（至少留 1），抽 {Draw} 张牌；若因此死亡则再多抽 1 张。"},
                     {"flesh_pounce.title", "扑击"},
-                    {"flesh_pounce.description", "[gold]血肉[/gold]失去至多 8 点生命，对目标造成失去量 2 倍的伤害。"},
+                    {"flesh_pounce.description", "[gold]血肉[/gold]失去至多 {Cap} 点生命，对目标造成失去量 2 倍的伤害。"},
                     {"relentless_bite.title", "连咬"},
-                    {"relentless_bite.description", "造成两次伤害，每次为[gold]血肉[/gold]最大生命的 1/5（至少 3）。"},
+                    {"relentless_bite.description", "造成 {Hits} 次伤害，每次为[gold]血肉[/gold]最大生命的 1/5（至少 3）。"},
                     {"blood_claw.title", "血爪"},
-                    {"blood_claw.description", "造成 5 点伤害，附加[gold]流血[/gold]，数值为[gold]血肉[/gold]最大生命的 1/4。"},
+                    {"blood_claw.description", "造成 {Damage} 点伤害，附加[gold]流血[/gold]，数值为[gold]血肉[/gold]最大生命的 {Pct}%。"},
                     {"command_guest.title", "号令"},
                     {"command_guest.description", "获得 {Stacks} 层【号令】：每回合开始，[gold]血肉[/gold]自动攻击（每层一次，每次造成其最大生命 1/4 的伤害）。"},
                     {"dodge_step.title", "侧步"},
@@ -8606,7 +8682,7 @@ namespace Zhiji
                     {"lullaby_guest.title", "哄睡"},
                     {"lullaby_guest.description", "【[gold]血肉[/gold]】回复至满血；抽 1 张牌。"},
                     {"sacrifice_guest.title", "献祭"},
-                    {"sacrifice_guest.description", "令【[gold]血肉[/gold]】失去一半生命（若在场），对全体敌人造成等同其失去生命值的伤害（至少 10），回复 6 点生命。"},
+                    {"sacrifice_guest.description", "令【[gold]血肉[/gold]】失去其当前生命的 {Pct}%（若在场），对全体敌人造成等同其失去生命值的伤害（至少 10），回复 6 点生命。"},
                     {"blood_repay.title", "血偿壁垒"},
                     {"blood_repay.description", "获得等同于目标[gold]流血[/gold]层数的格挡（至少3，最多{Max}）。"},
                     {"blood_spike.title", "血刺"},
@@ -8775,7 +8851,37 @@ namespace Zhiji
                     {"endless_plate.description", "变身时额外获得 6 点[gold]自助餐[/gold]。"},
                     {"crimson_stage.title", "血色舞台"},
                     {"crimson_stage.description", "[gold]自助餐[/gold]增伤+1且无消耗上限。\n变身后每回合结束失去4点生命。"},
-                    {"crimson_stage.flavor", "幕布落下之前，没有人可以退场。"}
+                    {"crimson_stage.flavor", "幕布落下之前，没有人可以退场。"},
+                    // 3.3.68（O-34 验证时新发现）：原版 NInspectRelicScreen 会读取当前牌堆/收藏中每件遗物的
+                    // {id}.flavor；此前 29 件遗物只有 2 条 flavor，其余打开详情页会抛 KeyNotFound 并中断渲染。
+                    // 补齐 27 条自有文案（纯文本，不动美术）。
+                    {"blood_goblet.flavor", "杯子从不空着——只要对面还在流血。"},
+                    {"carving_knife.flavor", "切得薄一点，疼得久一点。"},
+                    {"endless_plate.flavor", "盘子是空的，胃口不是。"},
+                    {"golden_shroud.flavor", "金线缝住的东西，比皮肤更难脱下。"},
+                    {"bleed_board.flavor", "每一刀都要过秤。"},
+                    {"crimson_cradle.flavor", "它不哄孩子，它哄饿。"},
+                    {"blood_nail.flavor", "第一滴血，总得钉在墙上。"},
+                    {"crimson_visor.flavor", "戴上它，你就成了品牌的一部分。"},
+                    {"blood_hourglass.flavor", "沙漏漏下的不是沙，是别人的血。"},
+                    {"war_sigil.flavor", "战报上只写两个字：吃掉。"},
+                    {"guard_sigil.flavor", "守住这张嘴，才能守住下一顿。"},
+                    {"balance_sigil.flavor", "两边一样重，才压得住秤。"},
+                    {"ration_bag.flavor", "出远门前，先把自己喂饱。"},
+                    {"old_scythe.flavor", "上一季的收成，还挂在墙上。"},
+                    {"reapstone.flavor", "割过的，总会留下一点根。"},
+                    {"stigmata.flavor", "疼是留存率，血是转化率。"},
+                    {"blood_funnel.flavor", "第一口，要趁热。"},
+                    {"black_napkin.flavor", "把嘴擦干净，没人知道你吃过什么。"},
+                    {"vile_crown.flavor", "戴上它，你就欠了所有人一个合同。"},
+                    {"vile_watch.flavor", "每一秒，都有人在替你签字。"},
+                    {"vile_purse.flavor", "钱袋里装的不是钱，是别人的名字。"},
+                    {"hunger_bell.flavor", "钟一响，饥饿就准时上班。"},
+                    {"sated_stomach.flavor", "吃饱了，才有力气继续饿。"},
+                    {"shadow_cloak.flavor", "影子比你先一步躲开。"},
+                    {"dinner_bell.flavor", "开饭了——至于谁吃谁，另说。"},
+                    {"red_god_heart.flavor", "它跳一下，就有人多饿一分。"},
+                    {"unbound_heart.flavor", "合同撕了，渴望还在。"}
                 };
                 case "zhiji_powers": return new Dictionary<string, string>
                 {

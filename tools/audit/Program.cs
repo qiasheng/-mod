@@ -202,14 +202,17 @@ class Program
         var relicsLoc = Build("relics");
         var powersLoc = Build("powers");
         var relicMissList = new List<string>();
+        var relicFlavorMissList = new List<string>();
         var powerMissList = new List<string>();
         foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t)).OrderBy(t => t.Name))
         {
             if (!relicsLoc.ContainsKey(Snake(t.Name) + ".description")) relicMissList.Add(t.Name);
+            // 3.3.68（O-34）：原版遗物详情页会读 {id}.flavor；缺失会在运行期抛 KeyNotFound 并中断渲染。
+            if (!relicsLoc.ContainsKey(Snake(t.Name) + ".flavor")) relicFlavorMissList.Add(t.Name);
         }
         foreach (var t in asm.GetTypes().Where(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t)).OrderBy(t => t.Name))
             if (!powersLoc.ContainsKey(Snake(t.Name) + ".description")) powerMissList.Add(t.Name);
-        Console.WriteLine($"COVER relicsMissing={relicMissList.Count} [{string.Join(",", relicMissList)}] powersMissing={powerMissList.Count} [{string.Join(",", powerMissList)}]");
+        Console.WriteLine($"COVER relicsMissing={relicMissList.Count} [{string.Join(",", relicMissList)}] relicsFlavorMissing={relicFlavorMissList.Count} [{string.Join(",", relicFlavorMissList)}] powersMissing={powerMissList.Count} [{string.Join(",", powerMissList)}]");
         int relicCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t));
         int powerCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t));
         Console.WriteLine($"COUNTS cards={cardTypes.Count} relics={relicCount} powers={powerCount}");
@@ -254,7 +257,7 @@ class Program
         foreach (var g in dup) Console.WriteLine("DUP " + g.Key + " -> " + string.Join(",", g.Select(x => x.id)));
         Console.WriteLine("VERSION=" + typeof(Zhiji.ZhijiPatcher).Assembly.GetName().Version);
 
-        bool fail = missTitle + missDesc + missVar + upFail + idConflicts > 0 || errors.Count > 0 || dup.Any();
+        bool fail = missTitle + missDesc + missVar + upFail + idConflicts + relicFlavorMissList.Count > 0 || errors.Count > 0 || dup.Any();
         Environment.ExitCode = fail ? 1 : 0;
     }
 

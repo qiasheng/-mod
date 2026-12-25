@@ -2411,15 +2411,22 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class DineTogether : ZhijiCard
     {
         public DineTogether() : base(2, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
+        // 3.3.68（O-41）：升级改为伤害/回复比例 50%→60%（原为降 1 费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Pct", 50m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Pct")) DynamicVars["Pct"].UpgradeValueBy(10m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             int hp = OstyAlive ? (int)Owner.Osty.CurrentHp : 0;
-            int dmg = System.Math.Max(4, hp / 2);
+            int pct = DV("Pct", 50);
+            int dmg = System.Math.Max(4, hp * pct / 100);
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
             int heal = System.Math.Max(1, dmg / 2);
             await CreatureCmd.Heal(Owner.Creature, heal, true);
-            ZLog.W("dine together hp=" + hp + " dmg=" + dmg + " heal=" + heal);
+            ZLog.W("dine together hp=" + hp + " pct=" + pct + " dmg=" + dmg + " heal=" + heal);
             Sync(ctx);
         }
     }
@@ -2429,31 +2436,45 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class FleshPounce : ZhijiCard
     {
         public FleshPounce() : base(1, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) { }
+        // 3.3.68（O-41）：升级改为失去上限 8→12（原为降 1 费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Cap", 8m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Cap")) DynamicVars["Cap"].UpgradeValueBy(4m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             int cur = OstyAlive ? (int)Owner.Osty.CurrentHp : 0;
-            int spend = System.Math.Min(8, System.Math.Max(0, cur - 1));
+            int cap = DV("Cap", 8);
+            int spend = System.Math.Min(cap, System.Math.Max(0, cur - 1));
             if (spend > 0) { try { Owner.Osty.LoseHpInternal(spend); } catch { } }
             int dmg = System.Math.Max(4, spend * 2);
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
-            ZLog.W("pounce spend=" + spend + " dmg=" + dmg);
+            ZLog.W("pounce spend=" + spend + " cap=" + cap + " dmg=" + dmg);
             Sync(ctx);
         }
     }
 
-    /// 连咬：两次基于最大生命的攻击
+    /// 连咬：多次基于最大生命的攻击
     public sealed class RelentlessBite : ZhijiCard
     {
         public RelentlessBite() : base(1, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
+        // 3.3.68（O-41）：升级改为 +1 次咬击（2→3 次，原为降 1 费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Hits", 2m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Hits")) DynamicVars["Hits"].UpgradeValueBy(1m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
             int maxHp = OstyAlive ? (int)Owner.Osty.MaxHp : 0;
             int dmg = System.Math.Max(3, maxHp / 5);
-            await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
-            await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
-            ZLog.W("relentless bite maxHp=" + maxHp + " dmg=" + dmg);
+            int hits = System.Math.Max(1, System.Math.Min(5, DV("Hits", 2)));
+            for (int i = 0; i < hits; i++)
+                await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
+            ZLog.W("relentless bite maxHp=" + maxHp + " dmg=" + dmg + " hits=" + hits);
             Sync(ctx);
         }
     }
@@ -2462,14 +2483,26 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     public sealed class BloodClaw : ZhijiCard
     {
         public BloodClaw() : base(2, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy) { }
+        // 3.3.68（O-41）：升级改为伤害 5→7（DamageVar 自动 +35%）且流血比例 25%→35%（原为降 1 费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DamageVar(5m, ValueProp.Move),
+            new DynamicVar("Pct", 25m)
+        };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Pct")) DynamicVars["Pct"].UpgradeValueBy(10m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            await Hit(ctx, play, play.Target, ScaleDamage(5, play.Target), "vfx/vfx_attack_slash");
+            int dmg = DV("Damage", 5);
+            await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
             int maxHp = OstyAlive ? (int)Owner.Osty.MaxHp : 0;
-            int bleed = System.Math.Max(2, maxHp / 4);
+            int pct = DV("Pct", 25);
+            int bleed = System.Math.Max(2, maxHp * pct / 100);
             await ApplyBleed(ctx, play.Target, bleed);
-            ZLog.W("blood claw maxHp=" + maxHp + " bleed=" + bleed);
+            ZLog.W("blood claw maxHp=" + maxHp + " dmg=" + dmg + " pct=" + pct + " bleed=" + bleed);
             Sync(ctx);
         }
     }
@@ -2581,17 +2614,24 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 献祭：杀死一个肉块，全屏伤害并回血
+    /// 献祭：让血肉失去当前生命的一部分，对全体造成等量伤害并回血
     public sealed class SacrificeGuest : ZhijiCard
     {
         public SacrificeGuest() : base(1, CardType.Skill, CardRarity.Common, TargetType.AllEnemies) { }
+        // 3.3.68（O-41）：升级改为失去/伤害比例 50%→60%（原为降 1 费）
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Pct", 50m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Pct")) DynamicVars["Pct"].UpgradeValueBy(10m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
+            int pct = DV("Pct", 50);
             int lost = 0;
             if (OstyAlive)
             {
-                lost = System.Math.Max(0, (int)Owner.Osty.CurrentHp / 2);
+                lost = System.Math.Max(0, (int)Owner.Osty.CurrentHp * pct / 100);
                 try { Owner.Osty.LoseHpInternal(lost); } catch { }
             }
             int aoe = System.Math.Max(10, lost);
@@ -2600,7 +2640,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
                 foreach (var e in cs.Enemies)
                     if (e != null && !e.IsDead) e.LoseHpInternal(aoe);
             await CreatureCmd.Heal(Owner.Creature, 6, true);
-            ZLog.W("sacrifice guest: lost=" + lost + " aoe=" + aoe + " heal 6");
+            ZLog.W("sacrifice guest: pct=" + pct + " lost=" + lost + " aoe=" + aoe + " heal 6");
             Sync(ctx);
         }
     }

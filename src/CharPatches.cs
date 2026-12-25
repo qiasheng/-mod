@@ -425,6 +425,24 @@ namespace Zhiji
             catch { return true; }
         }
 
+        // 3.3.68（O-45）：红神之心/失控之心是事件遗物，不在任何 RelicPool 的 AllRelics 中，原版
+        // RelicModel.Pool => ModelDb.AllRelicPools.First(p => p.AllRelicIds.Contains(Id)) 会对它们抛
+        // “Sequence contains no matching element”。EnergyIconHelper.GetPrefix（遗物详情/提示动态描述）和
+        // 其它需要 Pool 的路径都会踩到。把两件事件遗物归到吱咿遗物池，只影响能量图标前缀与池查询，
+        // 不会让它们进奖励/商店（池的 AllRelics 不含它们，Random 池仍不会生成）。
+        public static bool RelicPool(MegaCrit.Sts2.Core.Models.RelicModel __instance, ref MegaCrit.Sts2.Core.Models.RelicPoolModel __result)
+        {
+            try
+            {
+                if (!(__instance is RedGodHeart) && !(__instance is UnboundHeart)) return true;
+                var pool = ModelDb.RelicPool<ZhijiRelicPool>();
+                if (pool == null) return true;
+                __result = pool;
+                return false;
+            }
+            catch { return true; }
+        }
+
         // 卡图：优先用 mod 自带贴图
         static readonly System.Collections.Generic.HashSet<string> _noArtIds = new System.Collections.Generic.HashSet<string>();
 
