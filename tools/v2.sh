@@ -257,6 +257,8 @@ case "${1:-}" in
         run_case capsulecheck "t:capsulecheck" "t:capsulecheck strike=ZHIJI_STRIKE defend=ZHIJI_DEFEND" 30
         run_case startdeck "t:startdeck" "t:startdeck n=12 strike=3 defend=3 " 30
         run_case reliccheck "t:reliccheck" "t:reliccheck flesh=Starter poolCommon=8 poolUncommon=11 poolRare=9 poolStarter=1" 30
+        # 3.3.89（第 32 轮）：旧档迁移——铁甲基础牌/旧 Brace → 自有牌，抓取袋 FleshStilts 清理（读档时迁移，新档为零操作）
+        run_case legacy "t:legacy" "t:legacy total=12 oldBasics=0 oldBrace=0 nonZhiji=0 zhijiStrike=3 zhijiDefend=3 zhijiBrace=1 playerBagFlesh=False sharedBagFlesh=False" 30
         run_case give_summon "give:SUMMON_GUEST" "debug give SUMMON_GUEST ok=True" 30
         run_case play_summon "play:SUMMON_GUEST" "cpldone SUMMON_GUEST " 120
         run_case ostyname "t:ostyname" "t:ostyname name=血肉 log=血肉 heart=False vassal=False" 30

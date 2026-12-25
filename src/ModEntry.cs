@@ -771,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.88");
+                ZLog.W("entry build 3.3.89");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1183,6 +1183,7 @@ namespace Zhiji
             {
                 MegaCrit.Sts2.Core.Runs.RunManager.Instance.RunStarted += st2 =>
                 {
+                    try { MigrateLegacyRun(st2); } catch (Exception eM) { ZLog.W("legacy migrate fail " + eM.GetBaseException().Message); }
                     try { if (st2 != null && st2.Players != null && st2.Players.Count > 0) Visuals.ShowDifficultyToggle(st2.Players[0]); } catch { }
                     try { Visuals.ResetTransformCount(); } catch { }
                     try { ZhijiPrefs.Load(); RefreshForceHatchCache(); ZLog.W("force hatch cache=" + _forceHatchCached); }
@@ -3585,6 +3586,47 @@ namespace Zhiji
                     }
                     catch (Exception eRC2) { ZLog.W("t:reliccheck fail " + eRC2.GetBaseException().Message); }
                 }
+                if (cmd && cmdText == "t:legacy")
+                {
+                    // 3.3.89：核对旧档迁移结果（旧基础牌/旧 Brace/非吱咿牌/抓取袋残留 FleshStilts/重复血肉高跷）
+                    try
+                    {
+                        var plL = DebugPlayer();
+                        if (plL == null || plL.Deck == null) ZLog.W("t:legacy no player");
+                        else
+                        {
+                            int totalL = 0, oldBasicsL = 0, oldBraceL = 0, nonZhijiL = 0;
+                            int zsL = 0, zdL = 0, zbL = 0;
+                            foreach (var cL in plL.Deck.Cards)
+                            {
+                                if (cL == null) continue;
+                                totalL++;
+                                string eL = cL.Id.Entry;
+                                if (eL == "STRIKE_IRONCLAD" || eL == "DEFEND_IRONCLAD") oldBasicsL++;
+                                else if (eL == "BRACE" && cL.Id.Category == "CARD") oldBraceL++;
+                                if (eL == "ZHIJI_STRIKE") zsL++;
+                                if (eL == "ZHIJI_DEFEND") zdL++;
+                                if (eL == "ZHIJI_BRACE") zbL++;
+                                if (!(cL is ZhijiCard)) nonZhijiL++;
+                            }
+                            int fleshL = 0;
+                            try { foreach (var rL in plL.Relics) if (rL is FleshStilts) fleshL++; } catch { }
+                            bool pbL = false, sbL = false;
+                            try
+                            {
+                                var fsL = MegaCrit.Sts2.Core.Models.ModelDb.Relic<FleshStilts>();
+                                if (fsL != null && plL.RelicGrabBag != null) pbL = plL.RelicGrabBag.Contains(fsL);
+                                var rsL = plL.RunState;
+                                if (fsL != null && rsL != null && rsL.SharedRelicGrabBag != null) sbL = rsL.SharedRelicGrabBag.Contains(fsL);
+                            }
+                            catch { }
+                            ZLog.W("t:legacy total=" + totalL + " oldBasics=" + oldBasicsL + " oldBrace=" + oldBraceL
+                                + " nonZhiji=" + nonZhijiL + " zhijiStrike=" + zsL + " zhijiDefend=" + zdL + " zhijiBrace=" + zbL
+                                + " playerBagFlesh=" + pbL + " sharedBagFlesh=" + sbL + " fleshRelics=" + fleshL);
+                        }
+                    }
+                    catch (Exception eL2) { ZLog.W("t:legacy fail " + eL2.GetBaseException().Message); }
+                }
                 if (cmd && cmdText == "t:startdeck")
                 {
                     // 3.3.86：核对新局初始牌组（新档 3 张自有打击 + 3 张自有防御；旧档仍保留铁甲基础牌）
@@ -4046,6 +4088,25 @@ namespace Zhiji
                         }
                     }
                     catch (Exception eSQ) { ZLog.W("savequit fail " + eSQ.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "t:forcesave")
+                {
+                    // 3.3.89（测试台）：强制写一次 current_run.save（等价于真实地图节点/事件检查点），
+                    // 用于验证旧档迁移/局内标记是否真正落盘（savequit 本身只回主菜单，不保证写盘）。
+                    try
+                    {
+                        var smFS = MegaCrit.Sts2.Core.Saves.SaveManager.Instance;
+                        if (smFS == null) ZLog.W("t:forcesave: no SaveManager");
+                        else
+                        {
+                            var tFS = smFS.SaveRun(null);
+                            if (tFS == null) ZLog.W("t:forcesave: null task");
+                            else _ = tFS.ContinueWith(x => ZLog.W("t:forcesave done status=" + x.Status
+                                + (x.Exception != null ? (" err=" + x.Exception.GetBaseException().Message) : "")));
+                            ZLog.W("t:forcesave fired");
+                        }
+                    }
+                    catch (Exception eFS) { ZLog.W("t:forcesave fail " + eFS.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "enchcheck")
                 {
@@ -5291,6 +5352,119 @@ namespace Zhiji
                 ZLog.W("run setup deck n=" + n + " [" + sb.ToString().Trim() + "]");
             }
             catch (Exception e) { ZLog.W("run setup postfix fail " + e.Message); }
+        }
+
+        // 3.3.89：旧档迁移（新局与读档都会触发 RunStarted；新局没有旧 ID，全部为 0 操作）。
+        // ① 旧档牌组：3.3.86 前的铁甲基础牌 → 自有 ZHIJI_STRIKE/ZHIJI_DEFEND；
+        //    3.3.61 更名前的 CARD.BRACE（当时吱咿的 Brace 也用这个 ID）→ ZHIJI_BRACE。
+        //    通过 SerializableCard 重新构造，保留升级等级、附魔与 FloorAddedToDeck；不迁移其它旧铁甲牌
+        //    （旧档已拥有的那 22 张牌仍可使用，避免无依据地换牌）。
+        // ② 抓取袋：3.3.86 前 FleshStilts 是 Rare，会留在播放器/共享 RelicGrabBag 中被再次抽出；清掉。
+        // ③ 旧档若已重复持有 FleshStilts：只保留一件，把各副本的 ZhijiRunFlags 合并，避免局内标记丢失。
+        static void MigrateLegacyRun(MegaCrit.Sts2.Core.Runs.RunState state)
+        {
+            if (state == null || state.Players == null) return;
+            int nCards = 0, nBags = 0, nDup = 0;
+            FleshStilts flesh = null;
+            try { flesh = MegaCrit.Sts2.Core.Models.ModelDb.Relic<FleshStilts>(); } catch { }
+            foreach (var pl in state.Players)
+            {
+                if (pl == null) continue;
+                try
+                {
+                    if (pl.Deck != null)
+                    {
+                        var snap = new System.Collections.Generic.List<CardModel>();
+                        foreach (var c in pl.Deck.Cards) if (c != null) snap.Add(c);
+                        foreach (var old in snap)
+                        {
+                            if (old == null) continue;
+                            string target = LegacyCardTarget(old.Id);
+                            if (target == null) continue;
+                            int at = -1;
+                            var cards = pl.Deck.Cards;
+                            for (int i = 0; i < cards.Count; i++) if (object.ReferenceEquals(cards[i], old)) { at = i; break; }
+                            if (at < 0) continue;
+                            CardModel neu = null;
+                            try
+                            {
+                                var sc = old.ToSerializable();
+                                sc.Id = new ModelId("CARD", target);
+                                neu = CardModel.FromSerializable(sc);
+                            }
+                            catch (Exception e1) { ZLog.W("legacy migrate card build fail " + old.Id.Entry + " -> " + target + " : " + e1.GetBaseException().Message); }
+                            if (neu == null) continue;
+                            try
+                            {
+                                state.AddCard(neu, pl);
+                                pl.Deck.AddInternal(neu, at, true);
+                                pl.Deck.RemoveInternal(old, true);
+                                state.RemoveCard(old);
+                                nCards++;
+                                ZLog.W("legacy migrate: " + old.Id.Entry + " -> " + neu.Id.Entry + " up=" + neu.CurrentUpgradeLevel
+                                    + (neu.Enchantment != null ? " ench=" + neu.Enchantment.Id.Entry : ""));
+                            }
+                            catch (Exception e2) { ZLog.W("legacy migrate card swap fail " + old.Id.Entry + " : " + e2.GetBaseException().Message); }
+                        }
+                    }
+                }
+                catch (Exception eD) { ZLog.W("legacy migrate deck fail " + eD.GetBaseException().Message); }
+                try
+                {
+                    if (flesh != null && pl.RelicGrabBag != null && pl.RelicGrabBag.Contains(flesh))
+                    {
+                        pl.RelicGrabBag.Remove(flesh);
+                        nBags++;
+                        ZLog.W("legacy migrate: removed FLESH_STILTS from player relic grab bag");
+                    }
+                }
+                catch (Exception eB1) { ZLog.W("legacy migrate player bag fail " + eB1.GetBaseException().Message); }
+                try
+                {
+                    if (flesh != null && state.SharedRelicGrabBag != null && state.SharedRelicGrabBag.Contains(flesh))
+                    {
+                        state.SharedRelicGrabBag.Remove(flesh);
+                        nBags++;
+                        ZLog.W("legacy migrate: removed FLESH_STILTS from shared relic grab bag");
+                    }
+                }
+                catch (Exception eB2) { ZLog.W("legacy migrate shared bag fail " + eB2.GetBaseException().Message); }
+                try
+                {
+                    var copies = new System.Collections.Generic.List<FleshStilts>();
+                    if (pl.Relics != null) foreach (var r in pl.Relics) if (r is FleshStilts fs) copies.Add(fs);
+                    if (copies.Count > 1)
+                    {
+                        int merged = 0;
+                        foreach (var c in copies) merged |= c.ZhijiRunFlags;
+                        FleshStilts keep = copies[0];
+                        foreach (var c in copies) if (c.ZhijiRunFlags != 0) { keep = c; break; }
+                        keep.ZhijiRunFlags = merged;
+                        int removed = 0;
+                        foreach (var c in copies)
+                        {
+                            if (object.ReferenceEquals(c, keep)) continue;
+                            try { pl.RemoveRelicInternal(c, true); removed++; nDup++; }
+                            catch (Exception eR) { ZLog.W("legacy migrate dup relic remove fail " + eR.GetBaseException().Message); }
+                        }
+                        ZLog.W("legacy migrate: duplicate FLESH_STILTS removed=" + removed + " keptFlags=" + merged);
+                    }
+                }
+                catch (Exception eDup) { ZLog.W("legacy migrate dup relic fail " + eDup.GetBaseException().Message); }
+            }
+            ZLog.W("legacy migrate done cards=" + nCards + " bags=" + nBags + " dupRelics=" + nDup);
+        }
+
+        static string LegacyCardTarget(ModelId id)
+        {
+            if (id == null || id.Category != "CARD") return null;
+            switch (id.Entry)
+            {
+                case "STRIKE_IRONCLAD": return "ZHIJI_STRIKE";
+                case "DEFEND_IRONCLAD": return "ZHIJI_DEFEND";
+                case "BRACE": return "ZHIJI_BRACE";
+                default: return null;
+            }
         }
 
         public static void CharMaxAscensionPostfix(object __instance, ref int __result)
