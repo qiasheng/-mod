@@ -340,3 +340,28 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 8 件 noBig 遗物（DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）的 512 大图与 `RelicBigIcon` 详情页实机截图（O-34 仍未关闭）；新卡文本在奖励/商店节点的实际排版仍未截到。
 - 血刺的 `{Vuln}` 易伤词条与撕扯的抽牌文本在卡面小字号下的可读性仍需 V3 实机确认；若排版溢出，再调整 Loc 折行。
+
+## 13. 第 9 轮（2026-12-25，3.3.67）：本轮无美术资源改动，验证召唤/能力文案与词条
+
+### 13.1 资源范围
+
+- **没有新增、修改、删除** `pkg/zhiji/art/` 下的任何文件，也没有改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`；本轮只有 `Cards.cs`/`ModEntry.cs`/`Events.cs`/`State.cs`/`Powers.cs` 的代码与 Loc 文案改动。
+- 数量不变（本轮结束实测）：根级文件 **271**、根级 PNG **270**、`_up` PNG **95**、整个 `art/` **874**；V1 `ART files=271 cards=95 baseOwn=95 baseFallback=0 baseMissing=0 upOwn=95 upFallback=0 upMissing=0`、`RELICART mapped=29 missing=0 noBig=8`。
+- 无备份需求（无覆盖）；未产生新的 `/home/firefly/zhiji-art-backup/` 文件。`Cards.cs` 中“最多 30”等注释仅为源码注释，不影响卡图。
+
+### 13.2 文案/词条验证（V2，最终构建 r9c）
+
+- `desc:COMMAND_GUEST` 基础：`获得 1 层【号令】：每回合开始，[gold]血肉[/gold]自动攻击（每层一次，每次造成其最大生命 1/4 的伤害）。`；升级 `desc COMMAND_GUEST up=True`：`获得 2 层【号令】…`（r9b 验证）。
+- `desc:LEFTOVER_USE` 基础：`获得 1 层【残渣利用】：血肉每次死亡时，每层回复 6 点生命并获得 3 点自助餐。`；升级显示 `2 层`（r9b）。
+- `desc:BLOOD_RESONANCE`：`获得 1 层【血神共鸣】：每回合开始，血肉对所有敌人造成其最大生命 1/5 的伤害（每层一次）。`
+- `desc:MULTIPLY_GUEST`：`若【血肉】在场：其最大生命翻倍（不超过上限），并回复增加的生命（至少 10 点）；你获得 3 点自助餐。 / 否则撕下一块血肉（失去 2 点生命）召唤它：生命 = 12 + 自助餐/2（上限 50）。 / 手牌中的【万灵盛宴】费用 -1。`
+- `desc:SUMMON_GUEST`：`召唤【血肉】：生命 12，已有则叠加；它替你挨打并每回合咬敌人 3 点（开饭铃 +4）。 / 拿到红神之心后，血肉升级为【眷属】：生命 +50%（上限 60），成长上限提高到 80。`
+- `desc:GRAND_BANQUET`：`召唤【血肉】：生命 24；已有则叠加。`；`desc:FEAST_CALL`：补“已有则叠加”（见 `tools/v2.sh` 的 `desc_stack` 与 `desc_summon` 用例）。
+- 机制词条（V1 `LOC entries=197 inline=0 notes=86`；V2 `tips:GLEAN` 等正常）：`血肉` 词条含“最大生命上限 60（红神之心的眷属 80）；血肉已在场时，召唤牌改为叠加最大生命并回复等量”；`眷属` 词条含“成长上限 80”；`残渣` 词条含“每次死亡时，每层回复 6 生命并获得 3 自助餐”。词条由 `Loc.Build("cards")` 的 `MechanicTips` 按关键词生成，未改变词条数量（86）。
+- 功能描述同步：`red_god_heart`（事件遗物描述与卡表 hover 条目）补“成长上限提高到 80”；`leftover_power`/`command_power`/`resonance_power` 能力描述与新效果一致。
+
+### 13.3 尚未做/下一轮
+
+- 无新美术，故无新增卡面截图；本轮 V2 证据为日志与 `desc`/`powers` 输出（`evidence/r9c-3.3.67-core/`、`r9b-3.3.67-core/`、`r9-3.3.67-bugphase/`）。
+- `RelicBigIcon` 详情页/奖励节点、8 件 noBig 遗物的 512 大图（O-34）仍未做；新词条在卡面悬停窗的小字号排版未截图（可用 `tips:` 日志核对文本，非视觉）。
+- 下一轮若做 O-34，将按 §12.3/§11 的流程先备份再新增 512 大图并记录来源/许可/尺寸。
