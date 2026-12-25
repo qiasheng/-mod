@@ -308,6 +308,12 @@ namespace Zhiji
             return false;
         }
 
+        public static void ClearOnce(object player, string key)
+        {
+            if (player == null) return;
+            OnceFlags.Remove(player.GetHashCode() + "|" + key);
+        }
+
         public static ZhijiForm CurrentForm()
         {
             try
@@ -333,6 +339,7 @@ namespace Zhiji
         public const int RedHeartDone = 1 << 1;   // 第二层「红神之心」已完成
         public const int VassalGrown = 1 << 2;    // 红神之心带来的眷属 +10 最大生命已结算
         public const int DinerSeen = 1 << 3;      // 阴暗饭馆已被安排过（预留）
+        public const int RedFeastDone = 1 << 4;   // 第三层「红神余宴」已完成（3.3.80）
 
         static string KeyOf(int flag) => "runflag_" + flag;
 
@@ -377,6 +384,26 @@ namespace Zhiji
                 ZLog.W("runflag set " + flag + " on relics=" + n);
             }
             catch (Exception e) { ZLog.W("runflag set fail " + e.Message); }
+        }
+
+        // 仅供调试命令清除单一位（t:redfeast:reset / 测试事件多分支复用同一存档）。
+        public static void Clear(Player p, int flag)
+        {
+            try
+            {
+                if (p == null) return;
+                int n = 0;
+                if (p.Relics != null)
+                    foreach (var r in p.Relics)
+                        if (r is FleshStilts s && (s.ZhijiRunFlags & flag) != 0)
+                        {
+                            s.ZhijiRunFlags &= ~flag;
+                            n++;
+                        }
+                ZhijiStore.ClearOnce(p, KeyOf(flag));
+                ZLog.W("runflag clear " + flag + " on relics=" + n);
+            }
+            catch (Exception e) { ZLog.W("runflag clear fail " + e.Message); }
         }
     }
 

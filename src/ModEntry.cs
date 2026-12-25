@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.79");
+                ZLog.W("entry build 3.3.80");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2388,6 +2388,21 @@ namespace Zhiji
                     }
                     catch (Exception eC2) { ZLog.W("council open fail " + eC2.GetBaseException().Message); }
                 }
+                if (cmd && cmdText == "feast")
+                {
+                    // 3.3.80：打开第三层宿主（RoundTeaParty）；满足「第三层 + 红神之心 + 未完成」时
+                    // 前缀会把标题/描述/选项替换为「红神余宴」。
+                    try
+                    {
+                        var evF2 = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.RoundTeaParty>();
+                        if (evF2 != null)
+                        {
+                            var tF2 = MegaCrit.Sts2.Core.Runs.RunManager.Instance.EnterRoomDebug(MegaCrit.Sts2.Core.Rooms.RoomType.Event, MegaCrit.Sts2.Core.Map.MapPointType.Unassigned, evF2, true);
+                            _ = tF2.ContinueWith(x => ZLog.W("feast room ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                        }
+                    }
+                    catch (Exception eF3) { ZLog.W("feast open fail " + eF3.GetBaseException().Message); }
+                }
                 if (cmd && cmdText == "theater")
                 {
                     try
@@ -2906,6 +2921,107 @@ namespace Zhiji
                                     + " balanceSigil=" + sigilCt);
                             }
                             catch (Exception eCt) { ZLog.W("t:counciltest fail " + eCt.GetBaseException().Message); }
+                        }
+                        else if (which == "redfeast")
+                        {
+                            // 3.3.80（第 22 轮）：第三层「红神余宴」纯函数/文案回归——11 个 Loc 键、3 个选项、
+                            // 常量与纯函数门槛（第三层+红神之心+未完成）；防止后续改 Loc/常量或破坏门槛。
+                            try
+                            {
+                                string[] keysRf = {
+                                    "RED_AFTERFEAST.title", "RED_AFTERFEAST.pages.INITIAL.description",
+                                    "RED_AFTERFEAST.options.LUGGAGE.title", "RED_AFTERFEAST.options.LUGGAGE.description",
+                                    "RED_AFTERFEAST.options.FLESH.title", "RED_AFTERFEAST.options.FLESH.description",
+                                    "RED_AFTERFEAST.options.LEAVE.title", "RED_AFTERFEAST.options.LEAVE.description",
+                                    "RED_AFTERFEAST.pages.LUGGAGE.description", "RED_AFTERFEAST.pages.FLESH.description",
+                                    "RED_AFTERFEAST.pages.LEAVE.description"
+                                };
+                                int nRf = 0; string titleRf = "?";
+                                foreach (var kRf in keysRf)
+                                {
+                                    if (Loc.TryGet("events", kRf, out string vRf)) { nRf++; if (kRf == "RED_AFTERFEAST.title") titleRf = vRf; }
+                                }
+                                var evRf = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.RoundTeaParty>();
+                                var opsRf = RedAfterFeastEvent.BuildOptions(evRf);
+                                bool gate = RedAfterFeastEvent.Eligible(2, true, false)
+                                    && !RedAfterFeastEvent.Eligible(2, true, true)
+                                    && !RedAfterFeastEvent.Eligible(2, false, false)
+                                    && !RedAfterFeastEvent.Eligible(1, true, false)
+                                    && !RedAfterFeastEvent.Eligible(0, true, false);
+                                ZLog.W("t:redfeast title=" + titleRf + " options=" + opsRf.Count + " keys=" + nRf + "/" + keysRf.Length
+                                    + " gold=" + RedAfterFeastEvent.Gold + " loss=" + RedAfterFeastEvent.MaxHpLossPercent
+                                    + " upgrade=" + RedAfterFeastEvent.Upgrades + " heal=" + RedAfterFeastEvent.HealPercent
+                                    + " leaveGold=" + RedAfterFeastEvent.LeaveGold + " gate=" + gate);
+                            }
+                            catch (Exception eRf) { ZLog.W("t:redfeast fail " + eRf.GetBaseException().Message); }
+                        }
+                        else if (which == "event")
+                        {
+                            // 3.3.80：打印当前事件房的宿主/标题/选项/结果页状态（V2 验证事件链用）。
+                            try
+                            {
+                                var rmEv3 = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                                var rsEv3 = rmEv3 != null ? rmEv3.DebugOnlyGetState() : null;
+                                var roomEv3 = rsEv3 != null ? rsEv3.CurrentRoom : null;
+                                MegaCrit.Sts2.Core.Models.EventModel evNow = null;
+                                // 优先读 NEventRoom 当前持有的可变事件实例（CurrentOptions 在它身上）；
+                                // CanonicalEvent 是模板，CurrentOptions 恒为空。
+                                try
+                                {
+                                    var tNR3 = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", false) : null;
+                                    var inst3 = tNR3 != null ? tNR3.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) : null;
+                                    if (inst3 != null)
+                                    {
+                                        var fEv3 = inst3.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
+                                        if (fEv3 != null) evNow = fEv3.GetValue(inst3) as MegaCrit.Sts2.Core.Models.EventModel;
+                                    }
+                                }
+                                catch { }
+                                if (evNow == null && roomEv3 != null)
+                                {
+                                    var pe = roomEv3.GetType().GetProperty("CanonicalEvent");
+                                    if (pe != null) evNow = pe.GetValue(roomEv3) as MegaCrit.Sts2.Core.Models.EventModel;
+                                }
+                                if (evNow == null) ZLog.W("t:event none room=" + (roomEv3 != null ? roomEv3.GetType().Name : "null"));
+                                else
+                                {
+                                    string tNow = "?", dNow = "";
+                                    try { tNow = evNow.Title.GetFormattedText(); } catch { }
+                                    try { dNow = evNow.Description != null ? evNow.Description.GetFormattedText() : ""; } catch { }
+                                    dNow = dNow.Replace("\n", " ");
+                                    if (dNow.Length > 46) dNow = dNow.Substring(0, 46);
+                                    var sbOp = new System.Text.StringBuilder();
+                                    int nOp = 0;
+                                    try
+                                    {
+                                        foreach (var op in evNow.CurrentOptions)
+                                        {
+                                            if (nOp > 0) sbOp.Append("|");
+                                            try { sbOp.Append(op.Title.GetFormattedText()); } catch { sbOp.Append("?"); }
+                                            nOp++;
+                                        }
+                                    }
+                                    catch { }
+                                    ZLog.W("t:event host=" + evNow.GetType().Name + " title=" + tNow + " options=" + nOp
+                                        + " [" + sbOp.ToString() + "] finished=" + evNow.IsFinished + " desc=" + dNow);
+                                }
+                            }
+                            catch (Exception eEv3) { ZLog.W("t:event fail " + eEv3.GetBaseException().Message); }
+                        }
+                        else if (which == "redfeast:reset")
+                        {
+                            // 仅调试：清除本局「红神余宴已完成」位，便于同一存档重复验证三个分支。
+                            try
+                            {
+                                var plRf2 = CurrentPlayer();
+                                if (plRf2 == null) ZLog.W("t:redfeast reset: no player");
+                                else
+                                {
+                                    ZhijiRun.Clear(plRf2, ZhijiRun.RedFeastDone);
+                                    ZLog.W("t:redfeast reset done=" + ZhijiRun.Has(plRf2, ZhijiRun.RedFeastDone));
+                                }
+                            }
+                            catch (Exception eRf2) { ZLog.W("t:redfeast reset fail " + eRf2.GetBaseException().Message); }
                         }
                         else if (which == "forcedodge" || which == "forcedodge:on" || which == "forcedodge:off" || which == "forcedodge:never")
                         {
@@ -5823,6 +5939,36 @@ namespace Zhiji
             return false;
         }
 
+        // 3.3.80（第 22 轮）：第三层「红神余宴」——持有红神之心且本局未完成时，
+        // 第三层任意非远古事件都被劫持为余宴；完成一次后恢复宿主原事件。
+        public static bool ShouldForceRedFeast(MegaCrit.Sts2.Core.Models.EventModel ev)
+        {
+            try
+            {
+                if (!IsZhijiRun()) return false;
+                if (ev != null)
+                {
+                    var host = ev.GetType().FullName ?? "";
+                    if (host.Contains("Ancient") || host.Contains("Neow") || host.Contains("Deprecated")) return false;
+                    if (host.Contains("MockEventModel")) return false;
+                }
+                var rmF = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                var rsF = rmF != null ? rmF.DebugOnlyGetState() : null;
+                var plF = rsF != null && rsF.Players != null && rsF.Players.Count > 0 ? rsF.Players[0] : null;
+                if (plF == null) return false;
+                bool hasRG = false;
+                if (plF.Relics != null) foreach (var r in plF.Relics) if (r is RedGodHeart) { hasRG = true; break; }
+                int act = -1;
+                try { act = plF.RunState.CurrentActIndex; } catch { }
+                bool done = ZhijiRun.Has(plF, ZhijiRun.RedFeastDone);
+                bool ok = RedAfterFeastEvent.Eligible(act, hasRG, done);
+                if (ok) _redHeartArtActive = true;
+                return ok;
+            }
+            catch { }
+            return false;
+        }
+
         static void RefreshForceHatchCache()
         {
             try
@@ -6067,10 +6213,12 @@ namespace Zhiji
                 if (__instance == null) return;
                 var f = __instance.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
                 var model = f != null ? f.GetValue(__instance) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                bool force = model != null && ShouldForceRedGodHeart(model);
+                bool force = model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model));
+                // 3.3.80：红神之心/余宴的事件底图只在事件被劫持时显示，离开后不再污染后续事件房间
+                //（此前 _redHeartArtActive 置 true 后从不复位，红神之心之后的任意事件都会沿用红心底图）。
+                _redHeartArtActive = force;
                 ZLog.W("event room ready host=" + (model != null ? model.GetType().Name : "null") + " force=" + force);
                 if (!force) return;
-                _redHeartArtActive = true;
                 var tree = Godot.Engine.GetMainLoop() as Godot.SceneTree;
                 if (tree == null) return;
                 var t = new Godot.Timer(); t.WaitTime = 0.25; t.OneShot = true;
@@ -6150,7 +6298,7 @@ namespace Zhiji
                     {
                         var f = __instance.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
                         var model = f != null ? f.GetValue(__instance) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                        if (model != null && ShouldForceRedGodHeart(model)) _redHeartArtActive = true;
+                        if (model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model))) _redHeartArtActive = true;
                     }
                     catch { }
                 }
@@ -6264,6 +6412,19 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.80：红神之心此前只在三个孵化宿主上替换选项（RedHeartOptionsPrefix 未注册），
+                // 第二层真实事件池（Hive + 共享事件）不含这三个宿主 → 正常流程永远拿不到红神之心。
+                // 这里统一在包装层处理三连事件：余宴（第三层）→ 红神之心（第二层）→ 孵化（第一层）。
+                if (__instance != null && ShouldForceRedFeast(__instance))
+                {
+                    __result = RedAfterFeastEvent.BuildOptions(__instance);
+                    return false;
+                }
+                if (__instance != null && ShouldForceRedGodHeart(__instance))
+                {
+                    __result = RedGodHeartEvent.BuildOptions(__instance);
+                    return false;
+                }
                 if (__instance != null && ShouldForceHatch(__instance))
                 {
                     __result = HatchEvent.BuildOptions(__instance);
@@ -6284,6 +6445,7 @@ namespace Zhiji
                     if (!IsZhijiRun()) return true;
                     if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.Title(); return false; }
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.Title(); return false; }
+                    if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.Title(); return false; }
                     if (fn == DinerEvent.Hijacked) { __result = DinerEvent.Title(); return false; }
                     if (!IsZhijiRun()) return true;
                     if (fn == RedCradleEvent.Hijacked) { __result = RedCradleEvent.Title(); return false; }
@@ -6314,6 +6476,7 @@ namespace Zhiji
                     if (!IsZhijiRun()) return true;
                     if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.InitialDescription(); return false; }
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.InitialDescription(); return false; }
+                    if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.InitialDescription(); return false; }
                     if (fn == DinerEvent.Hijacked) { __result = DinerEvent.InitialDescription(); return false; }
                     if (!IsZhijiRun()) return true;
                     if (fn == RedCradleEvent.Hijacked) { __result = RedCradleEvent.InitialDescription(); return false; }
@@ -6339,6 +6502,7 @@ namespace Zhiji
             try
             {
                 if (!IsZhijiRun()) return true;
+                if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.BuildOptions(__instance); return false; }
                 if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.BuildOptions(__instance); return false; }
                 // 3.3.18：必须连同 ShouldForceHatch 一起判断。原来只看宿主类型，
                 // 导致拿过失控之心 / 已孵化后，进这些宿主仍反复出现「孵化完成」事件（可重复领奖）。
@@ -7226,6 +7390,8 @@ namespace Zhiji
                         var rsR = rm.DebugOnlyGetState();
                         var cur = rsR != null ? rsR.CurrentRoom : null;
                         ZLog.W("room entered: " + (cur != null ? cur.GetType().Name : "null"));
+                        // 3.3.80：离开事件房即撤销红神之心/余宴底图，避免污染后续事件。
+                        try { if (cur == null || cur.GetType().Name != "EventRoom") _redHeartArtActive = false; } catch { }
                         try { if (cur != null && cur.GetType().Name == "EventRoom") RefreshForceHatchCache(); } catch { }
                         try
                         {
@@ -8791,6 +8957,17 @@ namespace Zhiji
             {
                 case "events": return new Dictionary<string, string>
                 {
+                    {"RED_AFTERFEAST.title", "红神余宴"},
+                    {"RED_AFTERFEAST.pages.INITIAL.description", "第三层的餐厅还没有打烊。长桌从门口一直铺到红神脚下，桌面上只剩冷掉的烛泪和一只空盘。\n红神坐在主位，胸口的心跳和你的重合在一起。它把空盘推向你，盘底压着一张菜单：\n「[gold]留下一样东西，再上楼。[/gold]」"},
+                    {"RED_AFTERFEAST.options.LUGGAGE.title", "留下旧牌"},
+                    {"RED_AFTERFEAST.options.LUGGAGE.description", "随机移除牌组中 1 张基础牌（[gold]打击[/gold]或[gold]防御[/gold]），并获得 60 金币。"},
+                    {"RED_AFTERFEAST.options.FLESH.title", "留下血肉"},
+                    {"RED_AFTERFEAST.options.FLESH.description", "失去 8% 最大生命；随机升级牌组中 2 张未升级的牌。"},
+                    {"RED_AFTERFEAST.options.LEAVE.title", "什么也不留"},
+                    {"RED_AFTERFEAST.options.LEAVE.description", "回复 15% 最大生命，获得 30 金币。"},
+                    {"RED_AFTERFEAST.pages.LUGGAGE.description", "你把一张旧牌放进空盘。红神没有咀嚼，只是把它收进袖口，又推来一小袋金币。牌组轻了一点。"},
+                    {"RED_AFTERFEAST.pages.FLESH.description", "你割下一块血肉。红神嚼得很慢，像在替你数牌。两张旧牌在盘沿翻了个面，字迹忽然变得锋利。"},
+                    {"RED_AFTERFEAST.pages.LEAVE.description", "你绕过长桌。红神没有抬头，只把空盘转了半圈。走廊尽头，楼梯还在。"},
                     {"RED_HEART.title", "红神之心"},
                     {"RED_HEART.pages.INITIAL.description", "第二层的教堂倒悬在天花板上。祭坛中央，一颗巨大的心脏还在跳动——频率和你胸腔里的那颗一模一样。\n「[gold]失控[/gold]之心只是门。」一个没有脸的声音说，「把它带回去，或者把你的心留下。」"},
                     {"RED_HEART.options.ACCEPT.title", "接过心脏"},

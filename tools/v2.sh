@@ -228,6 +228,8 @@ case "${1:-}" in
         run_case forktest   "t:forktest" "t:forktest title=残影岔路 options=3 keys=13/13 pool=5 price=45 loss=8" 30
         # 3.3.79（第 21 轮）：战备会议（三纹章）——14 个 Loc 键/4 选项（补均衡纹章）/均衡纹章可解析
         run_case counciltest "t:counciltest" "t:counciltest title=战备会议 options=4 keys=14/14 balanceSigil=True" 30
+        # 3.3.80（第 22 轮）：第三层「红神余宴」——11 个 Loc 键/3 选项/常量/门槛纯函数
+        run_case redfeast   "t:redfeast" "t:redfeast title=红神余宴 options=3 keys=11/11 gold=60 loss=8 upgrade=2 heal=15 leaveGold=30 gate=True" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

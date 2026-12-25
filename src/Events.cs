@@ -1349,4 +1349,170 @@ namespace Zhiji
             await Task.CompletedTask;
         }
     }
+
+    // ===== 红神余宴（第三层红神路线收尾事件；借用任意第三层事件，沿用红神之心背景）=====
+    // 3.3.80（第 22 轮）：孵化（第一层）→ 红神之心（第二层）→ 红神余宴（第三层）的完整事件链。
+    // 持有红神之心且本局未完成时，第三层任意非远古事件都会被劫持；完成一次后恢复宿主原事件。
+    // 奖励补上此前 12 个自建事件都缺少的“牌组精简 / 升级”晚盘选项：
+    //   留下旧牌 = 随机移除 1 张基础打击/防御 + 60 金；
+    //   留下血肉 = 失去 8% 最大生命 → 随机升级 2 张未升级牌；
+    //   什么也不留 = 回复 15% 最大生命 + 30 金。
+    public static class RedAfterFeastEvent
+    {
+        public const int Gold = 60;
+        public const int MaxHpLossPercent = 8;
+        public const int Upgrades = 2;
+        public const int HealPercent = 15;
+        public const int LeaveGold = 30;
+
+        static LocString L(string key) => new LocString("events", key);
+        public static LocString Title() => L("RED_AFTERFEAST.title");
+        public static LocString InitialDescription() => L("RED_AFTERFEAST.pages.INITIAL.description");
+
+        // 纯函数门槛（便于 t:redfeast 断言）：第三层 + 持有红神之心 + 本局未做过。
+        public static bool Eligible(int actIndex, bool hasRedGodHeart, bool done)
+            => actIndex == 2 && hasRedGodHeart && !done;
+
+        public static IReadOnlyList<EventOption> BuildOptions(EventModel ev)
+        {
+            var luggage = new EventOption(ev, EvGuard.Wrap(ev, "RED_AFTERFEAST.pages.INITIAL.description", "redafterfeast", () => Luggage(ev)), L("RED_AFTERFEAST.options.LUGGAGE.title"), L("RED_AFTERFEAST.options.LUGGAGE.description"), "LUGGAGE", System.Array.Empty<IHoverTip>());
+            var flesh = new EventOption(ev, EvGuard.Wrap(ev, "RED_AFTERFEAST.pages.INITIAL.description", "redafterfeast", () => Flesh(ev)), L("RED_AFTERFEAST.options.FLESH.title"), L("RED_AFTERFEAST.options.FLESH.description"), "FLESH", System.Array.Empty<IHoverTip>());
+            var leave = new EventOption(ev, EvGuard.Wrap(ev, "RED_AFTERFEAST.pages.INITIAL.description", "redafterfeast", () => Leave(ev)), L("RED_AFTERFEAST.options.LEAVE.title"), L("RED_AFTERFEAST.options.LEAVE.description"), "LEAVE", System.Array.Empty<IHoverTip>());
+            return new List<EventOption> { luggage, flesh, leave };
+        }
+
+        static void Finish(EventModel ev, string key)
+        {
+            try
+            {
+                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (m != null) m.Invoke(ev, new object[] { L(key) });
+                else ZLog.W("red afterfeast finish: SetEventFinished not found");
+            }
+            catch (Exception e) { ZLog.W("red afterfeast finish fail " + e.Message); }
+        }
+
+        static void Consume(Player pl)
+        {
+            try { if (pl != null) ZhijiRun.Set(pl, ZhijiRun.RedFeastDone); } catch { }
+        }
+
+        static bool IsBasicStrikeOrDefend(CardModel c)
+        {
+            if (c == null) return false;
+            return c is MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad
+                || c is MegaCrit.Sts2.Core.Models.Cards.DefendIronclad;
+        }
+
+        static async Task Luggage(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    Consume(pl);
+                    var rng = new System.Random();
+                    CardModel pick = null;
+                    var basics = new List<CardModel>();
+                    try
+                    {
+                        if (pl.Deck != null && pl.Deck.Cards != null)
+                            foreach (var c in pl.Deck.Cards) if (IsBasicStrikeOrDefend(c)) basics.Add(c);
+                    }
+                    catch { }
+                    if (basics.Count > 0)
+                    {
+                        pick = basics[rng.Next(basics.Count)];
+                        try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.RemoveFromDeck(pick, true); }
+                        catch (Exception eRm) { ZLog.W("red afterfeast remove fail " + eRm.Message); pick = null; }
+                    }
+                    pl.Gold += Gold;
+                    ZLog.W("red afterfeast: luggage removed=" + (pick != null ? pick.Id.Entry : "none")
+                        + " basics=" + basics.Count + " deck=" + (pl.Deck != null ? pl.Deck.Cards.Count : -1)
+                        + " gold=" + pl.Gold);
+                }
+            }
+            catch (Exception e) { ZLog.W("red afterfeast luggage fail " + e.Message); }
+            Finish(ev, "RED_AFTERFEAST.pages.LUGGAGE.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Flesh(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    Consume(pl);
+                    int loss = 0;
+                    if (pl.Creature != null)
+                    {
+                        loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * (MaxHpLossPercent / 100.0));
+                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                    }
+                    var up = new List<CardModel>();
+                    try
+                    {
+                        if (pl.Deck != null && pl.Deck.Cards != null)
+                            foreach (var c in pl.Deck.Cards)
+                            {
+                                if (c == null) continue;
+                                bool can = false;
+                                try { can = c.IsUpgradable && !c.IsUpgraded; } catch { }
+                                if (can) up.Add(c);
+                            }
+                    }
+                    catch { }
+                    int candidates = up.Count;
+                    var rng = new System.Random();
+                    var picked = new List<string>();
+                    int n = 0;
+                    for (int i = 0; i < Upgrades && up.Count > 0; i++)
+                    {
+                        int k = rng.Next(up.Count);
+                        var card = up[k];
+                        up.RemoveAt(k);
+                        try
+                        {
+                            MegaCrit.Sts2.Core.Commands.CardCmd.Upgrade(card);
+                            picked.Add(card.Id.Entry);
+                            n++;
+                        }
+                        catch (Exception eUp) { ZLog.W("red afterfeast upgrade fail " + eUp.Message); }
+                    }
+                    ZLog.W("red afterfeast: flesh -maxhp " + loss + " upgradeCandidates=" + candidates
+                        + " upgraded=" + n + " [" + string.Join(",", picked) + "]"
+                        + " maxHp=" + (pl.Creature != null ? pl.Creature.MaxHp.ToString() : "?"));
+                }
+            }
+            catch (Exception e) { ZLog.W("red afterfeast flesh fail " + e.Message); }
+            Finish(ev, "RED_AFTERFEAST.pages.FLESH.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Leave(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    Consume(pl);
+                    int heal = 0;
+                    if (pl.Creature != null)
+                    {
+                        heal = (int)System.Math.Ceiling(pl.Creature.MaxHp * (HealPercent / 100.0));
+                        pl.Creature.HealInternal(heal);
+                    }
+                    pl.Gold += LeaveGold;
+                    ZLog.W("red afterfeast: leave heal=" + heal + " gold=" + pl.Gold);
+                }
+            }
+            catch (Exception e) { ZLog.W("red afterfeast leave fail " + e.Message); }
+            Finish(ev, "RED_AFTERFEAST.pages.LEAVE.description");
+            await Task.CompletedTask;
+        }
+    }
 }
