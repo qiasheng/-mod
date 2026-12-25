@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.76**（2026-12-25，5 天优化第 18 轮；本轮未改美术资源，新增闪避事件「残影岔路」的 UI 与实机截图、补齐 VileMarket 事件 UI 截图，见 §22；3.3.73 的卑贱壁垒卡图/HUD 第三行见 §19，3.3.74 的 8 件遗物大图见 §20，3.3.75 的卑贱额外回合提示见 §21）。
+> 当前版本：**3.3.83**（2026-12-26，5 天优化第 26 轮；本轮未改任何美术资源（art 文件 292），只改 HUD/心声/诊断 UI 代码，新增真实鼠标悬停、奖励选牌缩略图、16:10 布局截图，见 §30；§19 卑贱壁垒 HUD、§20 遗物大图、§21 卑贱 toast、§22 闪避事件 UI、§27 收割新卡图）。
 
 ## 0. 备份与回滚
 
@@ -863,3 +863,54 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 布局/可读性观察：1920×1080 下 HUD 两行、力量栏图标、顶栏遗物、手牌/费用、回合横幅均正常；长回合（T6）中 HUD 的“收割/饥饿/搏动/下回合自伤/下次变身”全部随 `state` 更新（`powers` 与 `state` 一致由 r23e/r25 日志验证）。本轮未改任何字号/对齐/颜色。
 - 未验证/仍开放：W4 卡牌/关键词真实鼠标悬停、非 16:9 分辨率事件页/toast/HUD、奖励/商店节点缩略图、`UnboundHeart` 心声与 HUD 第三行同屏、原版事件场景与文案意象匹配（与第 24 轮相同）。
+
+## 30. 第 26 轮（3.3.83）：HUD 替身可见化 + UnboundHeart 心声修复 + 真实悬停/奖励缩略图/16:10 实机
+
+### 30.1 美术资源与备份
+
+- **未改任何 `pkg/zhiji/art/` 文件**：`tools/audit` 口径 `ART files=292 cards=101 baseOwn=101 baseMissing=0 upOwn=101 upMissing=0`，无新增/覆盖/删除；因此无需备份原图，也没有新增来源/许可条目。
+- 代码回滚点：本轮 UI 代码改动在提交 `3daf807`（`src/Visuals.cs`、`src/ModEntry.cs`、`src/State.cs`、`tools/v2.sh`、`pkg/zhiji/zhiji.json`）；如需回退按该提交 revert 即可，不涉及资源文件。
+- 截图/日志均在仓库外：`/home/firefly/zhiji-testenv/evidence/r26-3.3.83-hud-ui/`（修复后）、`/home/firefly/zhiji-testenv/evidence/r26pre-3.3.82-before/`（修复前对照）；不入 git。
+
+### 30.2 UI 代码改动
+
+| 文件 | 改动 | 玩家可见效果 | 验证 |
+|---|---|---|---|
+| `src/State.cs` | `ZhijiState.StandCap = 20`；`AddPulse` 用常量（数值不变） | 替身上限的单一来源 | V1/V2 `standhud full=[替身 20/20]` |
+| `src/Visuals.cs` | 新增 `StatStandHint(int)`；`SyncStatPanel` 第一行追加 `替身 X/20`（>0 时），签名缓存加 `z.Stand` | 幼年 HUD 第一行：`幼年 搏动 X 饥饿 Y/100 替身 Z/20`；0 层不显示；超上限按 20/20 显示；不新增行 | V2 r26a `t:hudtext ... stand=9 standHint=[替身 9/20]` + `r26a-hud-4lines-stand.png`；r26g/r26j 16:10 截图 |
+| `src/Visuals.cs` | 战斗心声：按 `pl.Relics` 含 `UnboundHeart` 追加 HUD 第 4 行 `她的想法：「…」`（每 12s/首次）；删除不可达 `!inCombatNow` 旧块 | 战斗中 HUD 变 4 行（资源 / 次行 / 卑贱 / 心声） | `r26a-hud-4lines-stand.png`、`r26g-hud-1600x1000.png`、`r26j-hud-toast-1920x1200.png` |
+| `src/Visuals.cs` | 地图心声 `UpdateMapThought` 改用 `MapScreenVisible()`（+`MapRoom` 兜底）与 `mapCovered`（Pile/Shop/Overlay/RelicInspect/Pause）；`SyncStatPanel` 在地图可见时 `EnsureStatPanel()` | 常规地图（含读档奖励页→Skip 回来）显示粉色 `她的想法：「…」` 于左上 `(18,272)`，遗物详情/牌堆/暂停/奖励页不覆盖 | `r26e-map-thought.png`、`r26f-map-thought.png`、`r26e-inspect-thought-hidden.png`、`r26f-pause-over-thought.png`、`r26f-map-after-pause-closed.png` |
+| `src/Visuals.cs` | `ScanUiLayers`/`FindVisibleUi` 在地图可见时忽略 `NRewardsScreen`；`BlockingUiTypes` + `NPauseMenu`；`UiLayerFlags.Pause=16`；RelicInspect 分支隐藏心声 | 地图上的 HUD/心声不再被压在下面的奖励页误判；暂停菜单保持遮罩在上 | r26e `t:uistate layers=0 blocking=- thought=True`；r26f 暂停截图 |
+| `src/Visuals.cs` + `src/ModEntry.cs` | 新增 `DebugUiState()` 与 `t:uistate`（`layers/map/blocking(含祖先链)/statLayer/thought/thoughtText/toast`） | 仅调试输出，不影响正常界面 | r26e/r26f/r26j 日志 |
+| `tools/v2.sh` | 新增 `standhud` 回归用例（54→55）；`/home/firefly/zhiji-testenv/bin/common.sh` 支持 `STS2_SCREEN`（仅测试台） | 无玩家可见变化 | r26r2 55/55 PASS |
+
+### 30.3 实机截图清单（均在 `/home/firefly/zhiji-testenv/evidence/`，仓库外）
+
+| 截图 | 环境/状态 | 画面内容 | 结论 |
+|---|---|---|---|
+| `r26pre-3.3.82-before/r26pre-combat-hud-before.png` | 3.3.82，1920x1080，战斗中持有 `UNBOUND_HEART` + 卑贱 12 | HUD 仅 3 行：无「替身」、无「她的想法」 | 修复前对照（确认缺陷） |
+| `r26-3.3.83-hud-ui/r26a-hud-4lines-stand.png` | 3.3.83，1920x1080，`relic:unbound_heart`+`pulse:8`+`vile:16` | HUD 4 行：`幼年 搏动 0 饥饿 5/100 替身 9/20` / 资源+`下次变身→红神·均（攻0/守0）` / `卑贱 16（回合结束触发额外回合，已用 0/2）` / `她的想法：「还有一个胃是空的。」` | 通过；无重叠，4 行高约 140px（y≈150→290） |
+| `r26-3.3.83-hud-ui/r26a-hover-glean.png` | 3.3.83，`bin/input.sh --session r26a mousemove 800 900` 真实鼠标悬停手牌「拾穗」 | 卡牌放大（费用 1/拾穗/攻击/造成6点伤害。获得10点收割。），右侧「机制说明 收割—幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现」；HUD 4 行仍在左上 | 通过；W4「真实鼠标悬停卡牌/关键词」关闭（卡牌+机制词条） |
+| `r26-3.3.83-hud-ui/r26e-map-thought.png` | 3.3.83，读档奖励页→`press:skip`→地图 | 地图左上 `她的想法：「还有一个胃是空的。」`（24px 粉字 7px 黑描边），无 HUD 资源行，无立绘残影 | 通过；`t:uistate layers=0 map=True blocking=- statLayer=True thought=True` |
+| `r26-3.3.83-hud-ui/r26e-inspect-thought-hidden.png` | 同一会话 `inspectrelic:FLESH_STILTS` | 全屏遗物详情（血肉高跷 Rare Relic/描述/flavor），地图被压暗；心声不显示 | 通过；`layers=8 map=True thought=False`；关闭后恢复 `thought=True` |
+| `r26-3.3.83-hud-ui/r26f-pause-over-thought.png` | 3.3.83，地图上 `press:@PauseButton` | Paused/Resume/Settings/Compendium/Give Up/Save and Quit，暂停遮罩盖住 HUD 层（CanvasLayer 5），心声不露出 | 通过；暂停绘制在 HUD 层之上，退出暂停后心声恢复 |
+| `r26-3.3.83-hud-ui/r26f-map-after-pause-closed.png` | 同上，Esc 关闭暂停 | 地图 + 心声重新显示 | 通过 |
+| `r26-3.3.83-hud-ui/r26k-cardreward.png` | 3.3.83，奖励页 `press:add` → `Choose a Card` | 3 张卡牌缩略图（血刺/哄睡/第三张被提示框遮挡）+ 描述；右侧「机制说明 血肉—召唤物：替本体承受攻击伤害…」；HUD 隐藏 | 通过；奖励选牌页卡牌缩略图与机制词条悬停可见；未恰好抽到第 23 轮新卡（随机） |
+| `r26-3.3.83-hud-ui/r26j-hud-toast-1920x1200.png` | 3.3.83，Xvfb 1920x1200，`aspect_ratio=sixteen_by_ten`，`t:viletoast` | 16:10 逻辑视口 1920x1200：HUD 4 行（含 `替身 7/20`、卑贱、心声）+ 金色 36px toast「卑贱之物：额外回合（1/2）」居中于上方（`t:uistate toast=1:1920x64@0,156`） | 通过；toast 与 HUD 首行在水平方向不重叠（toast 居中、HUD 左对齐） |
+| `r26-3.3.83-hud-ui/r26j-event-1920x1200.png` | 同上，`crossroad` 打开残影岔路 | 标题「残影岔路」、正文 4 行、3 个选项框（追进/买铃/留在原地）完整显示，右侧无裁切 | 通过（16:10 逻辑布局）；底部 115px 黑带是 Xvfb 窗口高度限制，事件内容在 y≈800 内结束 |
+| `r26-3.3.83-hud-ui/r26g-toast-1600x1000.png` / `r26h-toast-1600x1000.png` | 1600x1000 Xvfb + 默认 16:9/fullscreen | 原版顶栏右侧（地图/牌组/齿轮）与事件页右侧被裁切：Godot 建 1920x1080 窗口、X root 只截 1600x1000 | 环境/游戏层现象，非 mod 布局（证据见审计 O-64） |
+| `r26-3.3.83-hud-ui/r26i-event-1600x1000.png` | 1600x1000 + 窗口化 1600x1000 + sixteen_by_ten | `[Display]` 把窗口钳到 1280x1000，游戏按 1920 逻辑宽不缩放 → 原版事件页同样右侧裁切；但 mod HUD/toast/心声在可见区完整 | 同属环境限制；有效 16:10 验证改用 r26j |
+
+### 30.4 布局/可读性核对
+
+- **1920×1080**：HUD 第一行新增 `替身 X/20` 后最长仍只到 x≈600；第二行最长约 x≈1300（`下次变身→红神·均（攻0/守0） 闪避 15%` 等）；第三行卑贱 x≈500；第四行心声 x≈420；行高约 32–36px，整体 y≈150→290，不遮挡敌人（Bygone Effigy 在右侧 x≈700+ 的意图/血条在 y≈900+）与手牌（y≈820+）。
+- **1920×1200（16:10 逻辑）**：HUD/toast/心声/事件页均在可见区；toast 居中于 y=156 逻辑，`Size=(1920,64)`，`Position=(0, vp.Y*0.13)` 自适应视口高度；事件页使用原版布局，在 1920 宽下完整。
+- **窄窗口**：1600x1000 物理 Xvfb 下 Godot 的 fullscreen 窗口与内容缩放不受控（见 O-64），无法据以判断 mod 在 1366×768/1600×900 的布局；mod 自身 HUD 是左上锚定 + 视口宽自适应的 toast/心声，风险点是第二行在高 DPI/大字号下的换行（未验证）。
+- 字号/颜色未改：HUD 26px 白字 8px 描边；心声 24px 粉字 7px 描边；toast 36px 金橙字 12px 描边；与既有 §9.4/§21 一致。
+
+### 30.5 未验证/仍开放
+
+- 商店节点内新卡缩略图实拍（本轮只验证奖励页遗物缩略图 + 奖励选牌页卡牌缩略图）。
+- 更窄物理分辨率 / 高 DPI / 大字号下的换行；21:9 逻辑布局（`twenty_one_by_nine` 对应 2580x1080）。
+- `UnboundHeart` 心声 12 秒随机节奏、4 句通用文本在真实跑团中的观感（是否改情境化文本留待后续，仅文本表、不涉数值）。
+- 原版事件场景与自建事件文案意象的美术匹配（已在 §22/§25 记录为独立待办，本轮未动事件底图）。
