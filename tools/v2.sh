@@ -268,7 +268,7 @@ case "${1:-}" in
         # （原生 易伤/虚弱/力量 直接借用游戏 HoverTipFactory.FromPower）；卡面只留规则与数字。
         run_case tips_escape  "tips:ESCAPE" "tips ESCAPE cards=1 withTips=1 entries=5 .*\[tip title=空放 text=.*\[tip title=搏动 text=.*\[tip title=流血 text=.*\[tip title=骰点 text=.*\[tip title=Vulnerable text=" 30
         run_case tips_snarl   "tips:SNARL" "tips SNARL cards=1 withTips=1 entries=3 .*\[tip title=搏动 text=.*\[tip title=Vulnerable text=.*\[tip title=Weak text=" 30
-        run_case tips_summon  "tips:SUMMON_GUEST" "tips SUMMON_GUEST cards=1 withTips=1 entries=1 .*\[tip title=血肉 text=" 30
+        run_case tips_summon  "tips:SUMMON_GUEST" "tips SUMMON_GUEST cards=1 withTips=1 entries=2 .*\[tip title=血肉 text=.*\[tip title=眷属 text=" 30
         run_case tips_foretell "tips:FORETELL" "tips FORETELL cards=1 withTips=1 entries=1 .*\[tip title=预判 text=" 30
         run_case tips_omen    "tips:OMEN" "tips OMEN cards=1 withTips=1 entries=1 .*\[tip title=预判 text=" 30
         run_case tips_pulseaid "tips:PULSE_AID" "tips PULSE_AID cards=1 withTips=1 entries=2 .*\[tip title=空放 text=.*\[tip title=搏动 text=" 30

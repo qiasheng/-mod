@@ -9183,7 +9183,7 @@ namespace Zhiji
                     {"deepen.title", "越割越深"},
                     {"deepen.description", "本场战斗施加的[gold]流血[/gold]额外+{Percent}%（可叠加，最多 6 层）。"},
                     {"summon_guest.title", "唤醒血肉"},
-                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，已有则叠加。"},
+                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，已有则叠加；持有[gold]红神之心[/gold]时改为【[gold]眷属[/gold]】。"},
                     {"second_helping.title", "加餐"},
                     {"second_helping.description", "【[gold]血肉[/gold]】获得 {Add} 点最大生命与等量治疗；若尚未召唤则直接召唤。"},
                     {"grand_banquet.title", "群宴"},
