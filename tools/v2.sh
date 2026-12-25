@@ -198,6 +198,8 @@ case "${1:-}" in
         # 3.3.69：O-46 加餐升级变量化 + 全卡升级有效性审计（费用或变量必须变化）
         run_case desc_help  "desc:SECOND_HELPING" "desc SECOND_HELPING up=.*vars=\[Add\] text=.*获得 6 点最大生命" 30
         run_case desc_echo  "desc:BLOOD_ECHO" "desc BLOOD_ECHO up=.*vars=\[\] text=.*升级：费用 -1" 30
+        # 3.3.88（第 31 轮，O-69）：DOT Common Power「渗血」卡面/升级变量（desc 必须在仍处于战斗态的早期跑）
+        run_case desc_seep "desc:BLEED_SEEP" "desc BLEED_SEEP up=.*vars=\[Bleed\] text=.*每回合开始时，对随机一名敌人施加 2 层" 30
         # 3.3.87（O-70）：PulseAid 去掉「（拖到空白/自己）」定义括注；卡面只留空放规则
         run_case desc_pulseaid "desc:PULSE_AID" "desc PULSE_AID up=.*vars=\[Damage,Block,Pulse,Extra\] text=.*空放.*：获得" 30
         run_case upaudit    "t:upaudit" "t:upaudit total=.* noop=0 failed=0" 60
@@ -249,7 +251,7 @@ case "${1:-}" in
         run_case relic_foresee "relic:foresee_charm" "foresee charm granted" 30
         # 3.3.86（第 29 轮）：牌池去铁甲 + 自有 Basic 打击/防御（Strike/Defend 标签）+ LargeCapsule 原生路径
         # + 召唤物公开名（血肉/眷属，PetOwner）+ 先古开局选项 ToyBox 剔除
-        run_case poolcount "poolcount" "poolcount total=105 vanilla=0" 30
+        run_case poolcount "poolcount" "poolcount total=106 vanilla=0" 30
         run_case desc_zstrike "desc:ZHIJI_STRIKE" "desc ZHIJI_STRIKE up=.*vars=\[Damage\] text=造成 6 点伤害" 30
         run_case desc_zdefend "desc:ZHIJI_DEFEND" "desc ZHIJI_DEFEND up=.*vars=\[Block\] text=获得 5 点格挡" 30
         run_case capsulecheck "t:capsulecheck" "t:capsulecheck strike=ZHIJI_STRIKE defend=ZHIJI_DEFEND" 30
@@ -279,6 +281,10 @@ case "${1:-}" in
         run_case tips_unbound "tips:UNBOUND_BITE" "tips UNBOUND_BITE cards=1 withTips=1 entries=1 .*\[tip title=失控 text=" 30
         run_case tips_fleshrend "tips:FLESH_REND" "tips FLESH_REND cards=1 withTips=1 entries=2 .*\[tip title=自助餐 text=.*\[tip title=血肉 text=" 30
         run_case tips_hungerecho "tips:HUNGER_ECHO" "tips HUNGER_ECHO cards=1 withTips=1 entries=2 .*\[tip title=搏动 text=.*\[tip title=饥饿 text=" 30
+        # 3.3.88（第 31 轮，O-69）：DOT Common Power「渗血」——每回合开始对随机敌人施加流血；
+        # 自建 DOT/Common Power 后 Diner DOT 商店移除 3 张原版 Power 兜底。
+        run_case seep      "t:seep" "t:seep title=渗血 keys=4/4 card=True inPool=True bleed=2 dot=True power=True" 30
+        run_case tips_seep "tips:BLEED_SEEP" "tips BLEED_SEEP cards=1 withTips=1 entries=1 .*\[tip title=流血 text=" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

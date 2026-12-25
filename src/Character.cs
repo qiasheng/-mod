@@ -129,6 +129,7 @@ namespace Zhiji
                 C<GluttonInstinct>(),
                 C<BloodEcho>(),
                 C<BloodVessel>(),
+                C<BleedSeep>(),
                 C<ReapScythe>(),
                 // 3.3.81：收割流补强（防御件 + 每回合引擎）
                 C<ReapGuard>(),

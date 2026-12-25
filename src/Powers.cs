@@ -147,6 +147,13 @@ namespace Zhiji
         public override PowerStackType StackType => PowerStackType.Counter;
     }
 
+    /// 渗血（3.3.88，O-69）：每回合开始对随机一名敌人施加等同于层数的流血
+    public sealed class BleedSeepPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+    }
+
     /// 卑贱循环：每回合开始获得卑贱之物
     public sealed class VileLoopPower : PowerModel
     {

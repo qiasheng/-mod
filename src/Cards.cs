@@ -2481,6 +2481,29 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
 
+    /// 渗血（能力，3.3.88，O-69）：DOT 流的 Common 每回合引擎——回合开始对随机一名敌人施加流血
+    // 此前 DOT 能力牌只有 Uncommon/Rare 且没有每回合自动施加流血的持续来源；补一张 Common Power
+    // 既让 DOT 牌池的稀有度完整，也让 Diner DOT 商店不再需要混入 3 张原版 Power 兜底。
+    // 触发在 OnPlayerTurnStart 中、流血结算之前（补的层数当回合立刻跳一次伤害并 -1 层）。
+    public sealed class BleedSeep : ZhijiCard
+    {
+        public override bool DotStyle => true;
+        public BleedSeep() : base(1, CardType.Power, CardRarity.Common, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Bleed", 2m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Bleed")) DynamicVars["Bleed"].UpgradeValueBy(1m);
+        }
+        protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
+        {
+            CountUse(play);
+            await MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<BleedSeepPower>(ctx, Owner.Creature, DV("Bleed", 2), Owner.Creature, this, false);
+            ZLog.W("bleed seep applied bleed=" + DV("Bleed", 2));
+            Sync(ctx);
+        }
+    }
+
+
     /// 拾穗（收割流入口）：小额伤害 + 稳定收割
     // 3.3.62（第 4 轮）：幼年收割原本只有稀有「丰收仪典」与遗物「旧镰刀」两个来源，
     // 每次战斗重置后很难把收割攒到可兑现的数值；补一张普通攻击作为可重复的入口。

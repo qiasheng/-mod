@@ -161,6 +161,8 @@ namespace Zhiji
     public static class ZhijiHooks
     {
         static readonly System.Random _autoRng = new System.Random();
+        // 渗血目标选择独立随机源（不与奖励偏向/自动出牌共用）
+        static readonly System.Random _seepRng = new System.Random();
 
         public static void OnCombatSetUp()
         {
@@ -691,6 +693,33 @@ namespace Zhiji
                 }
             }
             catch (Exception eCC) { ZLog.W("cradle block fail " + eCC.Message); }
+            // 渗血（能力牌，3.3.88，O-69）：每回合开始对随机一名敌人施加等同于层数的流血。
+            // 放在流血结算循环之前：新补的层数当回合立即跳一次伤害并 -1 层（之后每回合继续叠加）。
+            try
+            {
+                int seep = player.Creature != null ? player.Creature.GetPowerAmount<BleedSeepPower>() : 0;
+                if (seep > 0 && state.Enemies != null)
+                {
+                    int alive = 0;
+                    foreach (var e in state.Enemies) if (e != null && !e.IsDead) alive++;
+                    if (alive > 0)
+                    {
+                        int pick = _seepRng.Next(alive);
+                        int idx = 0;
+                        foreach (var e in state.Enemies)
+                        {
+                            if (e == null || e.IsDead) continue;
+                            if (idx++ == pick)
+                            {
+                                _ = MegaCrit.Sts2.Core.Commands.PowerCmd.Apply<BleedPower>(null, e, seep, player.Creature, null, true);
+                                ZLog.W("bleed seep: +" + seep + " bleed -> " + e.Name + " now=" + e.GetPowerAmount<BleedPower>());
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception eSeep) { ZLog.W("bleed seep fail " + eSeep.Message); }
             // 遗物续航：餐刀每回合 +2；血玉酒杯在敌人有流血时 +3；血肉高跷 +1
             try
             {
@@ -742,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.87");
+                ZLog.W("entry build 3.3.88");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2833,6 +2862,42 @@ namespace Zhiji
                                 ZLog.W("t:omen title=" + titleOm + " keys=" + nOm + "/2 card=" + cardOm + " inPool=" + poolOm + " dmg=" + dmgOm);
                             }
                             catch (Exception eOm2) { ZLog.W("t:omen fail " + eOm2.GetBaseException().Message); }
+                        }
+                        else if (which == "seep")
+                        {
+                            // 3.3.88（第 31 轮，O-69）：DOT Common Power「渗血」——卡牌/能力 Loc、原型/入池、升级变量
+                            try
+                            {
+                                int nSp = 0; string titleSp = "?";
+                                foreach (var kSp in new[] { "bleed_seep.title", "bleed_seep.description" })
+                                    if (Loc.TryGet("cards", kSp, out string vSp)) { nSp++; if (kSp == "bleed_seep.title") titleSp = vSp; }
+                                bool pTSp = false, pDSp = false;
+                                try { pTSp = Loc.TryGet("powers", "bleed_seep_power.title", out _); } catch { }
+                                try { pDSp = Loc.TryGet("powers", "bleed_seep_power.description", out _); } catch { }
+                                bool cardSp = false; int bleedSp = -1; bool dotSp = false;
+                                try
+                                {
+                                    var protoSp = MegaCrit.Sts2.Core.Models.ModelDb.Card<BleedSeep>();
+                                    cardSp = protoSp != null;
+                                    if (protoSp != null)
+                                    {
+                                        bleedSp = (int)protoSp.DynamicVars["Bleed"].BaseValue;
+                                        dotSp = protoSp.DotStyle;
+                                    }
+                                }
+                                catch { }
+                                bool poolSp = false;
+                                try
+                                {
+                                    var poolSp2 = MegaCrit.Sts2.Core.Models.ModelDb.CardPool<ZhijiCardPool>();
+                                    if (poolSp2 != null && poolSp2.AllCards != null)
+                                        foreach (var cSp in poolSp2.AllCards) if (cSp is BleedSeep) { poolSp = true; break; }
+                                }
+                                catch { }
+                                ZLog.W("t:seep title=" + titleSp + " keys=" + (nSp + (pTSp ? 1 : 0) + (pDSp ? 1 : 0)) + "/4"
+                                    + " card=" + cardSp + " inPool=" + poolSp + " bleed=" + bleedSp + " dot=" + dotSp + " power=" + (pTSp && pDSp));
+                            }
+                            catch (Exception eSp2) { ZLog.W("t:seep fail " + eSp2.GetBaseException().Message); }
                         }
                         else if (which == "foresee")
                         {
@@ -5624,20 +5689,11 @@ namespace Zhiji
                     if (z == null || !z.DotStyle) continue;
                     list.Add(c);   // 商人可能要求不同稀有度，全部 DOT 卡都放进池子
                 }
-                // 商人会要求 Attack/Skill/Power 三类 + 不同稀有度，补几张原版 Power 卡防止生成失败
-                int addedP = 0;
-                foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                {
-                    if (c == null || c.Type != MegaCrit.Sts2.Core.Entities.Cards.CardType.Power) continue;
-                    if (c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic
-                        || c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Event
-                        || c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Ancient) continue;
-                    list.Add(c); addedP++;
-                    if (addedP >= 3) break;
-                }
+                // 3.3.88（O-69）：补了自有 Common DOT Power「渗血」后，DOT 牌池已覆盖 Attack/Skill/Power
+                // 全部类型与 Common/Uncommon/Rare 稀有度；不再从 ModelDb.AllCards 混入原版 Power 兜底。
                 if (list.Count == 0) return true;
                 __result = list;
-                ZLog.W("merchant pool -> DOT basics n=" + list.Count);
+                ZLog.W("merchant pool -> DOT cards n=" + list.Count);
                 return false;
             }
             catch { return true; }
@@ -6070,7 +6126,8 @@ namespace Zhiji
             {"BleedInstinctPower","bleed_instinct"}, {"HungerRhythmPower","hunger_rhythm"},
             {"VileResonancePower","vile_resonance"}, {"HungerPactPower","hunger_pact"},
             {"GluttonInstinctPower","glutton_instinct"}, {"BleedCapPower","blood_vessel"},
-            {"BloodEchoPower","blood_echo"}, {"VileLoopPower","vile_loop"}, {"VileThingPower","vile_resonance"},
+            {"BloodEchoPower","blood_echo"}, {"BleedSeepPower","bleed_seep"},
+            {"VileLoopPower","vile_loop"}, {"VileThingPower","vile_resonance"},
             {"CravingPower","feast_call"}, {"ReapPower","harvest"}, {"BleedPower","blood_let"},
         };
 
@@ -9108,6 +9165,8 @@ namespace Zhiji
                     {"blood_rain.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。\n抽 1 张牌。"},
                     {"blood_vessel.title", "血之容器"},
                     {"blood_vessel.description", "获得 1 层【血之容器】：你每次施加[gold]流血[/gold]时额外 +{Add} 层（升级 +3）。"},
+                    {"bleed_seep.title", "渗血"},
+                    {"bleed_seep.description", "每回合开始时，对随机一名敌人施加 {Bleed} 层[gold]流血[/gold]。"},
                     {"blood_echo.title", "余响"},
                     {"blood_echo.description", "获得 1 层【血之回响】：每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。\n升级：费用 -1。"},
                     {"feast_finale.title", "万灵盛宴"},
@@ -9406,6 +9465,8 @@ namespace Zhiji
                     {"bleed_cap_power.description", "每层使你的每次[gold]流血[/gold]施加额外 +层数 层（可叠加）。"},
                     {"blood_echo_power.title", "余响"},
                     {"blood_echo_power.description", "每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。"},
+                    {"bleed_seep_power.title", "渗血"},
+                    {"bleed_seep_power.description", "每回合开始时，对随机一名敌人施加等同于层数的[gold]流血[/gold]。"},
                     {"hunger_pact_power.title", "饥饿契约"},
                     {"hunger_pact_power.description", "每回合开始时，额外获得等同于层数的[gold]饥饿[/gold]。"},
                     {"glutton_instinct_power.title", "暴食本能"},
