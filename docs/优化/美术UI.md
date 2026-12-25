@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.63**（2026-12-25，5 天优化第 5 轮）。
+> 当前版本：**3.3.68**（2026-12-25，5 天优化第 10 轮；当前轮无美术资源改动，仅补 O-34 详情页/奖励页验证与 flavor/解锁修复）。
 
 ## 0. 备份与回滚
 
@@ -365,3 +365,55 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 无新美术，故无新增卡面截图；本轮 V2 证据为日志与 `desc`/`powers` 输出（`evidence/r9c-3.3.67-core/`、`r9b-3.3.67-core/`、`r9-3.3.67-bugphase/`）。
 - `RelicBigIcon` 详情页/奖励节点、8 件 noBig 遗物的 512 大图（O-34）仍未做；新词条在卡面悬停窗的小字号排版未截图（可用 `tips:` 日志核对文本，非视觉）。
 - 下一轮若做 O-34，将按 §12.3/§11 的流程先备份再新增 512 大图并记录来源/许可/尺寸。
+
+## 14. 第 10 轮（2026-12-25，3.3.68）：O-34 实机补验（奖励页 + 遗物详情页）+ 详情页 flavor/解锁修复
+
+### 14.1 资源范围
+
+- **没有新增、修改、删除** `pkg/zhiji/art/` 下的任何文件，也没有改 `Visuals.cs`/`Art.cs` 的贴图逻辑；本轮只改了
+  `CharPatches.cs`（新增 `RelicPool` 事件遗物归属前缀）与 `ModEntry.cs`（27 条 `relics.flavor` 文案、`AfterUnlockRelics`、调试命令）。
+- 数量不变：根级 PNG **270**、`_up` **95**、根级文件 **271**、整个 `art/` **874**；V1 `ART files=271 cards=95 baseOwn=95 baseFallback=0 baseMissing=0 upOwn=95 upFallback=0 upMissing=0`、`RELICART mapped=29 missing=0 noBig=8`。
+- 无备份需求（无覆盖）；未产生新的 `/home/firefly/zhiji-art-backup/` 文件。
+
+### 14.2 O-34 实机证据（V2，隔离容器）
+
+- **奖励页**（r10，`shots/r10-reward.png`）：精英战后 Loot 界面，顶栏 `Game Saved`，列表为 38 金 + 遗物「血肉高跷」+ 加牌；
+  `血肉高跷` 图标由 `get_Icon` 走本地 `icon_stilts`（红色高跷/金线），不是原版占位图；顶栏 10 枚遗物图标可见（含金边红心）。
+  这是首次拿到“奖励节点”上遗物图标的实机截图（此前只有战斗顶栏）。
+- **遗物详情页 - 有 512 大图**（r10b，`shots/r10b-inspect-stilts.png`）：`inspectrelic:FLESH_STILTS` 打开原版
+  `NInspectRelicScreen`；标题「血肉高跷 / Rare Relic」、512 大图（`icon_stilts_big.png`，粗金线框，画面清晰无锯齿）、
+  描述与 flavor 正常显示。验证 `RelicBigIcon → RelicIconKey → {key}_big` 路径。
+- **遗物详情页 - noBig 128 回退**（r10c，`shots/r10c-inspect-bell.png`）：`inspectrelic:DINNER_BELL` 显示
+  「开饭铃 / Uncommon Relic」+ `icon_bell.png`（128px）在 4:3 详情框中放大（约 270px 显示区）。观感：图标主体清晰，
+  但相比 512 大图**略柔化**；作为 128px 源图的回退可接受，本轮不伪造放大，保留 8 件 noBig（DinnerBell/Reapstone/
+  RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）。
+- **遗物详情页 - 事件遗物**（r10d，`shots/r10d-inspect-redheart3.png`、`r10d-inspect-unboundheart.png`）：
+  `inspectrelic:RED_GOD_HEART` → 「红神之心 / Event Relic」+ 128 红心图标 + 新 flavor「它跳一下，就有人多饿一分。」
+  `inspectrelic:UNBOUND_HEART` → 「失控之心 / Rare Relic」+ 128 粉色裂心 + 新 flavor「合同撕了，渴望还在。」
+  修前前者显示 Locked（`r10b-inspect-redheart.png`）、后者同样会 Locked；修后两者详情页标题/描述/flavor/图标均正常。
+- **读档恢复**（r10d，`shots/r10d-savequit-reload.png`）：`savequit` 回主菜单再 `press:continue`，`force hatch cache=False`，
+  回到 FinishedCombat 奖励页；证明奖励页与存档持久化正常。截图副本见 `evidence/r10b-3.3.68-inspect/`、
+  `r10c-3.3.68-inspect/`、`r10d-3.3.68-final/`。
+
+### 14.3 本轮发现与修复（O-45）
+
+1. **缺 flavor**：原版详情页 `NInspectRelicScreen.UpdateRelicDisplay` 会读取 `{id}.flavor`；此前 29 件遗物只有
+   血肉高跷/血色舞台有 flavor，打开其余 27 件详情页抛 `Key=...flavor not found` 并中断渲染（V2 r10b 复现）。
+   本轮在 `ModEntry.cs` 的 `relics` Loc 补齐 27 条自有 flavor（全部 29 条自写，未使用外部素材），`tools/audit`
+   增 `relicsFlavorMissing` 并纳入失败条件。**这是文案/UI 修复，不涉及贴图文件**。
+2. **事件遗物不在任何池/解锁集合**：红神之心/失控之心不在 `ZhijiRelicPool.AllRelics`，因此不在
+   `UnlockState.Relics`（详情页显示 Locked），且 `RelicModel.Pool` 的 `First(...)` 抛“Sequence contains no matching element”
+   （`DynamicDescription → EnergyIconHelper.GetPrefix` 也会触发）。修复：`AfterUnlockRelics` 把两件并入解锁集合；
+   `CharPatches.RelicPool` + `get_Pool` 前缀令其 `Pool` 指向 `ZhijiRelicPool`（不加入池的 `AllRelics`，奖励/商店不会生成）。
+   两件遗物仍是事件专属，不改变任何美术/掉落来源。
+3. **V2 测试命令**：新增 `inspectrelic[:ID]`（调原版 `NInspectRelicScreen.Open`，与顶栏遗物点击同路径）与
+   `savequit`（`NGame.ReturnToMainMenu`），用于在无头会话完成详情页截图与读档复验。无头会话中 xdotool 鼠标/键盘
+   事件不稳定（焦点反复切换、点击不达游戏），故实际鼠标点击顶栏遗物这条路径仍待 V3。
+
+### 14.4 尚未做/下一轮
+
+- 真实鼠标点击顶栏遗物 → 详情页的 V3 手动确认（`inspectrelic` 只验证同一 Open 路径的渲染）。
+- 8 件 noBig 遗物的 512 大图：当前 128 回退观感可接受（略柔化）；如后续有高分辨率自有源图再做，不伪造放大。
+- 其余 27 条新 flavor 的逐条文案风格复核（本轮只验证了开饭铃、红神之心、失控之心三条的详情页排版）。
+- 详情页正文在 1920×1080 下的换行/字号：红神之心描述较长（6 行），未溢出；失控之心 8 行，未溢出。长局中更多遗物
+  （如 VileCrown/VileWatch 等）可用 `inspectrelic` 批量截图做 V3 观感检查。
