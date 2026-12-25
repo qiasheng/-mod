@@ -147,7 +147,7 @@ case "${1:-}" in
             grep -E "entry build" "$GAMELOG" | tail -n 1 || true
         } > "$out"
         # 读档后 Loc.Ensure("cards") 会稍晚一点构建机制词条（r6c 实测 room entered 后 ~11s）；
-        # tips 命令依赖 MechanicNotes，先等它就位（已存在则立即返回）。
+        # tips 命令依赖「cards」Loc 表（标题键合并进游戏 Loc 后 HoverTip 才能取到标题）；先等 Ensure 完成（已存在则立即返回）。
         if ! grep -q "loc cards mechanic notes=" "$GAMELOG"; then
             cmd_wait "loc cards mechanic notes=" 40 "$GAMELOG" 0 >/dev/null 2>&1 || true
         fi
@@ -167,7 +167,7 @@ case "${1:-}" in
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
         run_case desc       "desc:GLEAN" "desc GLEAN up="   30
-        run_case tips       "tips:GLEAN" "tips GLEAN cards=1 withTips=1" 30
+        run_case tips       "tips:GLEAN" "tips GLEAN cards=1 withTips=1 entries=1 .*\[tip title=收割 text=" 30
         # 3.3.65：新红神三牌 + 本轮重做牌的文案/变量回归（防 Loc/升级值再次漂移）
         run_case desc_rage  "desc:BLOOD_RAGE" "desc BLOOD_RAGE up=.*vars=\[Str\]" 30
         run_case desc_lance "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\]" 30
@@ -198,6 +198,8 @@ case "${1:-}" in
         # 3.3.69：O-46 加餐升级变量化 + 全卡升级有效性审计（费用或变量必须变化）
         run_case desc_help  "desc:SECOND_HELPING" "desc SECOND_HELPING up=.*vars=\[Add\] text=.*获得 6 点最大生命" 30
         run_case desc_echo  "desc:BLOOD_ECHO" "desc BLOOD_ECHO up=.*vars=\[\] text=.*升级：费用 -1" 30
+        # 3.3.87（O-70）：PulseAid 去掉「（拖到空白/自己）」定义括注；卡面只留空放规则
+        run_case desc_pulseaid "desc:PULSE_AID" "desc PULSE_AID up=.*vars=\[Damage,Block,Pulse,Extra\] text=.*空放.*：获得" 30
         run_case upaudit    "t:upaudit" "t:upaudit total=.* noop=0 failed=0" 60
         # 3.3.74（O-55）：新基准格式 + 零分配守卫——整树 UI 扫描（occlusionRaw/uiTop）每调用
         # 托管分配须 <10KB（旧 GetChildren() 遍历约 70~90KB/次），且输出含 GC 计数。
@@ -208,7 +210,7 @@ case "${1:-}" in
         run_case relics     "relics"     "relics: "         30
         # 3.3.70（W4）：红神变身规则可见化（卡面+机制词条）与 HUD 形态预告（t:hudtest 验证 HUD 共用的 StatFormHint）
         run_case desc_child "desc:CHILDHOOD_END" "desc CHILDHOOD_END up=.*变身形态由攻防计数决定" 30
-        run_case tips_count "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1.*攻防计数—" 30
+        run_case tips_count "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1 entries=5 .*\[tip title=搏动 text=.*\[tip title=饥饿 text=.*\[tip title=自助餐 text=.*\[tip title=攻防计数 text=.*\[tip title=替身 text=" 30
         run_case hudtest    "t:hudtest" "t:hudtest war=\[下次变身→红神·战（攻3/守0） +变身就绪\] guard=\[下次变身→红神·守（攻0/守3）\] balance=\[下次变身→红神·均（攻1/守1）\] shroud=\[黄金寿衣：永久幼年\] red=\[攻3/守1\]" 30
         # 3.3.83（W4/HUD）：替身可见化纯函数（0/负数隐藏、常规、上限、超限按上限显示）
         run_case standhud   "t:standhud" "t:standhud zero=\[\] neg=\[\] one=\[替身 1/20\] nine=\[替身 9/20\] full=\[替身 20/20\] over=\[替身 20/20\]" 30
@@ -216,7 +218,7 @@ case "${1:-}" in
         run_case desc_whirl  "desc:DODGE_WHIRL" "desc DODGE_WHIRL up=.*vars=\[Block,Pct\] text=.*获得 5 点格挡" 30
         run_case desc_strike "desc:SHADOW_STRIKE" "desc SHADOW_STRIKE up=.*vars=\[Damage\] text=.*闪避概率至少 20%" 30
         run_case desc_retort "desc:DODGE_RETORT" "desc DODGE_RETORT up=.*vars=\[Amt\] text=.*每当你闪避成功" 30
-        run_case tips_dodge  "tips:DODGE_STEP" "tips DODGE_STEP cards=1 withTips=1.*闪避—" 30
+        run_case tips_dodge  "tips:DODGE_STEP" "tips DODGE_STEP cards=1 withTips=1 entries=1 .*\[tip title=闪避 text=" 30
         # 3.3.72：闪避流遗物「残影风铃」（每回合首次闪避成功抽 1）——发放 + 纯函数回合门控断言
         run_case relic_chime "relic:afterimage_chime" "afterimage chime granted" 30
         run_case chimetest   "t:chimetest" "t:chimetest has=True turn11=True again=False turn12=True" 30
@@ -238,7 +240,7 @@ case "${1:-}" in
         run_case desc_autumn "desc:AUTUMN_HARVEST" "desc AUTUMN_HARVEST up=.*vars=\[Reap\] text=.*幼年形态下，每回合开始时获得" 30
         run_case reaptest   "t:reaptest" "t:reaptest title=穗盾 keys=4/4 powerLoc=True/True guard=True autumn=True" 30
         # 3.3.84（第 27 轮）：闪避流「预判」——卡牌/能力 Loc、原型/入池、升级变量（Amt 1→2）
-        run_case desc_foretell "desc:FORETELL" "desc FORETELL up=.*vars=\[Amt\] text=.*下一次你受到伤害时，视为闪避成功" 30
+        run_case desc_foretell "desc:FORETELL" "desc FORETELL up=.*vars=\[Amt\] text=获得 1 层【\[gold\]预判\[/gold\]】" 30
         run_case foretell  "t:foretell" "t:foretell title=预判 keys=4/4 card=True inPool=True amt=1" 30
         # 3.3.85（第 28 轮）：闪避流「预兆」（消耗 1 层预判换第二段+抽 1）与遗物「先见之匣」（战斗开始 1 层预判）
         run_case desc_omen "desc:OMEN" "desc OMEN up=.*vars=\[Damage\] text=.*若目标仍存活且你有【\[gold\]预判\[/gold\]】" 30
@@ -262,6 +264,21 @@ case "${1:-}" in
         run_case deck_capsule "deck" "deck\(14\).*ZHIJI_STRIKE.*ZHIJI_DEFEND" 30
         run_case evm_tezcatara "t:evm:Tezcatara" "t:evm tezcatara ok=" 90
         run_case ancientopts "t:ancientopts" "t:ancientopts host=Tezcatara .*wrappedToy=0" 180
+        # 3.3.87（第 30 轮，O-70）：机制定义从卡面/单条「机制说明」改为每个关键词一条独立 HoverTip
+        # （原生 易伤/虚弱/力量 直接借用游戏 HoverTipFactory.FromPower）；卡面只留规则与数字。
+        run_case tips_escape  "tips:ESCAPE" "tips ESCAPE cards=1 withTips=1 entries=5 .*\[tip title=空放 text=.*\[tip title=搏动 text=.*\[tip title=流血 text=.*\[tip title=骰点 text=.*\[tip title=Vulnerable text=" 30
+        run_case tips_snarl   "tips:SNARL" "tips SNARL cards=1 withTips=1 entries=3 .*\[tip title=搏动 text=.*\[tip title=Vulnerable text=.*\[tip title=Weak text=" 30
+        run_case tips_summon  "tips:SUMMON_GUEST" "tips SUMMON_GUEST cards=1 withTips=1 entries=1 .*\[tip title=血肉 text=" 30
+        run_case tips_foretell "tips:FORETELL" "tips FORETELL cards=1 withTips=1 entries=1 .*\[tip title=预判 text=" 30
+        run_case tips_omen    "tips:OMEN" "tips OMEN cards=1 withTips=1 entries=1 .*\[tip title=预判 text=" 30
+        run_case tips_pulseaid "tips:PULSE_AID" "tips PULSE_AID cards=1 withTips=1 entries=2 .*\[tip title=空放 text=.*\[tip title=搏动 text=" 30
+        run_case tips_none    "tips:ZHIJI_STRIKE" "tips ZHIJI_STRIKE cards=1 withTips=0 entries=0" 30
+        run_case tips_rage    "tips:BLOOD_RAGE" "tips BLOOD_RAGE cards=1 withTips=1 entries=1 .*\[tip title=Strength text=" 30
+        run_case tips_leftover "tips:LEFTOVER_USE" "tips LEFTOVER_USE cards=1 withTips=1 entries=1 .*\[tip title=残渣 text=" 30
+        # 关键词同时扫描卡名与描述：失控·撕咬（卡名「失控」）、血肉撕裂（卡名「血肉」+ 描述「自助餐」）、饥饿共鸣（卡名「饥饿」+ 描述「搏动」）
+        run_case tips_unbound "tips:UNBOUND_BITE" "tips UNBOUND_BITE cards=1 withTips=1 entries=1 .*\[tip title=失控 text=" 30
+        run_case tips_fleshrend "tips:FLESH_REND" "tips FLESH_REND cards=1 withTips=1 entries=2 .*\[tip title=自助餐 text=.*\[tip title=血肉 text=" 30
+        run_case tips_hungerecho "tips:HUNGER_ECHO" "tips HUNGER_ECHO cards=1 withTips=1 entries=2 .*\[tip title=搏动 text=.*\[tip title=饥饿 text=" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

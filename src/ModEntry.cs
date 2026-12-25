@@ -742,7 +742,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.86");
+                ZLog.W("entry build 3.3.87");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -4537,7 +4537,7 @@ namespace Zhiji
                                 {
                                     if (tp == null) continue;
                                     cT++;
-                                    if (wantT != null && cT <= 4)
+                                    if (wantT != null)
                                     {
                                         try
                                         {
@@ -6587,7 +6587,7 @@ namespace Zhiji
         {
             try
             {
-                if (!(__instance is ZhijiCard zcStart) || string.IsNullOrEmpty(__result)) return;
+                if (!(__instance is ZhijiCard) || string.IsNullOrEmpty(__result)) return;
                 __result = System.Text.RegularExpressions.Regex.Replace(__result, @"\{([A-Za-z_][A-Za-z0-9_]*)\}",
                     new System.Text.RegularExpressions.MatchEvaluator(m =>
                     {
@@ -6600,10 +6600,7 @@ namespace Zhiji
                         }
                         catch { return m.Value; }
                     }));
-                if (zcStart.DotStyle && !__result.Contains("流血："))
-                {
-                    __result += "\n流血：每回合开始失去 1 层，并受到等于层数的伤害。";
-                }
+                // 3.3.87（O-70）：DOT 牌卡面不再追加「流血：每回合开始…」的定义行——定义统一在悬停词条「流血」里。
                 // 3.3.33（W2）：占位符没被替换掉时清理，避免卡面出现 {Damage} 这类残留
                 if (!string.IsNullOrEmpty(__result) && __result.IndexOf('{') >= 0)
                 {
@@ -8743,7 +8740,7 @@ namespace Zhiji
 
     public static class Loc
     {
-        public static readonly Dictionary<string, string> MechanicNotes = new Dictionary<string, string>();
+        static readonly Dictionary<string, List<MechanicTip>> _tipsByCard = new Dictionary<string, List<MechanicTip>>();
         static Dictionary<string, string> _all;
         static readonly HashSet<string> Done = new HashSet<string>();
 
@@ -8780,17 +8777,18 @@ namespace Zhiji
             {
                 try
                 {
-                    int noteCount = 0;
+                    // 3.3.87（O-70）：每张卡的机制提示现在由 ZhijiCard.ExtraHoverTips 按关键词逐条读取
+                    // （Loc.MechanicTipsForCard）；这里只统计覆盖率并写日志，日志前缀保留给回归等待使用。
+                    int noteCount = 0, tipCount = 0;
                     foreach (var k in new List<string>(d.Keys))
                     {
                         if (!k.EndsWith(".description", StringComparison.OrdinalIgnoreCase)) continue;
-                        // 3.3.56：机制说明只放悬停窗，不追加进卡面正文（旧实现把整段追加文本同时
-                        // 写回描述并塞进 MechanicNotes，导致卡面变长、悬停又重复整张卡）。
-                        var note = MechanicNote(d[k]);
-                        if (string.IsNullOrEmpty(note)) continue;
-                        try { MechanicNotes[k.ToUpperInvariant()] = note; noteCount++; } catch { }
+                        var tips = MechanicTipsForCard(k.Substring(0, k.Length - ".description".Length));
+                        if (tips.Count == 0) continue;
+                        noteCount++;
+                        tipCount += tips.Count;
                     }
-                    ZLog.W("loc cards mechanic notes=" + noteCount);
+                    ZLog.W("loc cards mechanic notes=" + noteCount + " tips=" + tipCount);
                 }
                 catch { }
             }
@@ -8810,40 +8808,66 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("loc fail " + table + " " + e.Message); }
         }
 
-        static readonly (string term, string text)[] MechanicTips = new (string, string)[]
+        public sealed class MechanicTip
         {
-            ("空放", "无目标（拖到空白处）或打给自己：获得 3+费用×2 格挡与 1 搏动，并计为防守"),
-            ("搏动", "每 4 点转化为 1 点饥饿（自然余数 0~3）；使骰点最多 +3"),
-            ("饥饿", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）"),
-            ("自助餐", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1；不足时每张透支 3 点，回合结束按透支值失去生命"),
-            ("攻防计数", "幼年时打出攻击牌（敌方目标/全体敌方）攻 +1，防守牌或空放守 +1；变身时 攻>守→红神·战，攻<守→红神·守，相等→红神·均（红神牌不计）"),
-            ("流血", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限"),
-            ("替身", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿"),
-            ("失控", "附魔牌伤害 +50%，打出后反伤（最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌"),
-            ("血肉", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿。最大生命上限 60（红神之心的眷属 80）；血肉已在场时，召唤牌改为叠加最大生命并回复等量"),
-            ("眷属", "持红神之心的血肉：召唤时生命 +50%（上限 60），成长上限 80；每回合攻击（最大生命 1/3），死亡时对全体造成最大生命一半的伤害"),
-            ("收割", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现"),
-            ("残渣", "【残渣利用】：血肉每次死亡时，每层回复 6 生命并获得 3 自助餐"),
-            ("卑贱之物", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害"),
-            ("闪避", "基础 10%（残影斗篷 +5%，闪避能力每层 +1%，上限 60%）：受击时按概率完全免除该次伤害；玩家与血肉共用同一概率"),
-            ("骰点", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制")
+            public readonly string Term;
+            public readonly string TitleKey;
+            public readonly string Text;
+            public readonly string Icon;
+            public MechanicTip(string term, string titleKey, string text, string icon)
+            {
+                Term = term;
+                TitleKey = titleKey;
+                Text = text;
+                Icon = icon;
+            }
+        }
+
+        // 3.3.87（O-70）：每个关键词一条独立 HoverTip。TitleKey 指向 cards 表里的标题键；
+        // Icon 为本地 art 目录下的图标名（可为 null）。卡面不再写定义，定义只在这里维护。
+        // 原生状态（易伤/虚弱/力量）不放进这张表，由 ZhijiCard 直接调用游戏的 HoverTipFactory.FromPower。
+        public static readonly MechanicTip[] MechanicTips = new MechanicTip[]
+        {
+            new MechanicTip("空放", "mechanic_empty.title", "未选择敌方目标（拖到空白处/打给自己，或自身、友方目标牌）：计为防守，并获得 3+费用×2 格挡与 1 搏动", null),
+            new MechanicTip("搏动", "mechanic_pulse.title", "每 4 点转化为 1 点饥饿（自然余数 0~3）；使骰点最多 +3。获得搏动时同时累积替身：每 2 点 +1（至少 +1，上限 20）", "icon_pulse"),
+            new MechanicTip("饥饿", "mechanic_hunger.title", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）；≥75 时回合开始 +2 搏动并失去 3 点生命", "icon_hunger"),
+            new MechanicTip("自助餐", "mechanic_buffet.title", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1；不足时每张透支 3 点，回合结束按透支值失去生命", "icon_feast"),
+            new MechanicTip("攻防计数", "mechanic_count.title", "幼年时打出攻击牌（敌方目标/全体敌方）攻 +1，防守牌或空放守 +1；变身时 攻>守→红神·战，攻<守→红神·守，相等→红神·均（红神牌不计）", "icon_balance"),
+            new MechanicTip("流血", "mechanic_bleed.title", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限", "icon_bleed"),
+            new MechanicTip("替身", "mechanic_stand.title", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿；上限 20", "icon_stand"),
+            new MechanicTip("失控", "mechanic_unbound.title", "附魔牌伤害 +50%，打出后反伤（伤害的一半，最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌", "icon_unboundheart"),
+            new MechanicTip("血肉", "mechanic_guest.title", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿。最大生命上限 60（红神之心的眷属 80）；血肉已在场时，召唤牌改为叠加最大生命并回复等量", "icon_buff_diner_guest"),
+            new MechanicTip("眷属", "mechanic_vassal.title", "持红神之心的血肉：首次进化/召唤时最大生命 +10（仅一次）；召唤时生命 +50%（上限 60），成长上限 80；每回合开始对首个敌人造成最大生命 1/3（至少 4）的伤害并自损 2；死亡时对全体敌人造成最大生命一半的伤害", "icon_redheart"),
+            new MechanicTip("收割", "mechanic_reap.title", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现", "icon_buff_reap"),
+            new MechanicTip("残渣", "mechanic_leftover.title", "【残渣利用】：血肉每次死亡时，每层回复 6 生命并获得 3 自助餐", "icon_buff_leftover"),
+            new MechanicTip("卑贱之物", "mechanic_vile.title", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害", "icon_buff_vile_thing"),
+            new MechanicTip("闪避", "mechanic_dodge.title", "基础 10%（残影斗篷 +5%，闪避能力每层 +1%，上限 60%）：受击时按概率完全免除该次伤害；玩家与血肉共用同一概率", "icon_buff_dodge_chance"),
+            new MechanicTip("预判", "mechanic_foretell.title", "每层让下一次受到的伤害视为闪避成功并消耗 1 层（自伤/反噬/预览不触发）；【预兆】也会消耗 1 层来追加伤害并抽牌", "icon_buff_foretell"),
+            new MechanicTip("骰点", "mechanic_dice.title", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制", null)
         };
 
-        static string MechanicNote(string desc)
+        // 按卡牌 ID 缓存该卡描述里出现的关键词（顺序与 MechanicTips 一致）。
+        public static List<MechanicTip> MechanicTipsForCard(string cardId)
         {
+            var key = (cardId ?? "").ToUpperInvariant();
+            List<MechanicTip> list;
+            if (_tipsByCard.TryGetValue(key, out list)) return list;
+            list = new List<MechanicTip>();
             try
             {
-                if (string.IsNullOrEmpty(desc)) return null;
-                var sb = new System.Text.StringBuilder();
-                foreach (var mt in MechanicTips)
-                {
-                    if (!desc.Contains(mt.term)) continue;
-                    if (sb.Length > 0) sb.Append("\n");
-                    sb.Append(mt.term).Append("—").Append(mt.text);
-                }
-                return sb.Length == 0 ? null : sb.ToString();
+                // 3.3.87：同时扫描卡名与描述——如「失控·撕咬」的机制词只出现在卡名里，
+                // 也要能悬停看到「失控」定义；「血肉撕裂/血肉壁障」同理。
+                string desc, title;
+                TryGet("cards", key + ".DESCRIPTION", out desc);
+                TryGet("cards", key + ".TITLE", out title);
+                var text = ((title ?? "") + "\n" + (desc ?? "")).Trim();
+                if (!string.IsNullOrEmpty(text))
+                    foreach (var mt in MechanicTips)
+                        if (!string.IsNullOrEmpty(mt.Term) && text.Contains(mt.Term)) list.Add(mt);
             }
-            catch { return null; }
+            catch { }
+            _tipsByCard[key] = list;
+            return list;
         }
 
         static Dictionary<string, string> Build(string table)
@@ -9006,7 +9030,23 @@ namespace Zhiji
                 };
                 case "cards": return new Dictionary<string, string>
                 {
-                    {"mechanic_note.title", "机制说明"},
+                    // 3.3.87（O-70）：每个机制关键词的悬停标题（定义文本在 Loc.MechanicTips，卡面不再写定义）
+                    {"mechanic_empty.title", "空放"},
+                    {"mechanic_pulse.title", "搏动"},
+                    {"mechanic_hunger.title", "饥饿"},
+                    {"mechanic_buffet.title", "自助餐"},
+                    {"mechanic_count.title", "攻防计数"},
+                    {"mechanic_bleed.title", "流血"},
+                    {"mechanic_stand.title", "替身"},
+                    {"mechanic_unbound.title", "失控"},
+                    {"mechanic_guest.title", "血肉"},
+                    {"mechanic_vassal.title", "眷属"},
+                    {"mechanic_reap.title", "收割"},
+                    {"mechanic_leftover.title", "残渣"},
+                    {"mechanic_vile.title", "卑贱之物"},
+                    {"mechanic_dodge.title", "闪避"},
+                    {"mechanic_foretell.title", "预判"},
+                    {"mechanic_dice.title", "骰点"},
                     // 3.3.86：吱咿自有基础牌（Basic + Strike/Defend 标签）
                     {"zhiji_strike.title", "打击"},
                     {"zhiji_strike.description", "造成 {Damage} 点伤害。"},
@@ -9080,14 +9120,12 @@ namespace Zhiji
                     {"dine_together.description", "【[gold]血肉[/gold]】发动一次攻击（伤害 = 其当前生命的 {Pct}%）；你回复伤害的一半。"},
                     {"dodge_instinct.title", "疾影"},
                     {"dodge_instinct.description", "获得 {Pct}% 闪避概率（本场战斗）。"},
-                    {"red_god_heart.title", "红神之心"},
-                    {"red_god_heart.description", "【红神之心】[gold]血肉[/gold]进化为红神[gold]眷属[/gold]：召唤时生命 +50%（上限 60），成长上限 80；每回合自动攻击（最大生命 1/3），死亡时对全体造成最大生命一半伤害。"},
                     {"blood_resonance.title", "血神共鸣"},
                     {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始，[gold]血肉[/gold]对所有敌人造成其最大生命 1/5 的伤害（每层一次）。\n升级：费用 -1。"},
                     {"giant_growth.title", "巨化"},
                     {"giant_growth.description", "[gold]血肉[/gold]最大生命 +{MaxHp}，并回复 {Heal} 点生命；若不在场则召唤它。\n手牌中的【万灵盛宴】费用 -1。"},
                     {"leftover_use.title", "残渣利用"},
-                    {"leftover_use.description", "获得 {Stacks} 层【[gold]残渣[/gold]利用】：[gold]血肉[/gold]每次死亡时，每层回复 6 点生命并获得 3 点[gold]自助餐[/gold]。"},
+                    {"leftover_use.description", "获得 {Stacks} 层【[gold]残渣[/gold]利用】。"},
                     {"dismember.title", "断肢"},
                     {"dismember.description", "[gold]血肉[/gold]失去 4 点生命（至少留 1），抽 {Draw} 张牌；若因此死亡则再多抽 1 张。"},
                     {"flesh_pounce.title", "扑击"},
@@ -9107,11 +9145,9 @@ namespace Zhiji
                     {"dodge_retort.title", "影返"},
                     {"dodge_retort.description", "获得 1 层【影返】：每当你闪避成功，对随机敌人造成 {Amt} 点伤害。"},
                     {"foretell.title", "预判"},
-                    {"foretell.description", "获得 {Amt} 层【[gold]预判[/gold]】：下一次你受到伤害时，视为闪避成功，并消耗 1 层。"},
+                    {"foretell.description", "获得 {Amt} 层【[gold]预判[/gold]】。"},
                     {"omen.title", "预兆"},
                     {"omen.description", "造成 {Damage} 点伤害。\n若目标仍存活且你有【[gold]预判[/gold]】，消耗 1 层，再造成 {Damage} 点伤害并抽 1 张牌。"},
-                    {"shadow_cloak.title", "残影斗篷"},
-                    {"shadow_cloak.description", "闪避概率 +5%。"},
                     {"blood_tide.title", "血潮"},
                     {"blood_tide.description", "每当你造成攻击伤害时，对目标施加等量[gold]流血[/gold]（每层+100%）。"},
                     {"unbound_bite.title", "失控·撕咬"},
@@ -9146,10 +9182,8 @@ namespace Zhiji
                     {"blood_mist.description", "对所有敌人施加{Bleed}层[gold]流血[/gold]。"},
                     {"deepen.title", "越割越深"},
                     {"deepen.description", "本场战斗施加的[gold]流血[/gold]额外+{Percent}%（可叠加，最多 6 层）。"},
-                    {"blood_thirst_power.title", "越割越深"},
-                    {"blood_thirst_power.description", "每层使施加的[gold]流血[/gold]额外+50%（由【越割越深】叠加，最多 6 层）。"},
                     {"summon_guest.title", "唤醒血肉"},
-                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，已有则叠加；它替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60），成长上限提高到 80。"},
+                    {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，已有则叠加。"},
                     {"second_helping.title", "加餐"},
                     {"second_helping.description", "【[gold]血肉[/gold]】获得 {Add} 点最大生命与等量治疗；若尚未召唤则直接召唤。"},
                     {"grand_banquet.title", "群宴"},
@@ -9201,11 +9235,11 @@ namespace Zhiji
                     {"escape.title", "逃离"},
                     {"escape.description", "造成{Damage}点伤害，获得4点[gold]搏动[/gold]；骰点≥9 时施加{Bleed}层[gold]流血[/gold]与1层易伤。\n[gold]空放[/gold]：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"pulse_aid.title", "搏动"},
-                    {"pulse_aid.description", "造成{Damage}点伤害；消耗最多3点[gold]搏动[/gold]，每点额外+{Extra}伤害。\n[gold]空放[/gold]（拖到空白/自己）：获得{Block}点格挡与{Pulse}点搏动。"},
+                    {"pulse_aid.description", "造成{Damage}点伤害；消耗最多3点[gold]搏动[/gold]，每点额外+{Extra}伤害。\n[gold]空放[/gold]：获得{Block}点格挡与{Pulse}点搏动。"},
                     {"prepare.title", "预备"},
                     {"prepare.description", "获得{Pulse}点[gold]搏动[/gold]，抽{Draw}张牌。"},
                     {"childhood_end.title", "童年的终结"},
-                    {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n变身形态由攻防计数决定：攻>守→战，攻<守→守，相等→均。\n使用后能量补满，手牌替换为红神牌。"},
+                    {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n变身形态由攻防计数决定。\n使用后能量补满，手牌替换为红神牌。"},
                     {"gluttony.title", "贪食"},
                     {"gluttony.description", "造成{Damage}点伤害（随骰点浮动），消耗[gold]自助餐[/gold]增伤。\n骰点≥9 时：施加8层[gold]流血[/gold]并回复6点生命。\n击杀：额外获得7点[gold]自助餐[/gold]。"},
                     {"the_missing.title", "存在的缺失"},

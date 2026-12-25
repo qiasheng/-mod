@@ -43,7 +43,6 @@ namespace Zhiji
                 return _up;
             }
         }
-        static bool _tipLogged;
         protected override System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.HoverTips.IHoverTip> ExtraHoverTips
         {
             get
@@ -52,14 +51,29 @@ namespace Zhiji
                 try { var b = base.ExtraHoverTips; if (b != null) foreach (var x in b) list.Add(x); } catch { }
                 try
                 {
-                    string note;
-                    var key = Id.Entry.ToUpperInvariant() + ".DESCRIPTION";
-                    if (Loc.MechanicNotes.TryGetValue(key, out note) && !string.IsNullOrEmpty(note))
+                    // 3.3.87（O-70）：机制定义不再以一条「机制说明」把整张卡的关键词堆在一起；
+                    // 卡面只留规则与数值，每个关键词各自生成一条独立 HoverTip（标题=关键词）。
+                    // 定义数据仍由 Loc.MechanicTips 统一维护；原生状态（易伤/虚弱/力量）直接借用
+                    // 游戏的 HoverTipFactory.FromPower，不在 mod 里重复定义。
+                    string raw;
+                    if (Loc.TryGet("cards", Id.Entry + ".description", out raw) && !string.IsNullOrEmpty(raw))
                     {
-                        var title = new MegaCrit.Sts2.Core.Localization.LocString("cards", "mechanic_note.title");
-                        var tip = new MegaCrit.Sts2.Core.HoverTips.HoverTip(title, note, Art.Get("icon_buff_bleed"));
-                        list.Add(tip);
-                        if (!_tipLogged) { _tipLogged = true; ZLog.W("hover tip built for " + Id.Entry + " total=" + list.Count); }
+                        foreach (var mt in Loc.MechanicTipsForCard(Id.Entry))
+                        {
+                            try
+                            {
+                                var title = new MegaCrit.Sts2.Core.Localization.LocString("cards", mt.TitleKey);
+                                list.Add(new MegaCrit.Sts2.Core.HoverTips.HoverTip(title, mt.Text, Art.Get(mt.Icon)));
+                            }
+                            catch (Exception e) { ZLog.W("hover tip fail " + mt.Term + " " + e.Message); }
+                        }
+                        try
+                        {
+                            if (raw.Contains("易伤")) list.Add(MegaCrit.Sts2.Core.HoverTips.HoverTipFactory.FromPower<MegaCrit.Sts2.Core.Models.Powers.VulnerablePower>());
+                            if (raw.Contains("虚弱")) list.Add(MegaCrit.Sts2.Core.HoverTips.HoverTipFactory.FromPower<MegaCrit.Sts2.Core.Models.Powers.WeakPower>());
+                            if (raw.Contains("力量")) list.Add(MegaCrit.Sts2.Core.HoverTips.HoverTipFactory.FromPower<MegaCrit.Sts2.Core.Models.Powers.StrengthPower>());
+                        }
+                        catch (Exception eP) { ZLog.W("hover tip native fail " + Id.Entry + " " + eP.Message); }
                     }
                 }
                 catch { }

@@ -209,16 +209,76 @@ class Program
         }
 
         // ---- 文案/能力/遗物覆盖 ----
-        int inline = 0, notes = 0;
-        var noteM = asm.GetType("Zhiji.Loc").GetMethod("MechanicNote", BindingFlags.NonPublic | BindingFlags.Static);
+        // 3.3.87（O-70）：机制定义改为每个关键词一条独立 HoverTip。notes=至少命中一个关键词的卡数，
+        // tips=卡面关键词总命中数，keywords=关键词表条目数；每条定义的标题键/文本/图标都要齐全。
+        int inline = 0, notes = 0, tipHits = 0, keywordCount = 0, tipsBad = 0;
+        var tipErrors = new List<string>();
+        var locType = asm.GetType("Zhiji.Loc");
+        object[] tipArr = null;
+        Type tipType = null;
+        FieldInfo fTerm = null, fTitleKey = null, fText = null, fIcon = null;
+        try
+        {
+            var tipsField = locType.GetField("MechanicTips", BindingFlags.Public | BindingFlags.Static);
+            tipArr = (object[])tipsField.GetValue(null);
+            keywordCount = tipArr.Length;
+            tipType = tipsField.FieldType.GetElementType();
+            fTerm = tipType.GetField("Term");
+            fTitleKey = tipType.GetField("TitleKey");
+            fText = tipType.GetField("Text");
+            fIcon = tipType.GetField("Icon");
+            foreach (var tip in tipArr)
+            {
+                string term = fTerm.GetValue(tip) as string;
+                string titleKey = fTitleKey.GetValue(tip) as string;
+                string text = fText.GetValue(tip) as string;
+                string icon = fIcon.GetValue(tip) as string;
+                if (string.IsNullOrEmpty(term) || string.IsNullOrEmpty(titleKey) || !cardsLoc.ContainsKey(titleKey) || string.IsNullOrEmpty(text))
+                {
+                    tipsBad++;
+                    tipErrors.Add("tip-bad:" + (term ?? "?"));
+                }
+                if (!string.IsNullOrEmpty(icon) && ArtDir != null && !artFiles.Contains(icon))
+                {
+                    tipsBad++;
+                    tipErrors.Add("tip-icon:" + term + "->" + icon);
+                }
+            }
+        }
+        catch (Exception eTipAudit)
+        {
+            tipsBad++;
+            tipErrors.Add("tip-audit-ex:" + eTipAudit.GetBaseException().Message);
+        }
         foreach (var kv in cardsLoc)
         {
             if (!kv.Key.EndsWith(".description", StringComparison.OrdinalIgnoreCase)) continue;
             if (kv.Value.Contains("机制说明：")) inline++;
-            var note = noteM.Invoke(null, new object[] { kv.Value }) as string;
-            if (!string.IsNullOrEmpty(note)) notes++;
         }
-        Console.WriteLine($"LOC entries={cardsLoc.Count} inline={inline} notes={notes}");
+        // 3.3.87：与运行时 ExtraHoverTips 同口径（卡名 + 描述），直接调用 Loc.MechanicTipsForCard。
+        try
+        {
+            var tipsForCard = locType.GetMethod("MechanicTipsForCard", BindingFlags.Public | BindingFlags.Static);
+            if (tipsForCard != null)
+            {
+                foreach (var t in cardTypes)
+                {
+                    var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t);
+                    var list = tipsForCard.Invoke(null, new object[] { c.Id.Entry }) as System.Collections.IList;
+                    int hits = list != null ? list.Count : 0;
+                    if (hits > 0) notes++;
+                    tipHits += hits;
+                }
+            }
+        }
+        catch (Exception eCount)
+        {
+            tipsBad++;
+            tipErrors.Add("tip-count-ex:" + eCount.GetBaseException().Message);
+        }
+        Console.WriteLine($"LOC entries={cardsLoc.Count} inline={inline} notes={notes} tips={tipHits} keywords={keywordCount} tipsBad={tipsBad}"
+            + (tipErrors.Count > 0 ? " TIPS[" + string.Join(",", tipErrors) + "]" : ""));
+        errors.AddRange(tipErrors);
         var relicsLoc = Build("relics");
         var powersLoc = Build("powers");
         var relicMissList = new List<string>();
