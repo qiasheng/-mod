@@ -2,7 +2,7 @@
 
 > 本文件记录 `pkg/zhiji/art` 与 UI 相关代码（`Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/事件/排版）的改动、截图证据、备份与许可。
 > 规则：美术资源永不提交到 git；新增/修改前先备份；只使用自有或有许可的素材；不删除本地美术目录。
-> 当前版本：**3.3.85**（2026-12-26，5 天优化第 28 轮；本轮新增 4 个本地美术文件：`omen.png`/`omen_up.png` 派生卡图与 `icon_foresee.png`/`icon_foresee_big.png` 自有程序化遗物图标（art 295→299、不提交 git、未覆盖既有资源），并实拍商店库存覆盖层与新卡手牌/遗物详情页，见 §32；§31 为上一轮「预判」卡图/图标）。
+> 当前版本：**3.3.88**（2026-12-26，5 天优化第 31 轮；本轮新增 3 个本地美术文件：`bleed_seep.png`/`bleed_seep_up.png` 派生卡图与 `icon_buff_bleed_seep.png` 能力图标（art 303→306、不提交 git、未覆盖既有资源），并补拍奖励选牌页/牌库/普通商店卡牌悬停，见 §35；§34 为上一轮「卡牌特性改悬停浮窗」，§33 为 3.3.86 自有基础牌卡图）。
 
 ## 0. 备份与回滚
 
@@ -1064,3 +1064,43 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 真实跑团长局里 5 条浮窗同时弹出的右侧/底部遮挡（尤其 4 敌意图栏）、字号/滚动观感待多场 V3。
 - 英文原生标题（Vulnerable/Weak/Strength）与中文自有词条混排是否可接受，待用户/后续 V3 反馈；若要求全中文，可在 `Loc.MechanicTips` 增加对应的中文自有词条（代价：不再使用原生定义，需自行维护与游戏版本一致性）。
 - 未改任何美术资源、HUD 或布局代码；O-64（21:9/窄屏）、O-69（Diner 商店原版 Power 兜底）、PotionPool/能量色/卡框/SFX 身份泄露仍开放。
+
+## 35. 第 31 轮（3.3.88）：新卡「渗血」派生卡图/升级图/能力图标（新增 3 个本地文件，无覆盖）+ 奖励/牌库/商店悬停实拍
+
+### 35.1 美术资源与来源/许可（本地，不入 git）
+
+- **新增 3 个本地派生文件**（`pkg/zhiji/art/` 顶层文件 303 → 306；无覆盖、无修改、无删除既有文件）：
+
+| 文件 | 尺寸 | 来源 | 处理 | 许可/归属 |
+|---|---|---|---|---|
+| `bleed_seep.png` | 512×512 | 既有本地 `bleed_instinct.png`（自有/已授权在 mod 内使用） | 水平翻转 `-flop` + 色相偏移到紫红（`-modulate 100,105,80`），与「血之本能」的红色爪痕区分，表现“渗出的血/淤血” | 派生自项目既有自有素材；无外部新增素材 |
+| `bleed_seep_up.png` | 512×512 | 本轮 `bleed_seep.png` | 沿用 `make-up-art.sh` 升级公式：`-modulate 122,112,100 -fill e2b53a -tint 35% -colorize 8%`（保留黑底、金色提亮） | 同上 |
+| `icon_buff_bleed_seep.png` | 128×128 | 既有本地 `icon_buff_bleed_instinct.png` | 同色相偏移（`-modulate 100,108,80`），保持能力栏图标与卡图一致；透明圆底沿用源图 | 同上 |
+
+- 生成脚本：`tools/art/make-bleedseep-art.sh`（**提交到 git**，仅脚本；PNG 按长期政策不入库）；运行 `tools/art/make-bleedseep-art.sh` 可重建三个文件。
+- 备份：本轮只**新增**文件，不涉及覆盖原文件，因此无需为修改前文件做新备份；既有基线备份 `/home/firefly/zhiji-art-backup/20261224/art/` 保持不变。
+- V1 护栏：`ART files=306 cards=106 baseOwn=106 baseFallback=0 baseMissing=0 upOwn=106 upFallback=0 upMissing=0`；新卡基图/升级图均为自有文件（无回退）。`PowerArtMap` 加 `BleedSeepPower→bleed_seep`，能力栏优先取 `icon_buff_bleed_seep.png`。
+- 未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 或任何 HUD/卡框/布局代码。
+
+### 35.2 实机界面/悬停截图（V3，隔离容器 v0.115.0，1920×1080，真实鼠标 xdotool）
+
+证据目录：`/home/firefly/zhiji-testenv/evidence/r32b-3.3.88-seep/`（r32b，3.3.88 最终构建）与 `evidence/r32c-3.3.88-final/`：
+
+| 截图 | 状态/操作 | 画面内容 | 结论 |
+|---|---|---|---|
+| `r32b-hand-bleedseep.png` | Bygone Effigy 战，手牌 5 张（含新卡） | 手牌右侧可见【渗血】1 费 Power：紫红爪痕卡图、Power 类型、卡面“每回合开始时，对随…”；同屏 HUD 四行/遗物栏正常 | 通过：新卡卡图、费用、类型、卡面可读；无缺图/占位 |
+| `r32b-loot.png` | `win` + `endturn` 后 Loot 奖励页 | 38 Gold / 血肉高跷 / Add a card to your deck，背景战斗结束态 | 通过：奖励页正常 |
+| `r32b-cardreward.png` | `press:add` → Choose a Card（血债/预兆/预判） | 三张候选卡牌缩略图与描述；右侧可见【预判】独立词条 | 通过：奖励选牌页卡牌渲染/悬停链路生效 |
+| `r32b-cardreward-hover-left.png` | `mousemove 600 500` 悬停【血债】 | 【血债】卡面放大高亮，右侧显示单条【流血】词条（含图标、定义“回合开始受到等同层数的伤害，然后层数 -1；无层数上限”） | 通过：奖励选牌页逐词 HoverTip 实拍（补 O-70 遗漏场景） |
+| `r32b-deck-view.png` / `r32b-deck-hover-pulseaid.png` | `key d` 打开牌库；`mousemove 950 780` 悬停【搏动】 | 牌库网格（旧档基础牌 Strike/Defend + 吱咿牌）；悬停后【搏动】卡面放大，右侧 `空放` + `搏动` 2 条独立 tip | 通过：牌库查看页悬停生效；同时暴露旧档铁甲基础牌仍在（已知旧档边界，未在本轮改） |
+| `r32b-shop-overlay.png` | `shoptest` + `press:@merchantbutton` 普通商店 | 5 张吱咿 DOT 卡（血偿/撕扯/血雨/滋养/血潮）+ 2 张无色牌 + 3 遗物/3 药水/删牌 75；卡图/价格完整 | 通过：商店覆盖层渲染正常 |
+| `r32b-shop-hover-nourish.png` | `mousemove 1450 360` 悬停【滋养】 | 【滋养】放大，右侧 `搏动` 1 条独立 tip | 通过：商店卡牌悬停生效 |
+| `r32c-multienemy-seep.png` | r32c `t:enc:SLIMES_WEAK@1` 3 敌战，升级【渗血】已打出 | 3 个史莱姆、手牌、HUD、渗血能力图标（紫红）；日志 `bleed seep: +3 bleed -> Leaf Slime (S) now=4`、`bleed tick dmg=1/5/4` | 通过：多敌随机单体施加与逐敌 tick |
+
+说明：无头 llvmpipe 下悬停进入/离开约需 8~15s，以上均在移动鼠标后等待 12s 再截图；`r32b-cardreward.png` 的【预判】词条与 `r32b-shop-hover-nourish.png` 的【搏动】词条在截图中位于放大卡面上方/右侧，未见文字互相覆盖。
+
+### 35.3 未验证/仍开放
+
+- 事件内卡牌选择器悬停（当前自建事件不展示卡牌选择器，无独立样本）；DOT 商店库存的视觉截图（仅 `shopinfo` 日志 + 普通商店覆盖层实拍）；长局多关键词卡 5+ 条 tips 同屏的遮挡/字号/滚动。
+- 原生英文标题（Vulnerable/Weak/Strength）与中文自有词条混排的用户偏好；旧档铁甲基础牌在牌库/商店/奖励页的观感（`r32b-deck-view.png` 可见），需要旧档迁移方案。
+- PotionPool/能量色/卡框/SFX 身份泄露：本轮已在审计 R36-05 评估并暂缓（成本高/不影响 O-69 商店正确性）；O-64（21:9/窄屏）仍未做。
