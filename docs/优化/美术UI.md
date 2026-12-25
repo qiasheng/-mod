@@ -882,7 +882,7 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 | `src/Visuals.cs` | 地图心声 `UpdateMapThought` 改用 `MapScreenVisible()`（+`MapRoom` 兜底）与 `mapCovered`（Pile/Shop/Overlay/RelicInspect/Pause）；`SyncStatPanel` 在地图可见时 `EnsureStatPanel()` | 常规地图（含读档奖励页→Skip 回来）显示粉色 `她的想法：「…」` 于左上 `(18,272)`，遗物详情/牌堆/暂停/奖励页不覆盖 | `r26e-map-thought.png`、`r26f-map-thought.png`、`r26e-inspect-thought-hidden.png`、`r26f-pause-over-thought.png`、`r26f-map-after-pause-closed.png` |
 | `src/Visuals.cs` | `ScanUiLayers`/`FindVisibleUi` 在地图可见时忽略 `NRewardsScreen`；`BlockingUiTypes` + `NPauseMenu`；`UiLayerFlags.Pause=16`；RelicInspect 分支隐藏心声 | 地图上的 HUD/心声不再被压在下面的奖励页误判；暂停菜单保持遮罩在上 | r26e `t:uistate layers=0 blocking=- thought=True`；r26f 暂停截图 |
 | `src/Visuals.cs` + `src/ModEntry.cs` | 新增 `DebugUiState()` 与 `t:uistate`（`layers/map/blocking(含祖先链)/statLayer/thought/thoughtText/toast`） | 仅调试输出，不影响正常界面 | r26e/r26f/r26j 日志 |
-| `tools/v2.sh` | 新增 `standhud` 回归用例（54→55）；`/home/firefly/zhiji-testenv/bin/common.sh` 支持 `STS2_SCREEN`（仅测试台） | 无玩家可见变化 | r26r2 55/55 PASS |
+| `tools/v2.sh` | 新增 `standhud` 回归用例（54→55）；`/home/firefly/zhiji-testenv/bin/common.sh` 支持 `STS2_SCREEN`（仅测试台） | 无玩家可见变化 | r26r3 55/55 PASS |
 
 ### 30.3 实机截图清单（均在 `/home/firefly/zhiji-testenv/evidence/`，仓库外）
 
