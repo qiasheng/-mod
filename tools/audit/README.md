@@ -36,3 +36,19 @@ cd /home/firefly/zhiji-project
 `tools/art/make-up-art.sh` 调用本工具（`--ignore-up`）取得缺少 `_up` 的卡清单，再用 ImageMagick 从基础图
 生成金色调升级图。升级图是本地美术资源，**不提交 git**；脚本只进仓库，改动范围记录在
 `docs/优化/美术UI.md`。
+
+## 死补丁/死方法检查（3.3.82 起）
+
+`tools/audit/deadcode.py` 是独立的离线 V1 检查（不加载游戏程序集）：扫描 `src/ModEntry.cs` 中
+`ZhijiPatcher` 的 `public static` 方法，在去掉 C# 注释后的 `src/*.cs` 里统计名字出现次数；
+只出现 1 次（即只有声明、没有任何注册/调用，包括被注释掉的注册）就报告为死方法，退出码 1。
+它专门防 3.3.80 修复过的同类缺陷：`RedHeartOptionsPrefix` 写了实现但从未注册，编译器不会报错，
+玩家侧则表现为事件永远不替换宿主选项。
+
+```bash
+python3 tools/audit/deadcode.py
+# DEADCODE publicHooks=147 dead=0
+```
+
+新增 Harmony 钩子后请同时跑本检查；确需保留但暂不注册的 API 不应以 `public static` 形式留在
+`ZhijiPatcher`（改为私有/移出或加显式说明并在脚本里维护白名单，当前无需白名单）。

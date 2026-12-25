@@ -75,18 +75,6 @@ namespace Zhiji
             catch { }
         }
 
-        // 退出/交接时调用，确保缓冲区落盘
-        public static void FlushNow()
-        {
-            try
-            {
-                var dir = LogDir();
-                if (dir == null) return;
-                lock (_bufLock) Flush(System.IO.Path.Combine(dir, "zhiji_log.txt"), true);
-            }
-            catch { }
-        }
-
         // 3.3.60：无头测试/长局时，最后一条日志可能一直留在 8KB 缓冲里（只有下一条 W 才会触发 >1s 刷新）。
         // 由每帧 DebugHotkeyTick 调用：缓冲非空且距上次落盘 >1s 就刷盘，保证日志证据及时完整。
         public static void TickFlush()
@@ -748,7 +736,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.81");
+                ZLog.W("entry build 3.3.82");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -968,7 +956,6 @@ namespace Zhiji
             {
                 TryPatchPrefix(harmony, DinerEvent.Hijacked, "GenerateInitialOptions", "DinerOptionsPrefix");
                 // 测试用"第一层必出饭馆"已下线：饭馆回归随机事件（WoodCarvings 位置）
-                // TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Models.ActModel", "PullNextEvent", "ForceDinerPostfix");
                 TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.EventModel", "get_Title", "DinerTitlePrefix");
                 TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.EventModel", "get_InitialDescription", "DinerDescPrefix");
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Models.EnchantmentModel", "get_IconPath", "EnchantIconPostfix"); } catch { }
@@ -1301,12 +1288,6 @@ namespace Zhiji
         }
 
 
-        // 卡池 AllCards 出口过滤：红神牌/变身卡/作弊卡永远不进奖励与商店
-        // 过滤结果要缓存：奖励界面靠引用/索引匹配，每次返回新 List 会导致选牌无响应
-        static bool _poolCacheUnbound;
-        static readonly System.Collections.Generic.Dictionary<object, System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Models.CardModel>> _poolCache
-            = new System.Collections.Generic.Dictionary<object, System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Models.CardModel>>();
-
         static readonly System.Collections.Generic.HashSet<string> _summonOnlyCards = new System.Collections.Generic.HashSet<string>
         {
             "FEAST_CALL","MULTIPLY_GUEST","PROTECT_GUEST","LULLABY_GUEST","DEVOUR_GUEST",
@@ -1371,39 +1352,6 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("pool unlocked filter fail " + e.Message); }
         }
 
-        public static void PoolAllCardsPostfix(ref System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Models.CardModel> __result)
-        {
-            try
-            {
-                if (__result == null || _poolBuildDepth > 0) return;   // 构建卡池时不过滤
-                var src = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>(__result);
-                if (src.Count == 0) return;
-                var key = (object)__result;
-                bool hasUnbound = PlayerHasUnbound();
-                if (_poolCacheUnbound != hasUnbound) { _poolCache.Clear(); _poolCacheUnbound = hasUnbound; }
-                System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Models.CardModel> cached;
-                if (_poolCache.TryGetValue(key, out cached)) { __result = cached; return; }
-                var keep = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
-                int removed = 0;
-                foreach (var c in src)
-                {
-                    if (c == null) continue;
-                    var z = c as ZhijiCard;
-                    if (z != null && z.RedGod) { removed++; continue; }   // 只滤红神牌；童年的终结/作弊卡由稀有度过滤处理
-                    // 召唤/失控牌只在持有【失控之心】后出现（设定：随从是红神撕下的血肉）
-                    if (!hasUnbound && _summonOnlyCards.Contains(c.Id.Entry)) { removed++; continue; }
-                    keep.Add(c);
-                }
-                if (removed == 0) return;
-                if (_poolCache.Count > 64) _poolCache.Clear();
-                _poolCache[key] = keep;
-                __result = keep;
-                ZLog.W("pool AllCards filtered red=" + removed + " left=" + keep.Count);
-            }
-            catch (Exception e) { ZLog.W("pool filter fail " + e.Message); }
-        }
-
-
         // 启动时打印关键 API 的签名（用于精确写 Harmony 补丁）
         public static void LogSignatures()
         {
@@ -1446,10 +1394,6 @@ namespace Zhiji
             }
             catch { }
         }
-
-        public static void PoolBuildPrefix() { _poolBuildDepth++; }
-        public static void PoolBuildPostfix() { if (_poolBuildDepth > 0) _poolBuildDepth--; }
-
 
         // 启动自检：确保每张自定义卡都能取到 CanonicalVars（缺了会导致开局崩溃）
         public static void SelfCheckCards()
@@ -5283,30 +5227,6 @@ namespace Zhiji
             return false;
         }
 
-        // 第一层第一次随机事件 -> 强制换成"阴暗饭馆"（只在本局第一次、且还没拿黄金寿衣时）
-        public static void ForceDinerPostfix(ref MegaCrit.Sts2.Core.Models.EventModel __result)
-        {
-            try
-            {
-                var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
-                var rs = rm != null ? rm.DebugOnlyGetState() : null;
-                if (rs == null || rs.CurrentActIndex != 0) return;
-                if (rs.Players == null || rs.Players.Count == 0) return;
-                var pl = rs.Players[0];
-                var st = ZhijiStore.Of(pl);
-                if (st.DinerSeen) return;
-                bool hasShroud = false;
-                try { hasShroud = pl.Relics != null && pl.Relics.Any(r => r is GoldenShroud); } catch { }
-                if (hasShroud) { st.DinerSeen = true; return; }
-                var ev = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.WoodCarvings>();
-                if (ev == null) return;
-                st.DinerSeen = true;
-                __result = ev;
-                ZLog.W("first act event forced -> dark diner");
-            }
-            catch (Exception e) { ZLog.W("force diner fail " + e.Message); }
-        }
-
         // 打开商人房间（引擎原生流程），卡片商品由 MerchantInventory 补丁替换成流血基础卡
         [System.ThreadStatic] static bool _merchantCtx;
         // 只有饭馆事件打开的商店才卖 DOT 卡；地图上的普通商人保持原版随机卡池
@@ -5507,117 +5427,6 @@ namespace Zhiji
                 return false;
             }
             catch { return true; }
-        }
-
-        // 商人卡池替换：在 CreateForNormalMerchant 订阅之前填好条目
-        public static bool MerchantPopulatePrefix(MegaCrit.Sts2.Core.Entities.Merchant.MerchantInventory __instance)
-        {
-            try
-            {
-                var pl = __instance != null ? __instance.Player : null;
-                if (pl == null) return true;
-                bool shroud = false;
-                try { shroud = pl.Relics != null && pl.Relics.Any(r => r is GoldenShroud); } catch { }
-                if (!shroud) return true;
-                var invT = __instance.GetType();
-                var listF = invT.GetField("_characterCardEntries", BindingFlags.Instance | BindingFlags.NonPublic);
-                var list = listF != null ? listF.GetValue(__instance) as System.Collections.IList : null;
-                if (list == null) return true;
-                list.Clear();
-                var cefT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Entities.Merchant.MerchantCardEntry", false) : null;
-                if (cefT == null) return true;
-                var atk = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
-                var skl = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
-                foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                {
-                    var z = c as ZhijiCard;
-                    if (z == null || !z.DotStyle) continue;
-                    if (c.Id.Entry == "SLIT_THROAT" || c.Id.Entry == "BLOOD_DEBT") atk.Add(c);
-                    if (c.Id.Entry == "BLOOD_LET") skl.Add(c);
-                }
-                var plan = new (System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel> pool, MegaCrit.Sts2.Core.Entities.Cards.CardType type)[]
-                {
-                    (atk, MegaCrit.Sts2.Core.Entities.Cards.CardType.Attack),
-                    (skl, MegaCrit.Sts2.Core.Entities.Cards.CardType.Skill),
-                    (atk, MegaCrit.Sts2.Core.Entities.Cards.CardType.Attack),
-                };
-                foreach (var it in plan)
-                {
-                    if (it.pool.Count == 0) continue;
-                    var entry = System.Activator.CreateInstance(cefT, new object[] { pl, __instance, it.pool, it.type });
-                    try { cefT.GetMethod("Populate")?.Invoke(entry, null); } catch (Exception ep) { ZLog.W("merchant populate fail " + ep.GetBaseException().Message); }
-                    list.Add(entry);
-                }
-                ZLog.W("merchant populate replaced n=" + list.Count);
-                return false;   // 跳过原随机填充
-            }
-            catch (Exception e) { ZLog.W("merchant populate prefix fail " + e.GetBaseException().Message); return true; }
-        }
-
-        // 商人卖卡：有黄金寿衣时，把商人随机到的卡换成对应的流血基础卡（保留原条目/UI/购买逻辑）
-        static readonly System.Random _merchantRng = new System.Random();
-        public static void MerchantCardPickPostfix(MegaCrit.Sts2.Core.Entities.Players.Player player,
-            ref MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult __result)
-        {
-            try
-            {
-                if (player == null) return;
-                bool shroud = false;
-                try { shroud = player.Relics != null && player.Relics.Any(r => r is GoldenShroud); } catch { }
-                if (!shroud) return;
-                var want = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
-                foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                {
-                    var z = c as ZhijiCard;
-                    if (z == null || !z.DotStyle) continue;
-                    if (c.Id.Entry == "THOUSAND_BLADES" || c.Id.Entry == "DETONATE" || c.Id.Entry == "BLOOD_FEAST"
-                        || c.Id.Entry == "BLOOD_MIST" || c.Id.Entry == "DEEPEN" || c.Id.Entry == "ECHO_OF_BLOOD") continue;
-                    want.Add(c);
-                }
-                if (want.Count == 0) return;
-                var proto = want[_merchantRng.Next(want.Count)];
-                var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
-                var rs = rm != null ? rm.DebugOnlyGetState() : null;
-                if (rs == null) return;
-                var inst = rs.CreateCard(proto, player);
-                if (inst == null) return;
-                __result = new MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult(inst);
-                ZLog.W("merchant card -> " + inst.Id.Entry);
-            }
-            catch (Exception e) { ZLog.W("merchant card pick fail " + e.GetBaseException().Message); }
-        }
-
-        public static void MerchantDotCardsPostfix(MegaCrit.Sts2.Core.Entities.Players.Player player,
-            ref MegaCrit.Sts2.Core.Entities.Merchant.MerchantInventory __result)
-        {
-            try
-            {
-                if (player == null || __result == null) return;
-                bool shroud = false;
-                try { shroud = player.Relics != null && player.Relics.Any(r => r is GoldenShroud); } catch { }
-                if (!shroud) return;
-                var inv = __result;
-                var invT = inv.GetType();
-                var listF = invT.GetField("_characterCardEntries", BindingFlags.Instance | BindingFlags.NonPublic);
-                var list = listF != null ? listF.GetValue(inv) as System.Collections.IList : null;
-                if (list == null) { ZLog.W("merchant dot: list missing"); return; }
-                list.Clear();
-                string[] ids = { "SLIT_THROAT", "BLOOD_LET", "BLOOD_DEBT" };
-                var cefT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Entities.Merchant.MerchantCardEntry", false) : null;
-                if (cefT == null) return;
-                foreach (var id in ids)
-                {
-                    MegaCrit.Sts2.Core.Models.CardModel proto = null;
-                    foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards) if (c != null && c.Id.Entry == id) { proto = c; break; }
-                    if (proto == null) continue;
-                    var pool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel> { proto };
-                    var entry = System.Activator.CreateInstance(cefT, new object[] { player, inv, pool, proto.Type });
-                    try { cefT.GetMethod("Populate")?.Invoke(entry, null); } catch (Exception ep) { ZLog.W("merchant populate fail " + ep.GetBaseException().Message); }
-                    list.Add(entry);
-                }
-                ZLog.W("merchant cards replaced with DOT basics (n=" + list.Count + ")");
-            }
-            catch (Exception e) { ZLog.W("merchant dot cards fail " + e.GetBaseException().Message); }
         }
 
         public static void OpenDotShop(MegaCrit.Sts2.Core.Entities.Players.Player pl)
@@ -5912,7 +5721,6 @@ namespace Zhiji
         }
 
         static bool _forceHatchCached;
-        static int _forceHatchCheckedFor = -1;
 
         public static bool ForceHatchCached => _forceHatchCached;
         static bool _forceRedHeartCached;
@@ -6023,31 +5831,6 @@ namespace Zhiji
             catch { }
         }
 
-        static Godot.Texture2D _unboundIcon;
-        static bool _unboundIconTried;
-
-        static Godot.Texture2D UnboundIcon()
-        {
-            if (_unboundIcon != null || _unboundIconTried) return _unboundIcon;
-            _unboundIconTried = true;
-            try { _unboundIcon = Art.Get("enchant_unbound_rage"); } catch { }
-            return _unboundIcon;
-        }
-
-        public static void EventRoomCanonicalPostfix(object __instance, ref MegaCrit.Sts2.Core.Models.EventModel __result)
-        {
-            try
-            {
-                if (__result == null) return;
-                if (ShouldForceHatch(__result))
-                {
-                    var host = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.Reflections>();
-                    if (host != null) { __result = host; }
-                }
-            }
-            catch { }
-        }
-
         public static void PowerExhaustPostfix(MegaCrit.Sts2.Core.Models.CardModel __instance,
             ref MegaCrit.Sts2.Core.Entities.Cards.CardLocation __result)
         {
@@ -6149,16 +5932,6 @@ namespace Zhiji
                 ZLog.W("red heart portrait textures applied=" + n);
             }
             catch (Exception e) { ZLog.W("apply event portrait fail " + e.Message); }
-        }
-
-        public static void EventRefreshPostfix(MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom __instance)
-        {
-            try
-            {
-                if (__instance == null || !_redHeartArtActive) return;
-                ApplyEventPortrait(__instance);
-            }
-            catch { }
         }
 
         static long _lastRunTick;
@@ -6376,29 +6149,6 @@ namespace Zhiji
             catch { }
         }
 
-        public static void CardEnchantIconPostfix(object __instance)
-        {
-            try
-            {
-                if (__instance == null) return;
-                var t = __instance.GetType();
-                var modelProp = t.GetProperty("Model", BindingFlags.Public | BindingFlags.Instance);
-                var model = modelProp != null ? modelProp.GetValue(__instance) : null;
-                object ench = null;
-                if (model != null)
-                {
-                    var ep = model.GetType().GetProperty("Enchantment");
-                    ench = ep != null ? ep.GetValue(model) : null;
-                }
-                bool ours = ench is UnboundRage;
-                var field = t.GetField("_enchantmentIcon", BindingFlags.NonPublic | BindingFlags.Instance);
-                var icon = field != null ? field.GetValue(__instance) as Godot.TextureRect : null;
-                if (icon == null) return;
-                if (ours) { var tex = UnboundIcon(); if (tex != null) icon.Texture = tex; }
-            }
-            catch { }
-        }
-
         public static void EnchantIconPostfix(object __instance, ref string __result)
         {
             try
@@ -6436,24 +6186,14 @@ namespace Zhiji
             return false;
         }
 
-        public static bool RedHeartOptionsPrefix(MegaCrit.Sts2.Core.Models.EventModel __instance, ref System.Collections.Generic.IReadOnlyList<MegaCrit.Sts2.Core.Events.EventOption> __result)
-        {
-            try
-            {
-                if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.BuildOptions(__instance); return false; }
-            }
-            catch (Exception e) { ZLog.W("red heart options fail " + e.Message); }
-            return true;
-        }
-
         public static bool HatchForceOptionsPrefix(MegaCrit.Sts2.Core.Models.EventModel __instance,
             ref System.Collections.Generic.IReadOnlyList<MegaCrit.Sts2.Core.Events.EventOption> __result)
         {
             try
             {
-                // 3.3.80：红神之心此前只在三个孵化宿主上替换选项（RedHeartOptionsPrefix 未注册），
-                // 第二层真实事件池（Hive + 共享事件）不含这三个宿主 → 正常流程永远拿不到红神之心。
-                // 这里统一在包装层处理三连事件：余宴（第三层）→ 红神之心（第二层）→ 孵化（第一层）。
+                // 3.3.82：三连事件（余宴 → 红神之心 → 孵化）只从本包装层统一替换选项。
+                // 3.3.80 修复前红神之心只挂在 3 个孵化宿主的具体方法上，第二层真实事件池
+                // （Hive + 共享事件）不含这三个宿主 → 正常流程永远拿不到红神之心。
                 if (__instance != null && ShouldForceRedFeast(__instance))
                 {
                     __result = RedAfterFeastEvent.BuildOptions(__instance);
@@ -6486,11 +6226,8 @@ namespace Zhiji
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.Title(); return false; }
                     if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.Title(); return false; }
                     if (fn == DinerEvent.Hijacked) { __result = DinerEvent.Title(); return false; }
-                    if (!IsZhijiRun()) return true;
                     if (fn == RedCradleEvent.Hijacked) { __result = RedCradleEvent.Title(); return false; }
-                    if (!IsZhijiRun()) return true;
                     if (fn == RedChurchEvent.Hijacked) { __result = RedChurchEvent.Title(); return false; }
-                    if (!IsZhijiRun()) return true;
                     if (fn == CrimsonAltarEvent.Hijacked) { __result = CrimsonAltarEvent.Title(); return false; }
                     if (fn == VileMarketEvent.Hijacked) { __result = VileMarketEvent.Title(); return false; }
                     if (fn == AfterimageForkEvent.Hijacked) { __result = AfterimageForkEvent.Title(); return false; }
@@ -6498,7 +6235,6 @@ namespace Zhiji
                     if (fn == HungerTheaterEvent.Hijacked) { __result = HungerTheaterEvent.Title(); return false; }
                     if (fn == WarCouncilEvent.Hijacked) { __result = WarCouncilEvent.Title(); return false; }
                     if (fn == HarvestFestivalEvent.Hijacked) { __result = HarvestFestivalEvent.Title(); return false; }
-                    if (ShouldForceHatch(__instance)) { __result = HatchEvent.Title(); return false; }
                 }
             }
             catch { }
@@ -6517,11 +6253,8 @@ namespace Zhiji
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.InitialDescription(); return false; }
                     if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.InitialDescription(); return false; }
                     if (fn == DinerEvent.Hijacked) { __result = DinerEvent.InitialDescription(); return false; }
-                    if (!IsZhijiRun()) return true;
                     if (fn == RedCradleEvent.Hijacked) { __result = RedCradleEvent.InitialDescription(); return false; }
-                    if (!IsZhijiRun()) return true;
                     if (fn == RedChurchEvent.Hijacked) { __result = RedChurchEvent.InitialDescription(); return false; }
-                    if (!IsZhijiRun()) return true;
                     if (fn == CrimsonAltarEvent.Hijacked) { __result = CrimsonAltarEvent.InitialDescription(); return false; }
                     if (fn == VileMarketEvent.Hijacked) { __result = VileMarketEvent.InitialDescription(); return false; }
                     if (fn == AfterimageForkEvent.Hijacked) { __result = AfterimageForkEvent.InitialDescription(); return false; }
@@ -6529,7 +6262,6 @@ namespace Zhiji
                     if (fn == HungerTheaterEvent.Hijacked) { __result = HungerTheaterEvent.InitialDescription(); return false; }
                     if (fn == WarCouncilEvent.Hijacked) { __result = WarCouncilEvent.InitialDescription(); return false; }
                     if (fn == HarvestFestivalEvent.Hijacked) { __result = HarvestFestivalEvent.InitialDescription(); return false; }
-                    if (ShouldForceHatch(__instance)) { __result = HatchEvent.InitialDescription(); return false; }
                 }
             }
             catch { }
@@ -6541,10 +6273,9 @@ namespace Zhiji
             try
             {
                 if (!IsZhijiRun()) return true;
-                if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.BuildOptions(__instance); return false; }
-                if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.BuildOptions(__instance); return false; }
-                // 3.3.18：必须连同 ShouldForceHatch 一起判断。原来只看宿主类型，
-                // 导致拿过失控之心 / 已孵化后，进这些宿主仍反复出现「孵化完成」事件（可重复领奖）。
+                // 3.3.82：余宴/红神之心的分支已由包装层 GenerateInitialOptionsWrapper 统一处理，
+                // 这里只保留 3 个孵化宿主上的兜底（若某天包装层补丁失效，孵化仍不会退回原版选项）。
+                // 必须连同 ShouldForceHatch 一起判断：只看宿主类型会导致拿过失控之心后反复出现「孵化完成」。
                 if (ShouldForceHatch(__instance))
                 {
                     __result = HatchEvent.BuildOptions(__instance);
@@ -6672,18 +6403,6 @@ namespace Zhiji
                 }
             }
             catch (Exception e) { ZLog.W("church options fail " + e.Message); }
-            return true;
-        }
-
-        public static bool CradleTitlePrefix(MegaCrit.Sts2.Core.Models.EventModel __instance, ref MegaCrit.Sts2.Core.Localization.LocString __result)
-        {
-            try { if (__instance != null && __instance.GetType().FullName == RedCradleEvent.Hijacked) { __result = RedCradleEvent.Title(); return false; } } catch { }
-            return true;
-        }
-
-        public static bool CradleDescPrefix(MegaCrit.Sts2.Core.Models.EventModel __instance, ref MegaCrit.Sts2.Core.Localization.LocString __result)
-        {
-            try { if (__instance != null && __instance.GetType().FullName == RedCradleEvent.Hijacked) { __result = RedCradleEvent.InitialDescription(); return false; } } catch { }
             return true;
         }
 
@@ -7072,7 +6791,6 @@ namespace Zhiji
         static bool _rebuilding;    // 正在重建红神手牌（期间禁止再替换）
         static int _redHandPending;
         static readonly System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Models.CardModel> _exhausting = new System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Models.CardModel>();  // 已排队的重建次数（防重复）   // 本场战斗是否已主动结算过胜利
-        static int _poolBuildDepth;  // >0 表示正在构建卡池（此时不过滤，否则 ModelDb 取不到牌）   // 本场战斗是否已主动结算过胜利
         // 安全取模型：取不到就退回到暴食，绝不让异常冒到引擎
         static MegaCrit.Sts2.Core.Models.CardModel SafeCard<T>(MegaCrit.Sts2.Core.Models.CardModel fallback) where T : MegaCrit.Sts2.Core.Models.CardModel
         {
@@ -7134,8 +6852,6 @@ namespace Zhiji
         static int _lastRebuildTurn = -1;
         static bool _forceRedHand;
         static bool _redDrawing;
-
-        public static void ResetTurnDedupe() { _lastRebuildTurn = -1; }
 
         /// 变身瞬间：强制重建红神手牌（跳过"本回合已重建"的去重）
         public static void ForceRedHand(MegaCrit.Sts2.Core.Entities.Players.Player pl, int count)
@@ -8398,8 +8114,6 @@ namespace Zhiji
         public static bool ForceDodge;
         // 3.3.78：调试命令 t:forcedodge:never 临时让玩家/血肉不触发闪避；正常战斗始终为 false。
         public static bool ForceNoDodge;
-        static bool _twinDone;
-        static int _redCycle;
         static bool _overflowBusy;
 
         // 手牌超过 10 张时，让玩家自选弃牌（弃到 10 张）
