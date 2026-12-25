@@ -188,6 +188,10 @@ case "${1:-}" in
         run_case desc_pounce "desc:FLESH_POUNCE" "desc FLESH_POUNCE up=.*vars=\[Cap\] text=.*失去至多 8 点生命" 30
         run_case desc_claw  "desc:BLOOD_CLAW" "desc BLOOD_CLAW up=.*vars=\[Damage,Pct\] text=造成 5 点伤害.*最大生命的 25%" 30
         run_case desc_sac   "desc:SACRIFICE_GUEST" "desc SACRIFICE_GUEST up=.*vars=\[Pct\] text=.*其当前生命的 50%" 30
+        # 3.3.69：O-46 加餐升级变量化 + 全卡升级有效性审计（费用或变量必须变化）
+        run_case desc_help  "desc:SECOND_HELPING" "desc SECOND_HELPING up=.*vars=\[Add\] text=.*获得 6 点最大生命" 30
+        run_case desc_echo  "desc:BLOOD_ECHO" "desc BLOOD_ECHO up=.*vars=\[\] text=.*升级：费用 -1" 30
+        run_case upaudit    "t:upaudit" "t:upaudit total=.* noop=0 failed=0" 60
         run_case perf       "t:perf"     "t:perf avg/max"   60
         run_case mem        "t:mem"      "t:mem fps="       60
         run_case relics     "relics"     "relics: "         30

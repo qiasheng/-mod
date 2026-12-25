@@ -21,6 +21,9 @@ namespace Zhiji
         static long _lastFlushMs;
         public static long FlushCount;
         public static long LinesWritten;
+        // 3.3.69（O-46 审计）：离线反射工具（tools/audit）没有 Godot 引擎，调用 Godot.GD.Print 会段错误。
+        // 审计时置 true 静默日志；游戏内始终为 false。
+        public static bool Muted;
         static readonly string[] Quiet = { "sync pulse", "famine preview", "autotest probe", "engine log copied", "engine log not found", "relic packed path", "patched-pre", "patched-post", "debug: cmd" };
 
         // 日志目录按平台解析（254.3 的 Windows 跳过保留；3.3.2 起 Linux/PC 也落盘，方便无头测试）
@@ -101,6 +104,7 @@ namespace Zhiji
 
         public static void W(string s)
         {
+            if (Muted) return;
             bool quiet = false;
             try { foreach (var q in Quiet) if (s.StartsWith(q)) { quiet = true; break; } } catch { }
             if (!quiet) { try { Godot.GD.Print("[zhiji] " + s); } catch { } }
@@ -728,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.68");
+                ZLog.W("entry build 3.3.69");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3276,7 +3280,7 @@ namespace Zhiji
                             else
                             {
                                 ngIR.GetInspectRelicScreen().Open(listIR, pickIR);
-                                ZLog.W("inspectrelic opened " + pickIR.Id.Entry + " n=" + listIR.Count);
+                                ZLog.W("inspectrelic opened " + pickIR.Id.Entry + " rarity=" + pickIR.Rarity + " n=" + listIR.Count);
                             }
                         }
                     }
@@ -6500,7 +6504,9 @@ namespace Zhiji
             var sb = new System.Text.StringBuilder();
             try { sb.Append("c=").Append(c.EnergyCost != null ? c.EnergyCost.GetResolved() : -1); } catch { }
             try { foreach (var kv in c.DynamicVars) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value.BaseValue); } catch { }
-            try { sb.Append("|up=").Append(c.IsUpgraded); } catch { }
+            // 3.3.69（O-46）：签名不再包含 IsUpgraded——旧签名在升级后必然多出 "|up=True"，
+            // 任何“静默无效升级”（0 费无变量、又只有写死的 Up 分支）都会被误报为有效。现在只比较
+            // 实际费用与变量值（与 V1 tools/audit 的 upNoop 同一口径）。
             return sb.ToString();
         }
 
@@ -8630,7 +8636,7 @@ namespace Zhiji
                     {"blood_vessel.title", "血之容器"},
                     {"blood_vessel.description", "获得 1 层【血之容器】：你每次施加[gold]流血[/gold]时额外 +{Add} 层（升级 +3）。"},
                     {"blood_echo.title", "余响"},
-                    {"blood_echo.description", "获得 1 层【血之回响】：每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。"},
+                    {"blood_echo.description", "获得 1 层【血之回响】：每回合第一次施加[gold]流血[/gold]时，抽 1 张牌。\n升级：费用 -1。"},
                     {"feast_finale.title", "万灵盛宴"},
                     {"feast_finale.description", "对所有敌人造成 {Damage} 点伤害（+[gold]自助餐[/gold]/2 + 每次召唤加成×2）。\n每用【开席】【喂食】【巨化】【增殖】强化一次[gold]血肉[/gold]，若本牌在手牌中，则费用 -1（最低 1）。"},
                     {"feast_call.title", "开席"},
@@ -8644,7 +8650,7 @@ namespace Zhiji
                     {"red_god_heart.title", "红神之心"},
                     {"red_god_heart.description", "【红神之心】[gold]血肉[/gold]进化为红神[gold]眷属[/gold]：召唤时生命 +50%（上限 60），成长上限 80；每回合自动攻击（最大生命 1/3），死亡时对全体造成最大生命一半伤害。"},
                     {"blood_resonance.title", "血神共鸣"},
-                    {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始，[gold]血肉[/gold]对所有敌人造成其最大生命 1/5 的伤害（每层一次）。"},
+                    {"blood_resonance.description", "获得 1 层【血神共鸣】：每回合开始，[gold]血肉[/gold]对所有敌人造成其最大生命 1/5 的伤害（每层一次）。\n升级：费用 -1。"},
                     {"giant_growth.title", "巨化"},
                     {"giant_growth.description", "[gold]血肉[/gold]最大生命 +{MaxHp}，并回复 {Heal} 点生命；若不在场则召唤它。\n手牌中的【万灵盛宴】费用 -1。"},
                     {"leftover_use.title", "残渣利用"},
@@ -8670,17 +8676,17 @@ namespace Zhiji
                     {"unbound_gluttony.title", "失控·贪食"},
                     {"unbound_gluttony.description", "造成 {Damage} 点伤害，失去 2 点生命；击杀时回复 8 点生命。"},
                     {"unbound_feast.title", "失控·盛宴"},
-                    {"unbound_feast.description", "回复 12 点生命，失去 3 点生命。"},
+                    {"unbound_feast.description", "回复 12 点生命，失去 3 点生命。\n升级：费用 -1。"},
                     {"unbound_roar.title", "失控·咆哮"},
                     {"unbound_roar.description", "对全体敌人造成 {Damage} 点伤害并施加 2 层[gold]卑贱之物[/gold]；失去 3 点生命。"},
                     {"multiply_guest.title", "增殖"},
-                    {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命翻倍（不超过上限），并回复增加的生命（至少 10 点）；你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它：生命 = 12 + [gold]自助餐[/gold]/2（上限 50）。\n手牌中的【万灵盛宴】费用 -1。"},
+                    {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命翻倍（不超过上限），并回复增加的生命（至少 10 点）；你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它：生命 = 12 + [gold]自助餐[/gold]/2（上限 50）。\n手牌中的【万灵盛宴】费用 -1。\n升级：费用 -1。"},
                     {"protect_guest.title", "护食"},
                     {"protect_guest.description", "获得 {Block} 点格挡；【[gold]血肉[/gold]】回复 3 点生命。"},
                     {"devour_guest.title", "暴食"},
-                    {"devour_guest.description", "吃掉【[gold]血肉[/gold]】：获得其生命值的[gold]自助餐[/gold]（至少 4），失去 3 点生命。"},
+                    {"devour_guest.description", "吃掉【[gold]血肉[/gold]】：获得其生命值的[gold]自助餐[/gold]（至少 4），失去 3 点生命。\n升级：费用 -1。"},
                     {"lullaby_guest.title", "哄睡"},
-                    {"lullaby_guest.description", "【[gold]血肉[/gold]】回复至满血；抽 1 张牌。"},
+                    {"lullaby_guest.description", "【[gold]血肉[/gold]】回复至满血；抽 1 张牌。\n升级：费用 -1。"},
                     {"sacrifice_guest.title", "献祭"},
                     {"sacrifice_guest.description", "令【[gold]血肉[/gold]】失去其当前生命的 {Pct}%（若在场），对全体敌人造成等同其失去生命值的伤害（至少 10），回复 6 点生命。"},
                     {"blood_repay.title", "血偿壁垒"},
@@ -8702,7 +8708,7 @@ namespace Zhiji
                     {"summon_guest.title", "唤醒血肉"},
                     {"summon_guest.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}，已有则叠加；它替你挨打并每回合咬敌人 3 点（开饭铃 +4）。\n拿到[gold]红神之心[/gold]后，血肉升级为【眷属】：生命 +50%（上限 60），成长上限提高到 80。"},
                     {"second_helping.title", "加餐"},
-                    {"second_helping.description", "【[gold]血肉[/gold]】获得 6 点最大生命与等量治疗（升级 10）；若尚未召唤则直接召唤。"},
+                    {"second_helping.description", "【[gold]血肉[/gold]】获得 {Add} 点最大生命与等量治疗；若尚未召唤则直接召唤。"},
                     {"grand_banquet.title", "群宴"},
                     {"grand_banquet.description", "召唤【[gold]血肉[/gold]】：生命 {Hp}；已有则叠加。"},
                     {"thousand_blades.title", "千刀"},

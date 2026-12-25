@@ -59,10 +59,11 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Uncommon;
     }
 
-    /// 失控之心：永久红神，牌组获得「失控」附魔
+    /// 失控之心：永久红神，牌组获得「失控」附魔（仅孵化事件获得，3.3.69 起稀有度为 Event）
     public sealed class UnboundHeart : RelicModel
     {
-        public override RelicRarity Rarity => RelicRarity.Rare;
+        // 3.3.69（O-47）：与红神之心一致，事件专属遗物统一显示 Event；不影响掉落池（本就不在任何 RelicPool）。
+        public override RelicRarity Rarity => RelicRarity.Event;
     }
 
     /// 饱食之胃：每回合第一次失去生命时，回复其一半（3.3.59 起入池，去重改用 ZhijiState.SatedTurn）

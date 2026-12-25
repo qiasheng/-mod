@@ -823,6 +823,9 @@ namespace Zhiji
     public sealed class ChildhoodEnd : ZhijiCard
     {
         public ChildhoodEnd() : base(0, CardType.Skill, CardRarity.Rare, TargetType.Self) { }
+        // 3.3.69（O-46）：只在战斗中由饥饿满 100 发放、打出即移出本局，永远不会出现在牌组/营地升级界面；
+        // 原实现升级为空操作（0 费无法再降费且无变量），`t:upaudit` 会把它算作静默无效升级。声明为不可升级。
+        public override int MaxUpgradeLevel => 0;
         // 保留：回合结束不会进弃牌堆（唯一作用是变身，进弃牌堆就会变成"摸到也用不了"的死牌）
         public override IEnumerable<CardKeyword> CanonicalKeywords => new[] { CardKeyword.Retain };
         protected override bool IsPlayable
@@ -965,6 +968,8 @@ namespace Zhiji
     public sealed class HungerFeast : ZhijiCard
     {
         public HungerFeast() : base(0, CardType.Skill, CardRarity.Common, TargetType.Self, false) { }
+        // 3.3.69（O-46）：隐藏作弊/调试卡，不在任何奖励或牌组路径；升级同样是空操作，声明为不可升级。
+        public override int MaxUpgradeLevel => 0;
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
@@ -2848,21 +2853,27 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 加餐（3.3.67）：给血肉 +6/+10 最大生命与等量治疗；不在场则直接召唤
+    /// 加餐（3.3.67）：给血肉 +6 最大生命与等量治疗（升级 +4 → 10）；不在场则直接召唤
+    /// 3.3.69（O-46）：6→10 原由 `Up` 硬分支与写死文案表达，升级后卡面无变量可见；改为 `Add` 变量。
     public sealed class SecondHelping : ZhijiCard
     {
         public SecondHelping() : base(0, CardType.Skill, CardRarity.Uncommon, TargetType.Self) { }
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Add", 6m) };
+        protected override void OnCustomUpgrade()
+        {
+            if (DynamicVars.ContainsKey("Add")) DynamicVars["Add"].UpgradeValueBy(4m);
+        }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
             CountUse(play);
-            int add = Up ? 10 : 6;
+            int add = DV("Add", 6);
             if (OstyAlive)
             {
                 int grew = GrowOstyMaxHp(add, 0);
                 if (grew > 0) Owner.Osty.HealInternal(grew);
             }
             else await SummonOsty(ctx, add);
-            ZLog.W("second helping -> osty");
+            ZLog.W("second helping add=" + add + " -> osty");
             Sync(ctx);
             await Task.CompletedTask;
         }

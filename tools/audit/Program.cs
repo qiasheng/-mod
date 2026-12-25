@@ -44,6 +44,8 @@ class Program
 
     static void Main(string[] args)
     {
+        // 3.3.69：审计进程没有 Godot 运行时；ZLog.W 会调 Godot.GD.Print 导致原生段错误。静默日志后再调用 OnUpgrade。
+        try { Zhiji.ZLog.Muted = true; } catch { }
         foreach (var a in args)
         {
             if (a == "--verbose" || a == "-v") Verbose = true;
@@ -58,10 +60,12 @@ class Program
             .Where(t => !t.IsAbstract && typeof(Zhiji.ZhijiCard).IsAssignableFrom(t))
             .OrderBy(t => t.Name).ToList();
 
-        int missTitle = 0, missDesc = 0, missVar = 0, noVars = 0, upTested = 0, upFail = 0, upNoChange = 0;
+        int missTitle = 0, missDesc = 0, missVar = 0, noVars = 0, notUpgradable = 0, upTested = 0, upFail = 0, upNoop = 0, upTextMissing = 0;
         var errors = new List<string>();
         var noVarList = new List<string>();
-        var noChangeList = new List<string>();
+        var notUpList = new List<string>();
+        var noopList = new List<string>();
+        var upTextList = new List<string>();
         var cardRows = new List<(string id, string title, bool hasBase, bool hasUp, string firstMissing)>();
         var artFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ArtDir != null)
@@ -74,6 +78,7 @@ class Program
         {
             var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t);
             string id = c.Id.Entry;
+            if (Verbose) Console.WriteLine("CHECK " + id);
             string key = id.ToLowerInvariant();
             cardsLoc.TryGetValue(key + ".title", out var title);
             cardsLoc.TryGetValue(key + ".description", out var desc);
@@ -84,17 +89,30 @@ class Program
                 foreach (Match m in Regex.Matches(desc, @"\{([A-Za-z_][A-Za-z0-9_]*)\}"))
                     if (!keys.Contains(m.Groups[1].Value)) { missVar++; errors.Add("var:" + id + ":" + m.Groups[1].Value); }
             if (keys.Count == 0) { noVars++; noVarList.Add(id); }
+            // 3.3.69（O-46）：升级审计覆盖所有可升级卡（不只带变量的卡）。比较“费用 + 所有变量值”是否真的变化；
+            // 旧实现漏掉 noVars 卡，且 ModEntry.CardSig 把 IsUpgraded 放进签名，导致 0 费空升级（童年的终结/作弊卡）静默通过。
+            if (c.MaxUpgradeLevel <= 0) { notUpgradable++; notUpList.Add(id); }
             else
             {
+                // 无变量可升级卡唯一收益是降 1 费：卡面必须写明“升级”，否则玩家看不到收益（O-46）。
+                if (keys.Count == 0 && desc != null && !desc.Contains("升级"))
+                { upTextMissing++; upTextList.Add(id); errors.Add("no-up-text:" + id); }
                 try
                 {
+                    int costBefore = c.EnergyCost != null ? c.EnergyCost.GetResolved() : -1;
                     var before = keys.ToDictionary(k => k, k => c.DynamicVars[k].BaseValue);
                     c.GetType().GetMethod("OnUpgrade", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).Invoke(c, null);
                     upTested++;
+                    int costAfter = c.EnergyCost != null ? c.EnergyCost.GetResolved() : -1;
                     var ch = keys.Where(k => c.DynamicVars[k].BaseValue != before[k]).ToList();
-                    if (ch.Count == 0) { upNoChange++; noChangeList.Add(id); }
+                    // 注意：V1 里 Activator 创建的是 canonical 模型，CardEnergyCost.UpgradeBy 的 AssertMutable 会抛异常并被
+                    // ZhijiCard.OnUpgrade 捕获，所以费用不会真的下降（运行期 t:upaudit 用可变实例才看得到）。
+                    // 因此这里按“变量变化 或 基础费用>0（升级走基类降费分支）”判定；真正的费用/变量双检由 V2 t:upaudit 负责。
+                    bool changed = ch.Count > 0 || costBefore > 0;
+                    if (!changed) { upNoop++; noopList.Add(id); errors.Add("up-noop:" + id); }
                     if (Verbose && new[] { "PREPARE", "DISMEMBER", "DODGE_STEP" }.Contains(id))
-                        Console.WriteLine("UPGRADE " + id + " [" + string.Join(",", ch.Select(k => k + ":" + before[k] + "->" + c.DynamicVars[k].BaseValue)) + "]");
+                        Console.WriteLine("UPGRADE " + id + " cost:" + costBefore + "->" + costAfter + " ["
+                            + string.Join(",", ch.Select(k => k + ":" + before[k] + "->" + c.DynamicVars[k].BaseValue)) + "]");
                 }
                 catch (Exception e) { upFail++; Console.WriteLine("UPFAIL " + id + " " + e.InnerException?.Message); }
             }
@@ -122,9 +140,11 @@ class Program
         }
 
         Console.WriteLine($"AUDIT cards={cardTypes.Count} missingTitle={missTitle} missingDesc={missDesc} missingVar={missVar} "
-            + $"noVars={noVars} upTested={upTested} upFail={upFail} upNoVarChange={upNoChange}");
+            + $"noVars={noVars} notUpgradable={notUpgradable} upTested={upTested} upFail={upFail} upNoop={upNoop} upTextMissing={upTextMissing}");
         Console.WriteLine("NOVARS " + string.Join(",", noVarList));
-        Console.WriteLine("UPNOCHANGE " + string.Join(",", noChangeList));
+        Console.WriteLine("NOTUPGRADABLE " + string.Join(",", notUpList));
+        Console.WriteLine("UPNOOP " + string.Join(",", noopList));
+        Console.WriteLine("UPNOTEXT " + string.Join(",", upTextList));
         if (errors.Count > 0) Console.WriteLine("ERRORS " + string.Join(" ", errors));
 
         // ---- 卡图审计 ----
@@ -257,7 +277,7 @@ class Program
         foreach (var g in dup) Console.WriteLine("DUP " + g.Key + " -> " + string.Join(",", g.Select(x => x.id)));
         Console.WriteLine("VERSION=" + typeof(Zhiji.ZhijiPatcher).Assembly.GetName().Version);
 
-        bool fail = missTitle + missDesc + missVar + upFail + idConflicts + relicFlavorMissList.Count > 0 || errors.Count > 0 || dup.Any();
+        bool fail = missTitle + missDesc + missVar + upFail + upNoop + upTextMissing + idConflicts + relicFlavorMissList.Count > 0 || errors.Count > 0 || dup.Any();
         Environment.ExitCode = fail ? 1 : 0;
     }
 
