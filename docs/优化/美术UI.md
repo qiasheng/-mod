@@ -617,3 +617,44 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **V2**：r15/r15b 各 46/46 PASS；新卡手牌/出牌/升级截图；HUD 三态截图（见 §19.2/§19.3）；`filtered(110)` 含新卡；`desc VILE_BULWARK` 正常。
 - **未验证**：真实鼠标悬停新卡「卑贱之物」关键词窗；奖励/商店节点中的壁垒缩略图；`UnboundHeart` 心声与第三行同屏；手柄/非 16:9 分辨率下的 HUD 宽度；手牌底部裁切为既有问题仍未处理。
 - **下一轮 W4 建议**：8 件 noBig 遗物 512 大图（继续走自有/程序化绘制）；`inspectrelic` 批量长文案；真实悬停词条；考虑给无 `_big` 的 Reapstone/ShadowCloak 做自有 128+512 版本（需同时改 `RelicIconKey` 与 `RelicBigIcon`，并保留原版回退）；手牌底部裁切与卡图风格统一；其它全屏界面（奖励/选牌/商店）打开时是否隐藏 HUD。
+
+## 20. 第 16 轮（2026-12-25，3.3.74）：8 件 noBig 遗物 512 大图 + icon_bell/icon_vile 透明底修复
+
+> 主题：W4 收尾——`RELICART noBig 8→0`；所有 30 件遗物均有 128 本地图标 + 512 大图。**未改卡面/立绘/HUD 代码/布局/字体**；仅本地 `pkg/zhiji/art` 资源 + `tools/art/make-relic-icons.sh` 生成脚本（美术资源不入 git）。
+
+### 20.1 改动与来源/许可
+
+- 生成脚本：`tools/art/make-relic-icons.sh`（ImageMagick 7 程序化绘制；所有形状为本项目自写几何，不引用外部/原版素材；`tools/art/` 脚本入 git）。
+- 新增 6 张 512×512 RGBA（覆盖 8 件遗物）：
+
+| 文件 | 字节 | 覆盖遗物（key） | 绘制 |
+|---|---|---|---|
+| `icon_bell_big.png` | 18,946 | DinnerBell→icon_bell | 暗红圆底 #4a0b0b/#6a1010 + 金色铃身 #d4a017 + 高光 #ffe08a/底沿/铃舌 |
+| `icon_buff_reap_big.png` | 21,729 | Reapstone→icon_buff_reap | 暗底 #181214 + 金环 #7b671f + 金弧/立柱 #f1ca3d |
+| `icon_buff_dodge_chance_big.png` | 20,595 | ShadowCloak→icon_buff_dodge_chance | 暗底 + 暗红环 #71141a + 红刃 #dc282d |
+| `icon_redheart_big.png` | 31,351 | RedGodHeart→icon_redheart | 暗红圆底 + 金边红心（与 128 同一几何 ×4） |
+| `icon_unboundheart_big.png` | 34,674 | UnboundHeart→icon_unboundheart | 暗紫心 + 粉轮廓 + 金色裂缝（×4） |
+| `icon_vile_big.png` | 29,951 | VileCrown/VilePurse/VileWatch→icon_vile | 暗红圆底 + 深红长刃 + 红珠/高光 |
+
+- 修改 2 张 128（透明底修复，旧图在备份中）：
+  - `icon_bell.png`：旧 `580607a4…`（alpha 1.0，圆外不透明黑底）→ `d46c7f71…`（alpha 0.61，透明圆底）；r10c `r10c-inspect-bell.png` 可见黑方块，现消失。
+  - `icon_vile.png`：旧 `5577b70d…`（alpha 1.0，黑底方图）→ `0eeac143…`（alpha 0.69，透明圆底）。
+- **未改**：`icon_redheart.png`/`icon_unboundheart.png`/`icon_balance(.png/_big.png)`/`icon_chime(.png/_big.png)` 重生成逐字节一致（哈希不变）；`RelicIconKey` 映射、`RelicBigIcon` 代码、卡图/立绘/HUD 未动。
+- 备份：`/home/firefly/zhiji-art-backup/20261225/pre-big-icons/`（10 文件：icon_bell/icon_vile/icon_redheart/icon_unboundheart/icon_balance/icon_chime 的 128 + icon_balance_big/icon_chime_big）。
+- 回滚：`cp /home/firefly/zhiji-art-backup/20261225/pre-big-icons/icon_bell.png /home/firefly/zhiji-art-backup/20261225/pre-big-icons/icon_vile.png pkg/zhiji/art/ && rm pkg/zhiji/art/{icon_bell,icon_buff_reap,icon_buff_dodge_chance,icon_redheart,icon_unboundheart,icon_vile}_big.png`（128 其余未变）。
+
+### 20.2 V2 实机截图（r16b，最终构建 863938d7 + 最终美术；`inspectrelic:<ID>` 等价顶栏点击的 Open 路径）
+
+| 截图 | 遗物 | 日志 | 观感 |
+|---|---|---|---|
+| `shots/r16b-inspect-bell.png` | 开饭铃 DinnerBell | `inspectrelic opened DINNER_BELL rarity=Uncommon n=13` | 金铃 512 大图居中、透明圆底（原黑方块消失）；HUD 已隐藏 |
+| `shots/r16b-inspect-reapstone.png` | 回刃石 Reapstone | `REAPSTONE rarity=Rare n=13` | 金环+金弧+立柱清晰、无锯齿 |
+| `shots/r16b-inspect-cloak.png` | 残影斗篷 ShadowCloak | `SHADOW_CLOAK rarity=Common n=11` | 暗红环+红刃 |
+| `shots/r16b-inspect-redheart.png` | 红神之心 | `RED_GOD_HEART rarity=Event n=13` | 金边红心 512 清晰版 |
+| `shots/r16b-inspect-unboundheart.png` | 失控之心 | `UNBOUND_HEART rarity=Event n=11` | 粉裂心 512 清晰版 |
+| `shots/r16b-inspect-vilepurse.png` | 卑贱钱袋 | `VILE_PURSE rarity=Common n=11` | 暗红圆底+红刃+红珠，不再是黑底方图 |
+
+- HUD 隐藏时序：1fps 软件渲染下，`inspectrelic:DINNER_BELL` 后 3s 截图仍见 HUD（UI 层按引擎帧缓存，下一帧才识别 `NInspectRelicScreen`）；6s 截图已隐藏。`Escape` 关闭后 HUD/手牌恢复。正常硬件 ≤1 帧。
+- V1：`ART files=287`（281→287）、`RELICART mapped=30 missing=0 noBig=0`；`AUDIT cards=99 ...` 不变。
+- 未验证：真实鼠标悬停/点击打开详情页；商店/奖励节点里 128 小图（icon_bell/icon_vile 透明底）实机观感；`VileCrown/VileWatch` 未单独截图（同一 `icon_vile_big` key，与 VilePurse 同图）；其它分辨率。
+- 下一轮 W4 建议：实机悬停「闪避」/「卑贱之物」；奖励/商店缩略图；VileMarket 事件 UI；手牌底部裁切（既有）。
