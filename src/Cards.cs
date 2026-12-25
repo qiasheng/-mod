@@ -582,7 +582,24 @@ namespace Zhiji
             if (RedGod) { St.Feast += 2; ZLog.W("kill bonus +2 feast"); }
         }
 
-        protected void Sync(PlayerChoiceContext ctx) { ZhijiPowers.Sync(Owner, ctx); }
+        protected void Sync(PlayerChoiceContext ctx)
+        {
+            // 3.3.77（O-31 测试台）：debug `play:` 武装 TracePlay 后，在本张牌 OnPlay 末尾的
+            // Sync(ctx)（ctx 非空）落一行 cpldone；GainReap 的 Sync(null) 与钩子直调不触发。
+            if (ctx != null && ZhijiPowers.TracePlay)
+            {
+                ZhijiPowers.TracePlay = false;
+                try
+                {
+                    ZLog.W("cpldone " + Id.Entry + " pulse=" + St.Pulse + " hunger=" + St.Hunger
+                        + " feast=" + St.Feast + " stand=" + St.Stand + " reap=" + St.Reap
+                        + " debt=" + St.Debt + " atk=" + St.AtkCount + " def=" + St.DefCount
+                        + " block=" + (Owner != null && Owner.Creature != null ? Owner.Creature.Block.ToString() : "-"));
+                }
+                catch (Exception eCp) { ZLog.W("cpldone fail " + eCp.Message); }
+            }
+            ZhijiPowers.Sync(Owner, ctx);
+        }
     }
 
     public sealed class Drive : ZhijiCard

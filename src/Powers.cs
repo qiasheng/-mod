@@ -193,6 +193,9 @@ namespace Zhiji
 
     public static class ZhijiPowers
     {
+        // 3.3.77（O-31 测试台）：debug `play:` 武装后，下一张吱咿牌在 Sync(ctx) 输出 cpldone 完成标记。
+        public static bool TracePlay;
+
         public static void Sync(Player p, PlayerChoiceContext ctx = null)
         {
             if (p == null || p.Creature == null) return;

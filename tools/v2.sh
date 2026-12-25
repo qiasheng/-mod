@@ -165,7 +165,7 @@ case "${1:-}" in
         }
         run_case poolsizes  "poolsizes"  "poolsizes cards="  30
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
-        run_case state      "state"      "state form="       30
+        run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
         run_case desc       "desc:GLEAN" "desc GLEAN up="   30
         run_case tips       "tips:GLEAN" "tips GLEAN cards=1 withTips=1" 30
         # 3.3.65：新红神三牌 + 本轮重做牌的文案/变量回归（防 Loc/升级值再次漂移）

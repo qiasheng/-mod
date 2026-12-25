@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.76");
+                ZLog.W("entry build 3.3.77");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3259,7 +3259,12 @@ namespace Zhiji
                             var stEV = ZhijiStore.Of(plEV);
                             stEV.Evolve(plEV);
                             Visuals.ShowOverlay(true);
-                            ZLog.W("debug evolve form=" + stEV.Form + " feast=" + stEV.Feast);
+                            // 3.3.77（O-31 测试台对齐）：与童年终结真实路径一致，由攻防计数决定红神形态。
+                            // 此前 evolve 不写 RForm，测试会误用默认均形态池。
+                            stEV.RForm = stEV.AtkCount > stEV.DefCount ? RedForm.War
+                                       : (stEV.DefCount > stEV.AtkCount ? RedForm.Guard : RedForm.Balance);
+                            ZLog.W("debug evolve form=" + stEV.Form + " rform=" + stEV.RForm
+                                + " feast=" + stEV.Feast + " atk=" + stEV.AtkCount + " def=" + stEV.DefCount);
                         }
                     }
                     catch (Exception eEV) { ZLog.W("debug evolve fail " + eEV.GetBaseException().Message); }
@@ -3752,7 +3757,9 @@ namespace Zhiji
                                 + " hunger=" + stS.Hunger + " pulse=" + stS.Pulse + " feast=" + stS.Feast
                                 + " stand=" + stS.Stand + " atk=" + stS.AtkCount + " def=" + stS.DefCount
                                 + " php=" + (plS.Creature != null ? (plS.Creature.CurrentHp + "/" + plS.Creature.MaxHp) : "-")
+                                + " block=" + (plS.Creature != null ? plS.Creature.Block.ToString() : "-")
                                 + " energy=" + (plS.PlayerCombatState != null ? plS.PlayerCombatState.Energy.ToString() : "-")
+                                + " debt=" + stS.Debt + " reap=" + stS.Reap
                                 + " | enemy bleed=" + bl + " hp=" + hp);
                         }
                     }
@@ -4109,6 +4116,10 @@ namespace Zhiji
                                     && cardP.TargetType != MegaCrit.Sts2.Core.Entities.Cards.TargetType.AllAllies
                                     && csP.Enemies != null)
                                     foreach (var ee in csP.Enemies) { if (ee != null && !ee.IsDead) { tp = ee; break; } }
+                                // 3.3.77（O-31 测试台）：出牌是异步入队（PlayCardAction 可能下一帧才执行），
+                                // 仅看到 `-> True` 不代表已结算。这里先武装 TracePlay；吱咿牌在自己的
+                                // `Sync(ctx)`（OnPlay 末尾）输出 `cpldone <ID> ...`，V3 脚本以此为准。
+                                ZhijiPowers.TracePlay = cardP is ZhijiCard;
                                 bool okp = cardP.TryManualPlay(tp);
                                 if (!okp)
                                 {
@@ -4118,6 +4129,7 @@ namespace Zhiji
                                         foreach (var ee in csP.Enemies) { if (ee != null && !ee.IsDead) { alt = ee; break; } }
                                     if (alt != null) okp = cardP.TryManualPlay(alt);
                                 }
+                                if (!okp) ZhijiPowers.TracePlay = false;
                                 ZLog.W("debug play " + want + " -> " + okp);
                             }
                         }
