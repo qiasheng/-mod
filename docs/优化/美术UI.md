@@ -319,3 +319,24 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 2. 8 件 noBig 遗物（DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）的 512 大图评估（本轮新遗物已有 512 大图）。
 3. 3 张新红神牌派生插画的 V3 风格复核；若后续有原创插画可替换。
 4. HUD/卡面字号、对比度、色盲可读性系统审计（沿用）。
+
+## 12. 第 8 轮（2026-12-25，3.3.66）：本轮无美术资源改动，仅验证卡面文案/手牌渲染
+
+### 12.1 资源范围
+
+- **没有新增、修改、删除** `pkg/zhiji/art/` 下的任何文件，也没有改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`；5 张重做牌（巨化/唤醒血肉/群宴/血刺/撕扯）沿用各自的既有基础图与 `_up` 图。
+- 数量不变：根级 PNG **270**、`_up` **95**、根级文件 **271**、整个 `art/` **874**（V1 `ART files=271 cards=95 baseOwn=95 baseFallback=0 baseMissing=0 upOwn=95 upFallback=0 upMissing=0`、`RELICART mapped=29 missing=0 noBig=8`）。
+- 无备份需求（无覆盖），故本轮未产生新的 `/home/firefly/zhiji-art-backup/` 文件。
+
+### 12.2 UI 文案/卡面验证（V2 r8）
+
+- `desc:GIANT_GROWTH`：`[gold]血肉[/gold]最大生命 +12，并回复 6 点生命；若不在场则召唤它。 / 手牌中的【万灵盛宴】费用 -1。`（升级 `+16/9` 同步）。
+- `desc:SUMMON_GUEST` / `desc:GRAND_BANQUET`：分别显示 `生命 12` / `生命 24`（升级 `18` / `34`），不再显示“费用 -1”。
+- `desc:BLOOD_SPIKE`：`造成5点伤害；若目标有流血，额外+3伤害并施加2层易伤。`（升级 `7 点伤害` / `额外+5`）。
+- `desc:TEAR`：`造成{Damage}点伤害；若目标有易伤，施加{Bleed}层流血并抽1张牌。`（升级 9 点/5 层）。
+- 手牌渲染：`shots/r8-newcards-hand.png`（全屏，玩家处于幼年形态，血肉 HUD 143/156，手牌末端可见 巨化/血刺/撕扯，卡名与 1 费数字可读）；`shots/r8-newcards-hand-crop.png` 为手牌区裁剪（巨化/血刺/撕扯）。截图与 `current_run.save` 副本在 `evidence/r8-3.3.66-core/`。
+
+### 12.3 尚未做/下一轮
+
+- 8 件 noBig 遗物（DinnerBell/Reapstone/RedGodHeart/ShadowCloak/UnboundHeart/VileCrown/VilePurse/VileWatch）的 512 大图与 `RelicBigIcon` 详情页实机截图（O-34 仍未关闭）；新卡文本在奖励/商店节点的实际排版仍未截到。
+- 血刺的 `{Vuln}` 易伤词条与撕扯的抽牌文本在卡面小字号下的可读性仍需 V3 实机确认；若排版溢出，再调整 Loc 折行。

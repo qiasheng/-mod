@@ -4,11 +4,12 @@
 
 ## 覆盖内容
 
-- **卡牌（95 个 `ZhijiCard`，3.3.65）**：标题/描述缺失、`{占位符}` 未定义变量、有变量卡的升级变化（`upNoVarChange` 视为提示，不失败）、重名卡。
+- **卡牌（95 个 `ZhijiCard`，3.3.66）**：标题/描述缺失、`{占位符}` 未定义变量、有变量卡的升级变化（`upNoVarChange` 视为提示，不失败）、重名卡；当前 `noVars=17 upTested=78`。
 - **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
 - **遗物图标互审（3.3.64 起）**：`RELICART` 行——对每个 `RelicModel` 调用运行时 `CharPatches.RelicIconKey`，检查映射 key 的本地小图是否存在、是否有 `_big` 大图（没有 `_big` 时详情页回退小图）；`missing` 是真正缺图。
 - **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留、机制词条数；遗物 29 个 / 能力 23 个的 Loc 描述缺失。
-- 输出 `AUDIT` / `ART` / `RELICART` / `LOC` / `COVER` / `COUNTS` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/重名时为 1。
+- **ID 冲突（3.3.66 起）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 95 卡/29 遗物/23 能力比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322），`conflicts=0` 为通过。
+- 输出 `AUDIT` / `ART` / `RELICART` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/重名/ID 冲突时为 1。
 
 ## 前置
 
