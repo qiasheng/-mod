@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""吱咿 Zhiji —— V3 红神三形态脚本化样本（3.3.77 / 第 19 轮，O-31）
+"""吱咿 Zhiji —— V3 红神三形态脚本化样本（3.3.77 / 第 19 轮，O-31；3.3.79 / 第 21 轮加 --sigil）
 
 在隔离无头容器（`/home/firefly/zhiji-testenv`，`--force-steam=off`、独立 HOME/存档/mods、无网络、
 不触碰主机 Steam/桌面/真实存档/真实 mods）里，对同一场高血量测试战分别跑战 / 守 / 均三形态的
@@ -20,6 +20,10 @@
 用法：
   python3 tools/v3-redforms.py [--base r18e-profile] [--prefix r19]
       [--forms war,guard,balance] [--evidence DIR] [--keep]
+  python3 tools/v3-redforms.py --sigil --forms guard,balance --prefix r21
+      （--sigil：在真实出起始牌后授予对应形态纹章——战/守/均分别 war_sigil/guard_sigil/
+       balance_sigil——并断言每回合攻防计数与回合开始格挡的增量；用于 §16.5 的
+       “均衡纹章是否让均形态防御超过守形态 / 计数成长是否需要上限”复评）
 
 证据：<evidence>/<form>/run.log（步骤/命令输出）、summary.txt（汇总表）、zhiji_log.txt、game.log 等。
 退出码：任一形态失败/超时非 0（仍会 stop 容器并拷贝已有证据）。
@@ -58,13 +62,17 @@ def p(msg):
 
 
 class Session:
-    def __init__(self, form, session, profile, evdir, base, keep):
+    def __init__(self, form, session, profile, evdir, base, keep, sigil=False):
         self.form = form
         self.session = session
         self.profile = profile
         self.evdir = evdir
         self.base = base
         self.keep = keep
+        self.sigil = sigil
+        self.checks = []
+        self.turn_end = {}
+        self.has_cradle = False
         self.evdir.mkdir(parents=True, exist_ok=True)
         self.runlog_path = evdir / "run.log"
         self.runlog = open(self.runlog_path, "w", encoding="utf-8")
@@ -75,6 +83,37 @@ class Session:
         self.runlog.write(line + "\n")
         self.runlog.flush()
         p(f"({self.form}) {msg}")
+
+    def check(self, name, cond, detail=""):
+        ok = bool(cond)
+        self.checks.append((name, ok, detail))
+        self.log(f"CHECK {name} {'PASS' if ok else 'FAIL'} {detail}".rstrip())
+        return ok
+
+    def sigil_turn_check(self, turn, st):
+        """3.3.79（第 21 轮）：纹章样本的确定性断言。
+        - 战纹章只 +2 自助餐，不改攻防计数；守纹章只 +3 格挡；均衡纹章 +1/+1 与 +2 格挡。
+        - Bygone Effigy 前两回合是 SLEEP_MOVE/WAKE_MOVE（不攻击），所以 T1/T2 回合开始
+          格挡 = 猩红摇篮(+2，若在) + 纹章格挡；T3 敌方可能已攻击，只断言攻防计数。
+        """
+        sig_block = {"war": 0, "guard": 3, "balance": 2}[self.form]
+        cradle = 2 if self.has_cradle else 0
+        if turn == 1:
+            exp = {"war": (2, 0), "guard": (0, 2), "balance": (2, 2)}[self.form]
+            self.check("T1 atk/def", (st["atk"], st["def"]) == exp,
+                       f"got {st['atk']}/{st['def']} expect {exp[0]}/{exp[1]}")
+            self.check("T1 block", st["block"] == cradle + sig_block,
+                       f"got {st['block']} expect cradle({cradle})+sigil({sig_block})")
+        else:
+            prev = self.turn_end.get(turn - 1)
+            if prev is not None:
+                inc = 1 if self.form == "balance" else 0
+                exp = (prev["atk"] + inc, prev["def"] + inc)
+                self.check(f"T{turn} atk/def", (st["atk"], st["def"]) == exp,
+                           f"got {st['atk']}/{st['def']} expect prev+{inc} = {exp[0]}/{exp[1]}")
+            if turn == 2:
+                self.check("T2 block", st["block"] == cradle + sig_block,
+                           f"got {st['block']} expect cradle({cradle})+sigil({sig_block})")
 
     def v2(self, args, timeout):
         env = os.environ.copy()
@@ -234,6 +273,19 @@ class Session:
             if (st["atk"], st["def"]) != expect:
                 self.log(f"WARN counts mismatch expect={expect} got=({st['atk']},{st['def']})")
 
+            # 1b) 3.3.79（第 21 轮）：纹章样本——授予对应形态纹章并记录基础遗物
+            #     （猩红摇篮在红神回合开始 +2 格挡，决定 T1/T2 起始格挡的期望值）。
+            if self.sigil:
+                sig = {"war": "war_sigil", "guard": "guard_sigil", "balance": "balance_sigil"}[self.form]
+                ok, out = self.cmd(f"relic:{sig}", f"debug relic relic:{sig}", 20)
+                if not ok:
+                    raise RuntimeError(f"grant {sig} failed")
+                time.sleep(1.0)
+                ok, out = self.cmd("relics", "relics: ", 20)
+                self.has_cradle = "CRIMSON_CRADLE" in out
+                self.log(f"sigil granted: {sig}; base cradle={self.has_cradle}")
+                summary.append(f"sigil: {sig} cradle={self.has_cradle}")
+
             # 2) pulse:400 → hunger=100 / craving=10 / stand=20（余数补齐）
             ok, out = self.cmd("pulse:400", r"debug pulse \+400", 20)
             if not ok:
@@ -284,6 +336,8 @@ class Session:
             any_revert = False
             for turn in (1, 2, 3):
                 st = self.get_state()
+                if self.sigil:
+                    self.sigil_turn_check(turn, st)
                 hand, hand_s = self.get_hand()
                 pw = self.get_powers()
                 self.log(f"T{turn} start: {st['line']}")
@@ -345,6 +399,7 @@ class Session:
                             harvest_turn = turn
                             self.log("  harvest lines: " + " | ".join(ln for ln in lines if "harvest" in ln or "revert" in ln)[:1200])
                 st_end = self.get_state()
+                self.turn_end[turn] = st_end
                 hand_end, hand_end_s = self.get_hand()
                 self.log(f"T{turn} end: {st_end['line']}")
                 self.log(f"T{turn} leftover: {hand_end_s}")
@@ -385,6 +440,15 @@ class Session:
                     summary.append("after revert: " + st_after["line"])
             else:
                 summary.append("harvest_played=False (3 turns elapsed, reap=%d)" % self.get_state()["reap"])
+            if self.sigil:
+                key = {"war": "war sigil +2 feast", "guard": "guard sigil +3 block",
+                       "balance": "balance sigil: atk="}[self.form]
+                n = sum(1 for ln in self.log_lines() if key in ln)
+                self.check("sigil log", n >= 1, f"count={n} key={key!r}")
+                if any(not ok for _, ok, _ in self.checks):
+                    fail = True
+                summary.append("checks: " + " ".join(
+                    f"{n}={'PASS' if ok else 'FAIL'}" for n, ok, _ in self.checks))
             self.log(f"done form={self.form} harvest_played={harvest_played} harvest_turn={harvest_turn} revert={any_revert}")
             summary.append(f"result: harvest_played={harvest_played} harvest_turn={harvest_turn} revert={any_revert}")
         except Exception as e:
@@ -448,10 +512,12 @@ class Session:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="V3 红神三形态脚本化样本（O-31）")
+    ap = argparse.ArgumentParser(description="V3 红神三形态脚本化样本（O-31；--sigil 为纹章样本）")
     ap.add_argument("--base", default="r18e-profile", help="exact testenv/saves profile to copy")
     ap.add_argument("--prefix", default="r19", help="session/profile 前缀（默认 r19）")
     ap.add_argument("--forms", default="war,guard,balance", help="逗号分隔：war,guard,balance")
+    ap.add_argument("--sigil", action="store_true",
+                    help="授予对应形态纹章（战/守/均）并断言每回合攻防计数/格挡增量（第 21 轮）")
     ap.add_argument("--evidence", default="", help="证据目录（默认 testenv/evidence/redforms-<时间>）")
     ap.add_argument("--keep", action="store_true", help="结束后保留容器（调试用）")
     args = ap.parse_args()
@@ -467,7 +533,7 @@ def main():
     sessions = []
     for f in forms:
         sess = Session(f, f"{args.prefix}{f[0]}", f"{args.prefix}{f[0]}-profile",
-                       evroot / f, args.base, args.keep)
+                       evroot / f, args.base, args.keep, args.sigil)
         (evroot / f).mkdir(parents=True, exist_ok=True)
         sessions.append(sess)
 

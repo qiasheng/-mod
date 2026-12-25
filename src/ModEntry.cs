@@ -732,7 +732,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.78");
+                ZLog.W("entry build 3.3.79");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2877,6 +2877,35 @@ namespace Zhiji
                                     + " pool=" + poolFk + " price=" + AfterimageForkEvent.ChimePrice + " loss=" + AfterimageForkEvent.MaxHpLossPercent);
                             }
                             catch (Exception eFk) { ZLog.W("t:forktest fail " + eFk.GetBaseException().Message); }
+                        }
+                        else if (which == "counciltest")
+                        {
+                            // 3.3.79（第 21 轮）：战备会议（三纹章）纯函数/文案回归——14 个 Loc 键、4 个选项、
+                            // 均衡纹章可解析；防止后续改 Loc 键/删选项导致事件缺文或均形态没有确定性纹章来源。
+                            try
+                            {
+                                string[] keysCt = {
+                                    "WAR_COUNCIL.title", "WAR_COUNCIL.pages.INITIAL.description",
+                                    "WAR_COUNCIL.options.WAR.title", "WAR_COUNCIL.options.WAR.description",
+                                    "WAR_COUNCIL.options.GUARD.title", "WAR_COUNCIL.options.GUARD.description",
+                                    "WAR_COUNCIL.options.BALANCE.title", "WAR_COUNCIL.options.BALANCE.description",
+                                    "WAR_COUNCIL.options.LEAVE.title", "WAR_COUNCIL.options.LEAVE.description",
+                                    "WAR_COUNCIL.pages.WAR.description", "WAR_COUNCIL.pages.GUARD.description",
+                                    "WAR_COUNCIL.pages.BALANCE.description", "WAR_COUNCIL.pages.LEAVE.description"
+                                };
+                                int nCt = 0; string titleCt = "?";
+                                foreach (var kCt in keysCt)
+                                {
+                                    if (Loc.TryGet("events", kCt, out string vCt)) { nCt++; if (kCt == "WAR_COUNCIL.title") titleCt = vCt; }
+                                }
+                                var evCt = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.RanwidTheElder>();
+                                var opsCt = WarCouncilEvent.BuildOptions(evCt);
+                                bool sigilCt = false;
+                                try { sigilCt = MegaCrit.Sts2.Core.Models.ModelDb.Relic<BalanceSigil>() != null; } catch { }
+                                ZLog.W("t:counciltest title=" + titleCt + " options=" + opsCt.Count + " keys=" + nCt + "/" + keysCt.Length
+                                    + " balanceSigil=" + sigilCt);
+                            }
+                            catch (Exception eCt) { ZLog.W("t:counciltest fail " + eCt.GetBaseException().Message); }
                         }
                         else if (which == "forcedodge" || which == "forcedodge:on" || which == "forcedodge:off" || which == "forcedodge:never")
                         {
@@ -8793,15 +8822,18 @@ namespace Zhiji
                     {"HARVEST_FEST.pages.SCYTHE.description", "新镰刀比旧的轻，刃口却更冷。你把[gold]收割[/gold]值留在了刀柄里。"},
                     {"HARVEST_FEST.pages.LEAVE.description", "你绕过田埂。会计还在算，算盘声像一场没完的[gold]收割[/gold]。"},
                     {"WAR_COUNCIL.title", "战备会议"},
-                    {"WAR_COUNCIL.pages.INITIAL.description", "三张红木桌拼成长案，三位红西装中层各坐一头。\n「战、守，还是回去？签个字，我们好做绩效。」"},
+                    {"WAR_COUNCIL.pages.INITIAL.description", "三张红木桌拼成长案，三位红西装中层各坐一头。\n「战、守、均，还是回去？签个字，我们好做绩效。」"},
                     {"WAR_COUNCIL.options.WAR.title", "签战纹章"},
                     {"WAR_COUNCIL.options.WAR.description", "失去 5% 最大生命；获得遗物【战纹章】。"},
                     {"WAR_COUNCIL.options.GUARD.title", "签守纹章"},
                     {"WAR_COUNCIL.options.GUARD.description", "失去 5% 最大生命；获得遗物【守纹章】。"},
+                    {"WAR_COUNCIL.options.BALANCE.title", "签均纹章"},
+                    {"WAR_COUNCIL.options.BALANCE.description", "失去 5% 最大生命；获得遗物【均衡纹章】。"},
                     {"WAR_COUNCIL.options.LEAVE.title", "不签"},
                     {"WAR_COUNCIL.options.LEAVE.description", "回复 10% 最大生命。"},
                     {"WAR_COUNCIL.pages.WAR.description", "战字那一栏盖了章。你听见远处有人在磨刀，也有人在鼓掌。"},
                     {"WAR_COUNCIL.pages.GUARD.description", "守字那一栏盖了章。红木桌下伸出一只手，把一面小盾推进你口袋。"},
+                    {"WAR_COUNCIL.pages.BALANCE.description", "均字那一栏盖了章。天平两头各落下一粒砝码，谁也没比谁重。"},
                     {"WAR_COUNCIL.pages.LEAVE.description", "你推门出去。三位中层同时低头写字，像什么都没发生。"},
                     {"HUNGER_THEATER.title", "饥饿剧场"},
                     {"HUNGER_THEATER.pages.INITIAL.description", "一间由胃壁改成的剧场，观众席上坐满了戴红鼻子的影子。\n舞台中央悬着一只巨大的、还在跳动的聚光灯。\n主持人说：「上台表演，或者坐下面看——票钱都一样。」"},

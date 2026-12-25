@@ -226,6 +226,8 @@ case "${1:-}" in
         run_case viletoast  "t:viletoast" "t:viletoast one=\[卑贱之物：额外回合（1/2）\] two=\[卑贱之物：额外回合（2/2）\] zero=\[\] bad=\[\]" 30
         # 3.3.76：残影岔路（闪避事件）——13 个 Loc 键/3 选项/5 张闪避牌池/价格与代价常量
         run_case forktest   "t:forktest" "t:forktest title=残影岔路 options=3 keys=13/13 pool=5 price=45 loss=8" 30
+        # 3.3.79（第 21 轮）：战备会议（三纹章）——14 个 Loc 键/4 选项（补均衡纹章）/均衡纹章可解析
+        run_case counciltest "t:counciltest" "t:counciltest title=战备会议 options=4 keys=14/14 balanceSigil=True" 30
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

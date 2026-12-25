@@ -975,8 +975,11 @@ namespace Zhiji
         {
             var war = new EventOption(ev, EvGuard.Wrap(ev, "WAR_COUNCIL.pages.INITIAL.description", "warcouncil", () => War(ev)), L("WAR_COUNCIL.options.WAR.title"), L("WAR_COUNCIL.options.WAR.description"), "WAR", System.Array.Empty<IHoverTip>());
             var guard = new EventOption(ev, EvGuard.Wrap(ev, "WAR_COUNCIL.pages.INITIAL.description", "warcouncil", () => Guard(ev)), L("WAR_COUNCIL.options.GUARD.title"), L("WAR_COUNCIL.options.GUARD.description"), "GUARD", System.Array.Empty<IHoverTip>());
+            // 3.3.79（第 21 轮）：补上均衡纹章——3.3.65 新增的第三枚纹章此前只进遗物池，
+            // 战备会议（“三纹章”事件）只有战/守两个选项，均形态玩家没有对应的确定性来源。
+            var balance = new EventOption(ev, EvGuard.Wrap(ev, "WAR_COUNCIL.pages.INITIAL.description", "warcouncil", () => Balance(ev)), L("WAR_COUNCIL.options.BALANCE.title"), L("WAR_COUNCIL.options.BALANCE.description"), "BALANCE", System.Array.Empty<IHoverTip>());
             var leave = new EventOption(ev, EvGuard.Wrap(ev, "WAR_COUNCIL.pages.INITIAL.description", "warcouncil", () => Leave(ev)), L("WAR_COUNCIL.options.LEAVE.title"), L("WAR_COUNCIL.options.LEAVE.description"), "LEAVE", System.Array.Empty<IHoverTip>());
-            return new List<EventOption> { war, guard, leave };
+            return new List<EventOption> { war, guard, balance, leave };
         }
 
         static void Finish(EventModel ev, string key)
@@ -1032,6 +1035,23 @@ namespace Zhiji
             }
             catch (Exception e) { ZLog.W("war council guard fail " + e.Message); }
             Finish(ev, "WAR_COUNCIL.pages.GUARD.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Balance(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    PayHp(pl, 0.05);
+                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<BalanceSigil>(pl)
+                        .ContinueWith(x => ZLog.W("war council balance sigil ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                }
+            }
+            catch (Exception e) { ZLog.W("war council balance fail " + e.Message); }
+            Finish(ev, "WAR_COUNCIL.pages.BALANCE.description");
             await Task.CompletedTask;
         }
 
