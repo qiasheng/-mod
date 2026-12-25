@@ -658,3 +658,55 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - V1：`ART files=287`（281→287）、`RELICART mapped=30 missing=0 noBig=0`；`AUDIT cards=99 ...` 不变。
 - 未验证：真实鼠标悬停/点击打开详情页；商店/奖励节点里 128 小图（icon_bell/icon_vile 透明底）实机观感；`VileCrown/VileWatch` 未单独截图（同一 `icon_vile_big` key，与 VilePurse 同图）；其它分辨率。
 - 下一轮 W4 建议：实机悬停「闪避」/「卑贱之物」；奖励/商店缩略图；VileMarket 事件 UI；手牌底部裁切（既有）。
+
+## 21. 第 17 轮（3.3.75）：卑贱额外回合触发提示（纯 UI 反馈，未改美术资源）
+
+### 21.1 动机与范围
+
+- 第 15 轮 HUD 第三行（`卑贱 X（回合结束触发额外回合，已用 Y/2）`）只在触发**前**预告；真正触发时玩家只看到引擎的 `Extra Turn` 横幅与日志，没有“这是卑贱之物给的 / 本场第 1 次（共 2 次）”的即时归因。本轮新增屏幕上方居中的一次性提示作为触发反馈。
+- **仅改 UI 代码**（`src/Visuals.cs`、`src/Powers.cs`、`src/ModEntry.cs`）；**未新增/修改/删除任何 `pkg/zhiji/art/` 文件**（art 顶层文件保持 287，无需备份/回滚美术）；未改任何卡牌评分/数值/文本、Relic 图标、卡图、立绘或 HUD 既有三行内容。
+
+### 21.2 设计参数
+
+| 项 | 值 |
+|---|---|
+| 文本 | `卑贱之物：额外回合（X/2）`（`X = 本场已用次数`，真实触发后 `VileExtraTurns` = 1 或 2） |
+| 纯函数 | `Visuals.VileExtraTurnToast(int used, int cap)`：`used<=0 || cap<=0 || used>cap` 返回空串 |
+| 节点 | 独立 `CanvasLayer` Name=`ZhijiToastLayer` Layer=60（HUD 的 `ZhijiStatLayer` 为 Layer=5）；`Label` Name=`ZhijiToastLabel` |
+| 排版 | FontSize=36；FontColor=(1, 0.86, 0.42) 金橙；OutlineSize=12、OutlineColor=(0, 0, 0, 0.9)；水平/垂直居中；宽=视口宽、高=64；`Position=(0, vp.Y*0.13)`（1920×1080 时 y=140.4） |
+| 交互 | `MouseFilter=Ignore`（不挡鼠标/悬停）；不抓输入、不改焦点 |
+| 时长 | 4.5s 自动隐藏；400ms 同提示去抖（避免同帧多次询问刷屏）；`seq` 令牌防止旧定时器提前隐藏新提示 |
+| 隐藏驱动 | `Visuals.TickToast()` 按 `Environment.TickCount64` 判到期；由 `ModEntry.StartDebugPump` 的 0.25s `SceneTreeTimer` 自排链调用（与命令轮询同一可靠链），`OverlayWatcher._Process` 与 `CreateTimer(4.5)` 保留为兜底 |
+| 触发点 | `VileThingPower.ShouldTakeExtraTurn`：仅在真实触发（`Amount>=10`、`VileExtraTurns < 2`、已扣 10 层）后调用；capped 与未满 10 层不调用 |
+| 日志 | 显示 `vile toast shown: <text>`；隐藏 `vile toast hidden` |
+| 测试 | `t:viletoast`：输出 4 组纯函数断言并显示一次（regress 46→47）；`t:vilehud` 不变 |
+
+### 21.3 发现与修复：自动隐藏失效（r17/r17b 自查）
+
+| 构建 | 机制 | 实测 | 结论 |
+|---|---|---|---|
+| `8f86e7b4…`（r17） | 子节点 `Godot.Timer`（OneShot 4.5s） | `t:viletoast` 后 6s 截图 `r17-viletoast.png`、26s 截图 `r17-viletoast-after.png` 仍有提示（gold px 3922） | **失效**：Timer 未触发 |
+| `51b72374…`（r17b） | `TickToast()` 由 `OverlayWatcher._Process` + `CreateTimer(4.5)` 调 | t2/t9/t6/t10 截图均仍显示（gold px 3922）；直到后续有命令活动后才消失 | **仍不可靠**：该无头低速环境下 `OverlayWatcher._Process`/`SceneTreeTimer` 未按预期驱动隐藏 |
+| `ba87605e…`（r17c 最终） | `TickToast()` 加入 `StartDebugPump`（0.25s 链） | `vile toast shown` 14:42:11.370 → `vile toast hidden` 14:42:16.522；`r17c-toast-t2.png` gold px 3922、`t8`/`t14` = 0；真实触发 `vile:12`+`endturn`：shown 14:43:48.751 → hidden 14:43:55.111，`r17c-extra-t2.png` 3922、`r17c-extra-t8.png` 0 | **通过** |
+
+- 说明：1fps llvmpipe 下 0.25s pump 每帧只走一次，因此 4.5s 提示实际在 4.5~6.4s 后隐藏（r17b→r17c 日志分别 5.15s / 6.36s）；正常 60fps 下 pump 每 0.25s 走一次，隐藏发生在 4.5~4.75s 内。这是一致性可接受的软件渲染误差，代码按墙钟 `TickCount64` 判定。
+- 历史截图保留（问题证据）：`evidence/r17-3.3.75-core/r17-viletoast.png`、`r17-viletoast-after.png`、`r17b-3.3.75-core/r17b-viletoast-t2.png`、`.../toast2-t10.png`。
+
+### 21.4 V2 最终构建实机截图与布局核对（r17c，1920×1080，ba87605e）
+
+| 截图（`evidence/r17c-3.3.75-core/`） | 内容 | 核对 |
+|---|---|---|
+| `r17c-toast-t2.png` | `t:viletoast` 后约 2s | 顶部居中金橙 `卑贱之物：额外回合（1/2）` 清晰可读、描边不糊；与 HUD 两行、手牌、敌人无重叠 |
+| `r17c-toast-t8.png` | 同一提示 +6s | 提示已消失（gold px 0），HUD/手牌/敌人无残留 |
+| `r17c-toast-t14.png` | 同一提示 +12s | 仍隐藏（无重现） |
+| `r17c-extra-t2.png` | 真实触发：`vile:12` → `endturn` → `(1/2), left=2` | 引擎 `Extra Turn / Turn 2` 横幅居中；金橙提示在其上方；HUD 第三行 `卑贱 2（额外回合 1/2）`；三者同屏不互相遮挡 |
+| `r17c-extra-t8.png` | 真实触发 +6s | 提示已隐藏（gold px 0），Extra Turn 画面正常 |
+
+- **像素布局测量**（`r17c-toast-t2.png`）：toast 金色文字 bbox ≈ x 736–1160、y 157–189；HUD 第一行白字 bbox ≈ x 20–325、y 159–182（同一纵带但横向不交叠）；HUD 第二行 bbox ≈ x 22–985、y 201–224（在 toast 下方）；HUD 第三行更低；手牌/敌人区域不受影响。在 1920×1080 下无重叠。
+- **背景兼容**：`CanvasLayer(Layer=60)` 独立于 `ZhijiStatLayer`，不随 HUD 的遮挡/详情页隐藏逻辑；`MouseFilter=Ignore` 不影响悬停/点击。未在非 16:9 分辨率截图（文字位置按视口宽度自适应：x 居中、y=13% 视口高），列为后续验证项。
+
+### 21.5 未改 / 未验证 / 风险
+
+- 未改：`pkg/zhiji/art/` 任何资源、美术生成脚本、卡片/遗物/能力文本与数值、HUD 三行既有文本、`StatFormHint`/`StatVileHint`。
+- 未验证：非 16:9 分辨率（超宽屏/窄屏）toast 与 HUD 位置；toast 与 `RelicInspect`、商店/事件全屏 UI 同开时的层级观感（Layer=60 应在最上）；手柄/键鼠输入下是否完全无感（仅设 `MouseFilter=Ignore`）；真实玩家节奏下 4.5s 时长是否合适（后续可调）。
+- 风险/维护：`TickToast` 依赖 `StartDebugPump` 持续运行；若重构 pump 需保留该调用（`OverlayWatcher`/`CreateTimer` 仅作兜底）。`_toastLayer` 常驻 root（至多 1 CanvasLayer+1 Label+1 Timer 创建一次），不影响场景切换。
