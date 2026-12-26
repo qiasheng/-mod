@@ -1152,3 +1152,23 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 ### 37.3 仍开放
 
 - 真实奖励页/商店/事件抽到 4 瓶的实拍与选取率、PotionLab/图鉴界面（O-76）；真实长局 5+ 条 tips 遮挡、中文/原生英文混排偏好（O-71）；21:9/窄屏（O-64）；能量色/卡框/SFX 身份泄露（O-75）。
+
+## 38. 第 34 轮（3.3.91）：无美术/UI 代码改动；GPU 环境自然整局界面样本
+
+### 38.1 美术资源（本地，未改动）
+
+- **未新增/覆盖/删除 `pkg/zhiji/art` 任何文件**（本轮前后均 310 个；无备份/无生成脚本改动）；`tools/art/` 无变化；无美术资源入 git。
+- 本轮代码改动仅在 `src/ModEntry.cs` 的测试台命令（`t:autoslay` 参数适配、`t:preloadzhiji` 预载），不触碰 `Visuals.cs`、`CharPatches.cs`、`Art.cs`、卡面/立绘/图标/字体/布局代码。
+
+### 38.2 实机截图（V3；GPU 无头环境 `/home/firefly/zhiji-testenv-gpu`，1920×1080）
+
+- `evidence/r35gpu-natural/r35gpu-act2boss.png`：Act 2 BOSS 战（AutoSlay 自然局 run1，1920×1080；HUD 3 行、手牌、意图与敌方血条可见；此图只作流程/界面样本，不作美术对比）。
+- `evidence/r35-final/r35reg-mainmenu.png`：V2 回归会话的主菜单（带存档布局：Continue / Abandon Run / Multiplayer / Settings / Compendium / Quit；用于确认点击 Continue 进入 Bygone 战）。
+- 自然局运行时（AutoSlay）会实际经过并截图/日志经过：地图（NMapScreen）、战斗（NCombatRoom）、奖励（NRewardsScreen）、卡牌奖励选择（NCardRewardSelectionScreen）、商店（NShopRoom）、事件（NEventRoom）、休息（NRestSiteRoom）与三幕 BOSS；`card art missing` 三局均为 0（`evidence/r35gpu-natural/game.log` 等）。AutoSlay 的日志也显示自定义事件选项标题（Hatch「推开合同」、VileMarket「用血换王冠」、AfterimageFork「追进左边的岔路」、HarvestFestival「上交收成」）——事件页标题/选项文本由 mod Loc 生效。
+- 本轮没有新的真实鼠标悬停截图，也没有改动悬停窗 UI（沿用 3.3.87-3.3.90 的 O-70/药水 tooltip 状态）；AutoSlay 不做真实鼠标悬停。
+
+### 38.3 仍开放
+
+- 真实鼠标纯手动出牌/拖拽、事件内卡牌选择器、真实长局 5+ 条 tips 同屏遮挡/字号、中文/原生英文混排偏好（O-71/O-60/O-77）；
+- 21:9/窄屏（O-64，GPU 环境固定 1920×1080，不提供 4K/21:9）；能量色/卡框/SFX（O-75，本轮仍未做）。
+- GPU 环境 README 的串行/低干扰/回退约定继续适用；本轮所有 GPU 会话已 stop，无残留容器。
