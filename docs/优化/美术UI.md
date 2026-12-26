@@ -1396,3 +1396,18 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **玩家可见文本改动（非美术）**：`cards.harvest.description` 均形态行改为「均：全体4轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 本次失去生命/4 + 攻防计数之和，回复4生命。」；V1 `LOC tips` 135→136（描述出现「攻防计数」→ 收获现在显示【攻防计数】悬停词条）。奖励池/统计的玩家侧文本无改动。
 - **V3 实拍（真实渲染 GPU 1920×1080，`--fps 30`）**：`evidence/r52me2-3.3.99-multienemy/shots/C-balance-harvest-aoe.png`（SILMES_WEAK 3 敌，均形态 4 轮收获后场景，3 敌各掉 104 血、12 次 hit fx 正常）；同目录 `A-slimes-weak.png`/`A-slimes-retort-chime.png`/`B-exos-bulwark.png`/`B-exos-group-dodge.png` 为多敌 A/B 既有截图。本轮没有新增悬停/卡面截图；`desc_harvest` 由 V1 LOC 与 V2 断言覆盖。
 - **仍开放/下一轮**：非动画美术候选按 §43 顺序接入（P1-2 初始防御/蓄势 → P2-1 药水图标+Outline → P2-2 zhiji_bg 去水印/scrim；先备份、不入 git、GPU 单会话截图；**P1-1 变身帧/开大动画永久禁止**；P1-4 跳过提示暂停）；UX ①②③⑤（HUD 遮挡、长公式、防御/技能前冲、设置可发现性）待做。
+
+## 46. 第 42 轮（3.3.100）：O-71/UX① 层级 + 药水池 Outline 代码 + art-applier 非动画 16 文件
+
+- **本 worker 未改任何美术文件**：`pkg/zhiji/art` 的 16 个非动画文件由 art-applier 接入（见 `docs/优化/美术接入-非动画-20261226.md`）；本 worker 只改 `src/Visuals.cs`（UI 层级/HUD 让位）与 `src/ModEntry.cs`（`PotionOutlinePrefix`）。美术资源未入 git。
+- **art-applier 接入（16 文件，备份 `/home/firefly/zhiji-art-integration/backup-20261226-162919/`；art 顶层 310→318、递归 913→921）**：
+  - P1-2 初始牌图：`brace.png`（sha `27d642e4…`）、`zhiji_defend.png`（`5811b02f…`）、`zhiji_defend_up.png`（`88c7129b…`）；`brace_up.png` 保持原样。
+  - P2-2 背景：`zhiji_bg.png` ← `zhiji_bg_scrim.png`（sha `28f107d7…ccaa`；去水印 + 左侧压暗；仅原水印邻域 6096 像素变化）。
+  - P2-1 药水：4 个 128×128 新小图（覆盖）、4 个 512×512 `_big`（备用）、4 个 128×128 透明底纯白 `_outline`（非白像素=0）；**未运行任何 make-*art.sh**。
+  - `transform` + `transform_back` 434 文件前后哈希/大小/mtime 全等（mtime 2026-10-27）；**开大动画本体/帧/裁切/时长/来源未改**。
+- **O-71 / UX①（`src/Visuals.cs`，代码，非贴图）**：
+  - 新增 `ZhijiOstyLayer`（NGame 默认画布，插在 `HoverTipsContainer` 之前）：`_ostySkin/_ostyBg/_ostyFill/_ostyHp` 与玩家 `_overlay` 全部挂这里；`_overlay.ZIndex` 5→0；`SyncUiOcclusion`/死亡分支同步隐藏；`AddOstyChild` 兜底 `_statLayer`/`_layer`。
+  - `HoverTipCoversHud()`：只检查提示框条目（跳过 `NHoverTipSet`/`VFlowContainer`/`NHoverTipCardContainer` 容器；实测 flow container 428,211,722x869 会误报）与 HUD 矩形 (0,140,780,190)；`SyncStatPanel` 中 `_statLabel.Visible = !hudYield`，0.25s 恢复；`t:uistate` 增 `ostyLayer/ostyParent/hudYield/tips=`。
+  - **V3 实拍（`evidence/r53ui5-3.3.100-o71/`，GPU 1920×1080，最终 dll）**：`01-hover-escape.png`（悬停【逃离】，5 条 tips 完整可读，红神立绘与血肉 16/16 在提示框之下）；`02b-hover-relic.png`（悬停血肉高跷，提示框 (12,152,359x134) 完整、HUD 让位）；`03-no-hover.png`（HUD 与血肉 16/16 正常）。`t:uistate` 三态：`hudYield=False`（卡牌）→ `True`（遗物）→ `False tips=-`（移开）。**未拍 16:10/`zhs` 的 O-71 复测**（下一轮）。
+- **药水池 Outline（代码 + 已有资源）**：`Install()` 增 `TryPatchPrefix(PotionModel, "get_Outline", "PotionOutlinePrefix")`；前缀返回 `Art.Get(IconName + "_outline")`，缺失回退 null + 一次警告；**不给 LargeImage 加死 hook**。`t:potion` 增 `outlines=N/4`；V2 r53reg `potion count=4 … icons=4/4 outlines=4/4 …`；V1 `POTION potions=4 …`、`HOOKS regs=107 hooks=107`。PotionLab 池色描边/顶栏 60px 实拍待补（art-applier 的 4 张 outline 已就位）。
+- **未做/下一轮**：手牌/牌库/选人页 1080p+16:10 截图（初始牌/背景）；PotionLab + 药水顶栏实拍；O-71/UX① 16:10/`zhs` 复测；UX ②③⑤（长公式、防御/技能前冲、设置可发现）；P2-3/4/5 美术（升级图复用/近全黑卡图/遗物圆底）无候选未做；**`transform*`/开大动画本体永久禁止**。
