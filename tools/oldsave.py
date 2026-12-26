@@ -6,23 +6,33 @@
   - 设置 ZhijiRunFlags 位（HatchSeen=1, RedHeartDone=2, VassalGrown=4, DinerSeen=8）；
   - 设置顶层 ascension（0–10），用于 V2 验证原生 Ascension（3=贫困 金币×0.75、7=稀缺 关闭奖励注入）；
   - 增删指定遗物（如 UNBOUND_HEART / RED_GOD_HEART）。
+  - 增删指定卡牌（--add-card/--remove-card，O-80 旧档 CARD.BRACE 指纹门控合成用：去掉旧铁甲
+    基础牌并补自有基础牌，得到“无旧基础牌 + CARD.BRACE”的吱咿档）；结束时打印牌组计数。
 
 示例（仓库根）：
   python3 tools/oldsave.py --base r4-profile --name r6-old-profile --no-flags \
       --add-relic UNBOUND_HEART --add-relic RED_GOD_HEART
   python3 tools/oldsave.py --base r4-profile --name r6-pushed --flags 1
   python3 tools/oldsave.py --base r53reg-profile --name r54asc3-profile --ascension 3
+  python3 tools/oldsave.py --base r2-old-profile --name o80-new-brace \
+      --remove-card STRIKE_IRONCLAD --remove-card DEFEND_IRONCLAD \
+      --add-card ZHIJI_STRIKE --add-card ZHIJI_STRIKE --add-card ZHIJI_STRIKE \
+      --add-card ZHIJI_DEFEND --add-card ZHIJI_DEFEND --add-card ZHIJI_DEFEND
   tools/v2.sh oldsave --base r4-profile --name r6-old-profile --no-flags   # 等价包装
+  tools/oldsave-brace-regress.sh --prepare-only   # O-80 两样本（old/new）离线预检
 
 注意：
   - 目标 profile 已存在时默认拒绝（避免覆盖）；--force 才覆盖。
   - 会先整体复制 base profile（含 HOME 内的 saves/settings），再只改 current_run.save。
   - 该脚本不知道游戏版本 schema；只做最小 JSON 编辑，不重写其它字段。
+  - --remove-card 匹配 0 张会报错退出（防手误/防基线漂移静默通过）；--add-card 追加到牌组末尾，
+    floor_added_to_deck 取现有牌组最大值（仅记录用，不影响迁移）；不写 discovered_cards。
 """
 import argparse
 import json
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 DEFAULT_TESTENV = Path("/home/firefly/zhiji-testenv")
@@ -44,6 +54,16 @@ def relic_id(name: str) -> str:
     return name if name.startswith("RELIC.") else "RELIC." + name
 
 
+def card_id(name: str) -> str:
+    name = name.strip().upper()
+    return name if name.startswith("CARD.") else "CARD." + name
+
+
+def card_summary(deck) -> str:
+    counts = Counter(str(c.get("id", "?")).replace("CARD.", "") for c in deck if isinstance(c, dict))
+    return " ".join(f"{k}x{v}" for k, v in counts.items())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", required=True, help="testenv/saves 下的基础 profile 名")
@@ -53,6 +73,8 @@ def main() -> int:
     ap.add_argument("--ascension", type=int, default=None, help="设置 RunState.AscensionLevel（0–10；3=贫困、7=稀缺）")
     ap.add_argument("--add-relic", action="append", default=[], help="添加遗物（可重复，如 UNBOUND_HEART）")
     ap.add_argument("--remove-relic", action="append", default=[], help="移除遗物（可重复）")
+    ap.add_argument("--add-card", action="append", default=[], metavar="ID", help="向牌组末尾添加一张卡（可重复，如 ZHIJI_STRIKE / CARD.ZHIJI_STRIKE）")
+    ap.add_argument("--remove-card", action="append", default=[], metavar="ID", help="删除牌组中所有该卡（可重复；匹配 0 张报错）")
     ap.add_argument("--force", action="store_true", help="目标 profile 已存在时覆盖")
     ap.add_argument("--testenv", default=str(DEFAULT_TESTENV))
     args = ap.parse_args()
@@ -69,6 +91,21 @@ def main() -> int:
         if not args.force:
             raise SystemExit(f"oldsave: target exists: {dest}（加 --force 覆盖）")
         shutil.rmtree(dest)
+    # 卡牌增删先对 base 牌组预检，避免“删 0 张”在复制出半个样本后才报错
+    if args.remove_card or args.add_card:
+        try:
+            base_doc = json.loads(find_save(base).read_text(encoding="utf-8"))
+        except SystemExit as e:
+            raise SystemExit(f"oldsave: base save unreadable: {e}")
+        base_pl = (base_doc.get("players") or [{}])[0]
+        base_deck = base_pl.get("deck")
+        if not isinstance(base_deck, list):
+            raise SystemExit("oldsave: base players[0].deck is not a list; cannot edit cards")
+        base_ids = [c.get("id") for c in base_deck if isinstance(c, dict)]
+        for raw in args.remove_card:
+            cid = card_id(raw)
+            if base_ids.count(cid) == 0:
+                raise SystemExit(f"oldsave: --remove-card {raw} -> {cid} matched 0 cards in base deck")
     shutil.copytree(base, dest)
 
     save_path = find_save(dest)
@@ -123,6 +160,25 @@ def main() -> int:
         if not props:
             stilts.pop("props", None)
 
+    # --- 卡牌增删（只改 players[0].deck；O-80 旧档 BRACE 指纹门控合成用）---
+    deck = pl.setdefault("deck", [])
+    if args.remove_card or args.add_card:
+        if not isinstance(deck, list):
+            raise SystemExit("oldsave: players[0].deck is not a list; cannot edit cards")
+        for raw in args.remove_card:
+            cid = card_id(raw)
+            before = len(deck)
+            deck[:] = [c for c in deck if not (isinstance(c, dict) and c.get("id") == cid)]
+            removed = before - len(deck)
+            if removed == 0:
+                raise SystemExit(f"oldsave: --remove-card {raw} -> {cid} matched 0 cards in deck")
+            print(f"oldsave: removed {cid} x{removed}")
+        floor = max([int(c.get("floor_added_to_deck") or 1) for c in deck if isinstance(c, dict)] + [1])
+        for raw in args.add_card:
+            cid = card_id(raw)
+            deck.append({"floor_added_to_deck": floor, "id": cid})
+            print(f"oldsave: added {cid} (floor_added_to_deck={floor})")
+
     save_path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     # --- 摘要 ---
@@ -138,6 +194,7 @@ def main() -> int:
     print(f"oldsave: flags = {flags}")
     print(f"oldsave: ascension = {doc.get('ascension')}")
     print(f"oldsave: relics = {', '.join(relic_names)}")
+    print(f"oldsave: deck n={len(deck) if isinstance(deck, list) else '?'} = {card_summary(deck) if isinstance(deck, list) else '?'}")
     return 0
 
 

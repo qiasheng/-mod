@@ -17,6 +17,9 @@
 #   tools/v2.sh regress-old [--base B] [--session S] [--flags N] [--report FILE]
 #                                        旧档 flags 自动回归（转调 tools/oldsave-regress.sh）：
 #                                        复制 base→no-flags 样本→再写回 flags→逐个 start/continue/断言/stop
+#   tools/v2.sh regress-brace [--base B] [--session S] [--wait N] [--prepare-only]
+#                                        O-80 旧档 CARD.BRACE 指纹门控回归（转调 tools/oldsave-brace-regress.sh）：
+#                                        old（旧基础牌+BRACE→迁移）/ new（无旧基础牌+BRACE→保留原版）两样本
 #   tools/v2.sh regress [报告文件]        在当前会话跑固定回归序列（poolsizes/descallall/state/desc/tips/
 #                                        t:perf/t:mem/relics），每条按日志正则判定 PASS/FAIL 并写报告；
 #                                        有 FAIL 时退出码非 0。默认报告 testenv/evidence/regress-<session>-<时间>.txt
@@ -136,6 +139,10 @@ case "${1:-}" in
     regress-old)
         shift
         "$ROOT/tools/oldsave-regress.sh" "$@"
+        ;;
+    regress-brace)
+        shift
+        "$ROOT/tools/oldsave-brace-regress.sh" "$@"
         ;;
     regress)
         shift
