@@ -5,6 +5,7 @@
   - 删除 FleshStilts.props.ints 里的 ZhijiRunFlags，模拟 3.3.55 及更早的无 flags 旧档；
   - 设置 ZhijiRunFlags 位（HatchSeen=1, RedHeartDone=2, VassalGrown=4, DinerSeen=8）；
   - 设置顶层 ascension（0–10），用于 V2 验证原生 Ascension（3=贫困 金币×0.75、7=稀缺 关闭奖励注入）；
+  - 设置 `players[0].max_potion_slot_count`（1–3），用于模拟晋升 4 级后的药水栏（2）与饥约 5 级叠扣（→1）；
   - 增删指定遗物（如 UNBOUND_HEART / RED_GOD_HEART）。
   - 增删指定卡牌（--add-card/--remove-card，O-80 旧档 CARD.BRACE 指纹门控合成用：去掉旧铁甲
     基础牌并补自有基础牌，得到“无旧基础牌 + CARD.BRACE”的吱咿档）；结束时打印牌组计数。
@@ -14,6 +15,7 @@
       --add-relic UNBOUND_HEART --add-relic RED_GOD_HEART
   python3 tools/oldsave.py --base r4-profile --name r6-pushed --flags 1
   python3 tools/oldsave.py --base r53reg-profile --name r54asc3-profile --ascension 3
+  python3 tools/oldsave.py --base r35reg-profile --name r70asc4-pot2 --ascension 4 --potion-slots 2
   python3 tools/oldsave.py --base r2-old-profile --name o80-new-brace \
       --remove-card STRIKE_IRONCLAD --remove-card DEFEND_IRONCLAD \
       --add-card ZHIJI_STRIKE --add-card ZHIJI_STRIKE --add-card ZHIJI_STRIKE \
@@ -71,6 +73,7 @@ def main() -> int:
     ap.add_argument("--flags", type=int, default=None, help="设置 FleshStilts.ZhijiRunFlags = N")
     ap.add_argument("--no-flags", action="store_true", help="删除 FleshStilts.ZhijiRunFlags（模拟无 flags 旧档）")
     ap.add_argument("--ascension", type=int, default=None, help="设置 RunState.AscensionLevel（0–10；3=贫困、7=稀缺）")
+    ap.add_argument("--potion-slots", type=int, default=None, help="设置 players[0].max_potion_slot_count（1–3；晋升 4 级后为 2，模拟饥约 5 级叠扣）")
     ap.add_argument("--add-relic", action="append", default=[], help="添加遗物（可重复，如 UNBOUND_HEART）")
     ap.add_argument("--remove-relic", action="append", default=[], help="移除遗物（可重复）")
     ap.add_argument("--add-card", action="append", default=[], metavar="ID", help="向牌组末尾添加一张卡（可重复，如 ZHIJI_STRIKE / CARD.ZHIJI_STRIKE）")
@@ -87,6 +90,10 @@ def main() -> int:
         raise SystemExit(f"oldsave: base profile missing: {base}")
     if args.name == args.base:
         raise SystemExit("oldsave: --name 不能等于 --base")
+    if args.ascension is not None and not 0 <= args.ascension <= 10:
+        raise SystemExit(f"oldsave: --ascension must be 0..10, got {args.ascension}")
+    if args.potion_slots is not None and not 1 <= args.potion_slots <= 3:
+        raise SystemExit(f"oldsave: --potion-slots must be 1..3 (game range), got {args.potion_slots}")
     if dest.exists():
         if not args.force:
             raise SystemExit(f"oldsave: target exists: {dest}（加 --force 覆盖）")
@@ -119,10 +126,13 @@ def main() -> int:
 
     # --- 进阶等级（顶层 ascension；与 RunState.FromSave / RunManager 保存字段一致）---
     if args.ascension is not None:
-        if not 0 <= args.ascension <= 10:
-            raise SystemExit(f"oldsave: --ascension must be 0..10, got {args.ascension}")
         doc["ascension"] = args.ascension
         print(f"oldsave: ascension = {args.ascension}")
+
+    # --- 药水栏（players[0].max_potion_slot_count；读档走 Player.SetMaxPotionCountInternal）---
+    if args.potion_slots is not None:
+        pl["max_potion_slot_count"] = args.potion_slots
+        print(f"oldsave: max_potion_slot_count = {args.potion_slots}")
 
     # --- 增删遗物 ---
     for rid in args.add_relic:
@@ -193,6 +203,7 @@ def main() -> int:
     print(f"oldsave: save = {save_path}")
     print(f"oldsave: flags = {flags}")
     print(f"oldsave: ascension = {doc.get('ascension')}")
+    print(f"oldsave: potionSlots = {pl.get('max_potion_slot_count')}")
     print(f"oldsave: relics = {', '.join(relic_names)}")
     print(f"oldsave: deck n={len(deck) if isinstance(deck, list) else '?'} = {card_summary(deck) if isinstance(deck, list) else '?'}")
     return 0
