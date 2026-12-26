@@ -3838,7 +3838,7 @@ namespace Zhiji
                             }
                             catch (Exception eFo) { ZLog.W("t:failobtain fail " + eFo.GetBaseException().Message); }
                         }
-                        else if (which.StartsWith("rare"))
+                        else if (which == "rare" || which.StartsWith("rare:"))
                         {
                             // t:rare:N —— 统计 N 次三选一里的稀有数量（限 1 是否生效）
                             int nRoll = 200;

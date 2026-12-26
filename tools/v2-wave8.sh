@@ -138,7 +138,9 @@ php_of() { # state line -> current hp (integer)
     printf '%s\n' "$1" | grep -oE "php=[0-9]+/" | head -n 1 | cut -d= -f2 | cut -d/ -f1
 }
 power_of() { # powers line powerId -> amount (or "-")
-    printf '%s\n' "$1" | grep -oE " $2=[0-9]+" | head -n 1 | cut -d= -f2
+    local v
+    v=$(printf '%s\n' "$1" | grep -oE " $2=[0-9]+" | head -n 1 | cut -d= -f2)
+    printf '%s' "${v:--}"
 }
 
 enter_combat() { # label
