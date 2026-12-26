@@ -271,8 +271,8 @@ namespace Zhiji
                 {
                     _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<CrimsonCradle>(pl)
                         .ContinueWith(x => ZLog.W("red cradle relic ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
-                    ZhijiStore.Of(pl).AddHunger(30);
-                    ZLog.W("red cradle: lie, hunger +30");
+                    ZhijiStore.QueueEventHunger(pl, 30);
+                    ZLog.W("red cradle: lie, next combat hunger +30");
                 }
             }
             catch (Exception e) { ZLog.W("red cradle lie fail " + e.Message); }
@@ -474,10 +474,10 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    ZhijiStore.Of(pl).AddFeast(8);
-                    if (pl.Creature != null)
-                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - 5));
-                    ZLog.W("crimson altar: feed, feast +8, max hp -5");
+                    // 3.3.98（A-P0 #1 / C3）：自助餐每场战斗开始会清零；改为下一场战斗开始时 +8，
+                    // 不再收取 5 点最大生命作为一次性奖励的代价。
+                    ZhijiStore.QueueEventFeast(pl, 8);
+                    ZLog.W("crimson altar: feed, next combat feast +8");
                 }
             }
             catch (Exception e) { ZLog.W("altar feed fail " + e.Message); }
@@ -493,8 +493,8 @@ namespace Zhiji
                 if (pl != null)
                 {
                     RedCradleEvent.AddCardsPublic(pl, c => c is ZhijiCard z && z.DotStyle, 2);
-                    ZhijiStore.Of(pl).AddHunger(20);
-                    ZLog.W("crimson altar: fire, +2 dot, hunger +20");
+                    ZhijiStore.QueueEventHunger(pl, 20);
+                    ZLog.W("crimson altar: fire, +2 dot, next combat hunger +20");
                 }
             }
             catch (Exception e) { ZLog.W("altar fire fail " + e.Message); }
@@ -840,8 +840,8 @@ namespace Zhiji
                 if (pl != null)
                 {
                     RedCradleEvent.AddCardsPublic(pl, c => c is ZhijiCard && (c as ZhijiCard) != null && c.Type == MegaCrit.Sts2.Core.Entities.Cards.CardType.Power, 1);
-                    ZhijiStore.Of(pl).AddHunger(15);
-                    ZLog.W("hunger theater: act +1 power card +15 hunger");
+                    ZhijiStore.QueueEventHunger(pl, 15);
+                    ZLog.W("hunger theater: act +1 power card, next combat hunger +15");
                 }
             }
             catch (Exception e) { ZLog.W("theater act fail " + e.Message); }

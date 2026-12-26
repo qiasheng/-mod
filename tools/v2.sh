@@ -164,7 +164,9 @@ case "${1:-}" in
             fi
         }
         run_case poolsizes  "poolsizes"  "poolsizes cards="  30
-        run_case hooks      "t:hooks"    "t:hooks ok=[0-9]+ fail=0 inline=[1-9][0-9]* contracts=2" 30
+        # 3.3.98（第三批 B-P1 #1/#2）：两处 Harmony 走 PatchCounted，动态发现命中数入 fail；
+        # 运行时实际 inline 从 13 → 15（原 9 调用点展开为 13 + 地图标记 + 主菜单 = 15）。
+        run_case hooks      "t:hooks"    "t:hooks ok=125 fail=0 inline=15 contracts=2$" 30
         # 3.3.93（第 36 轮，用户反馈）：变身演出三态「开/2x/关」——默认开；关=完全跳过；
         # JmcModLib 设置项应注册成功（无加载器时由选人页开关/t:anim 回退，另见手工会话）。
         run_case settings   "t:anim:status" "t:anim mode=[0-2] animOn=(True|False) speed=[12] bridge=JmcModLib registered=True key=吱咿 Zhiji\.zhiji_anim_mode" 30
@@ -212,7 +214,7 @@ case "${1:-}" in
         run_case desc_rend     "desc:FLESH_REND"  "desc FLESH_REND up=.*vars=\[Damage\] text=.*自助餐加成.*两段.*目标每 15 层流血再 \+25%" 30
         run_case desc_balance  "desc:BALANCE_BLADE" "desc BALANCE_BLADE up=.*vars=\[Damage\] text=.*自助餐加成.*攻防计数之和" 30
         run_case desc_lancepop "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\] text=.*力量×2）×骰点倍率" 30
-        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*自助餐加成 \+ 当前生命/6（目标每15层流血再\+25%）" 30
+        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*本次失去生命/3（目标每15层流血再\+25%）.*每次打出额外获得2点.*永久累积.*持【失控之心】时不会回落" 30
         run_case desc_poise "desc:POISE" "desc POISE up=.*vars=\[Block,Grow\]" 30
         run_case desc_blade "desc:BALANCE_BLADE" "每打出一次，攻防计数各 \+1" 30
         run_case desc_rain  "desc:BLOOD_RAIN" "desc BLOOD_RAIN up=.*vars=\[Bleed\]" 30
@@ -333,6 +335,8 @@ case "${1:-}" in
         run_case tips_unbound "tips:UNBOUND_BITE" "tips UNBOUND_BITE cards=1 withTips=1 entries=1 .*\[tip title=失控 text=" 30
         run_case tips_fleshrend "tips:FLESH_REND" "tips FLESH_REND cards=1 withTips=1 entries=3 .*\[tip title=自助餐 text=.*\[tip title=流血 text=.*\[tip title=血肉 text=" 30
         run_case tips_hungerecho "tips:HUNGER_ECHO" "tips HUNGER_ECHO cards=1 withTips=1 entries=2 .*\[tip title=搏动 text=.*\[tip title=饥饿 text=" 30
+        # 3.3.98（A-P0 #2）：替身词条——返还搏动不再累积替身、额外 +10 饥饿每回合仅一次。
+        run_case tips_stand "tips:CHILDHOOD_END" "\[tip title=替身 text=每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿（返搏动不增加替身）；每回合首次吸收伤害额外 \+10 饥饿；上限 20\]" 30
         # 3.3.88（第 31 轮，O-69）：DOT Common Power「渗血」——每回合开始对随机敌人施加流血；
         # 自建 DOT/Common Power 后 Diner DOT 商店移除 3 张原版 Power 兜底。
         run_case seep      "t:seep" "t:seep title=渗血 keys=4/4 card=True inPool=True bleed=2 dot=True power=True" 30
@@ -343,6 +347,45 @@ case "${1:-}" in
         # 3.3.90：药水描述 {Pulse}/{Bleed}/... 必须由游戏 SmartFormat 代入（r34b 实测 tooltip 显示字面量
         # {Pulse}：LocTextPrefix 直接返回原文绕过了格式化；已对 potions 表放行原生 GetFormattedText）。
         run_case potionfmt "t:potion" "t:potion detail PULSE_DEW vars=\[Pulse\] text=\[获得 7 点【搏动】。\]" 60
+        # 3.3.98（A-P0 #1，第三批 A1/C3）：事件奖励的「下一场战斗开始时」饥饿/自助餐，
+        # 由开战清零后注入（CarryHunger/CarryFeast + 初始遗物 SavedProperty 存档镜像）。
+        # 在 hatchlate（会先拿失控之心）之前跑，避免失控自动召唤/自动出牌干扰资源账本。
+        run_case carry_ev    "t:evm:WhisperingHollow" "event room ready host=WhisperingHollow" 90
+        run_case carry_event "t:event" "t:event host=WhisperingHollow title=猩红祭坛 options=3 \[饮下红汤\|偷走火种\|离开\]" 60
+        run_case carry_feed  "press:饮下红汤" "event carry queued feast=\+8 total=8 saved=True" 60
+        run_case carry_leave "proceed" "debug proceed invoked" 30
+        run_case carry_enc   "t:enc:SLIMES_WEAK@3" "event carry applied hunger=\+0 feast=\+8 -> hunger=0 feast=8" 120
+        run_case carry_state "state" "state form=.* feast=8 .* php=139/139 " 30
+        # 第二场战斗不再注入（一次性消耗）。
+        skip_carry=$(wc -l < "$GAMELOG")
+        run_case carry_enc2  "t:enc:SLIMES_WEAK@4" "t:enc done SLIMES_WEAK status=RanToCompletion" 120
+        cmd_wait "turn start sync" 30 "$GAMELOG" "$skip_carry" >/dev/null 2>&1 || true
+        run_case carry_state2 "state" "state form=.* feast=0 " 30
+        # 3.3.98（A-P0 #2）：替身循环验证。pulse:400 把替身补到 20、饥饿补到 100，再把饥饿归零；
+        # 第一次 hurt:20：最多吸收 10，返 20 搏动但不再回替身，额外 +10 饥饿仅本回合首次；
+        # 第二次 hurt:20 同回合：不再有 +10，替身降到 2（旧实现两次后替身回满、饥饿暴涨）。
+        run_case stand_never "t:forcedodge:never" "t:forcedodge force=False never=True" 30
+        # 固定回归档在 earlier 用例获得先见之匣：本场第一次受伤会被【预判】确定闪避，
+        # 先吃 1 点消耗掉它，再构造替身样本（否则第一次 hurt:20 被闪避、样本错位）。
+        run_case stand_foretell "hurt:1" "foretell dodge! chance=" 30
+        sleep 1
+        run_case stand_pulse "pulse:400" "debug pulse \+400" 30
+        run_case stand_zero  "hunger:0" "debug hunger=0" 30
+        sleep 1
+        run_case stand_hurt1 "hurt:20" "stand absorbed=10 " 60
+        sleep 1
+        run_case stand_state1 "state" "state form=.* hunger=(1[4-9]|2[0-3]) pulse=[0-3] .* stand=11 " 30
+        run_case stand_hurt2 "hurt:20" "stand absorbed=10 " 60
+        sleep 1
+        run_case stand_state2 "state" "state form=.* hunger=(2[2-9]) pulse=[0-3] .* stand=2 " 30
+        # 复核要求：≤2 点伤害时每次只吸收 ceil(dmg/2)=1，受击回流 +3 搏动补 1 替身 → 替身净 0；
+        # 这是 O-16 已决定保留的受击回流，不是 5→5 循环；用两次 hurt:2 固化（HP 每次仍 -1）。
+        run_case stand_low1 "hurt:2" "stand absorbed=1 " 30
+        sleep 1
+        run_case stand_low2 "hurt:2" "stand absorbed=1 " 30
+        sleep 1
+        run_case stand_lowstate "state" "state form=.* stand=2 .* php=117/139 " 30
+        run_case stand_off   "t:forcedodge:off" "t:forcedodge force=False never=False" 30
         # 3.3.97（并行内容提案 P0）：「孵化·余温」晚签——拒绝 Hatch 后本幕下一个事件可补签或熄火。
         # 初始 state：HatchSeen 已置（旧档/真实拒绝后）、无 HatchRefused、无 UnboundHeart、首幕。
         run_case hatchlate_pure  "t:hatchlate" "t:hatchlate title=孵化·余温 options=2 keys=8/8 loss=10 gold=25 heal=8 gate=True seen=True refused=False late=False act=0 heart=False force=False" 30

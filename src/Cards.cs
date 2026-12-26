@@ -230,19 +230,19 @@ namespace Zhiji
                     St.DefCount++;
                     if (emptyPlayReward)
                     {
-                        // 3.3.38（W3）：空放=「对自己打出」不再只是计形态，给实打实的收益：
-                        // 获得格挡（费用越高越多）+ 1 搏动，让"守"这一手有存在感。
+                        // 3.3.98（A-P1 #4 / 复核）：空放奖励改为 1+费用 格挡；仅费用>0 时 +1 搏动，
+                        // 0 费只给 1 格挡。旧 3+2×费用 挡 + 固定 1 搏动 与自打牌叠加后让 0/1 费牌超模。
                         try
                         {
                             int cost = 0;
                             try { cost = EnergyCost != null ? EnergyCost.GetResolved() : 0; } catch { }
-                            int blk = 3 + cost * 2;
+                            int blk = 1 + cost;
                             if (Owner != null && Owner.Creature != null)
                             {
                                 _ = MegaCrit.Sts2.Core.Commands.CreatureCmd.GainBlock(Owner.Creature, blk,
                                     MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, play, false);
-                                St.AddPulse(1);
-                                ZLog.W("self play: " + Id.Entry + " block+" + blk + " pulse+1");
+                                if (cost > 0) St.AddPulse(1);
+                                ZLog.W("self play: " + Id.Entry + " cost=" + cost + " block+" + blk + " pulse+" + (cost > 0 ? 1 : 0));
                             }
                         }
                         catch (Exception eSP) { ZLog.W("self play bonus fail " + eSP.Message); }
@@ -1128,7 +1128,9 @@ namespace Zhiji
             ZLog.W("harvest hp cost=" + hpCost);
             St.Reap = 0;
             St.PendingRevert = true;
-            St.Feast += 2;      // 成长：每次开大永久 +2 自助餐（强度拆分：4 -> 2）
+            // 3.3.98：成长：每次开大永久 +2 自助餐（run 级 FeastGrowth，之后每场战斗开始继承）
+            St.Feast += 2;
+            ZhijiStore.AddFeastGrowth(Owner, 2);
             ZLog.W("harvest growth: feast=" + St.Feast);
             var formU = St.RForm;
             ZLog.W("harvest form=" + formU + " dmg=" + dmg);
@@ -1849,7 +1851,10 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             CountUse(play);
             int bleed = 0;
             try { bleed = play.Target != null ? play.Target.GetPowerAmount<BleedPower>() : 0; } catch { }
-            int dmg = System.Math.Max(1, bleed * DV("Mult", 2));
+            // 3.3.98（A-P1 #6）：Mult 是 decimal（1.5/2.0），旧 DV 取整会把 1.5 截成 1。
+            decimal mult = 1.5m;
+            try { mult = DynamicVars["Mult"].BaseValue; } catch { }
+            int dmg = System.Math.Max(1, (int)System.Math.Floor(bleed * mult));
             await Hit(ctx, play, play.Target, ScaleDamage(dmg, play.Target), "vfx/vfx_attack_slash");
             OnKillBonus(play.Target);
             ZLog.W("blood surge bleed=" + bleed + " dmg=" + dmg);

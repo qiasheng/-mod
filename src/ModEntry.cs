@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.97");
+            ZLog.W("entry build 3.3.98");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -762,6 +762,8 @@ namespace Zhiji
                 ZhijiPatcher.HookRoomEvents();
                 ZhijiPatcher.TryPatchMapMarker();
                 ZhijiPatcher.TryEnableMenuDebugPatch();
+                // 3.3.98（B-P1 #1）：地图标记/主菜单补丁也计入 hooks；汇总日志必须在这两条之后输出。
+                ZhijiPatcher.LogHookSummary();
                 ZhijiPatcher.AutoTestTickPublic();
                 ZhijiPatcher.SelfCheckCards();
             }
@@ -923,11 +925,17 @@ namespace Zhiji
                 else
                 {
                     var gbHook2 = HookMethod("GainBlockPrefix");
-                    foreach (var mm in gbT.GetMethods(BindingFlags.Public | BindingFlags.Static))
-                    {
-                        if (mm.Name != "GainBlock") continue;
-                        PatchCounted(harmony, "CreatureCmd.GainBlock/" + mm.GetParameters().Length, mm, prefix: gbHook2);
-                    }
+                    int gbN = 0;
+                    if (gbHook2 == null) { HookFail("MegaCrit.Sts2.Core.Commands.CreatureCmd", "GainBlock", "GainBlockPrefix", "no hook method"); }
+                    else
+                        foreach (var mm in gbT.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                        {
+                            if (mm.Name != "GainBlock") continue;
+                            if (PatchCounted(harmony, "CreatureCmd.GainBlock/" + mm.GetParameters().Length, mm, prefix: gbHook2)) gbN++;
+                        }
+                    ZLog.W("patched GainBlock overloads=" + gbN + " expected>=2");
+                    // 3.3.98（第三批 B-P1 #2）：动态发现零命中/少命中必须计入 hooks fail，防止 API 改名后静默漏补。
+                    if (gbN < 2) HookFail("MegaCrit.Sts2.Core.Commands.CreatureCmd", "GainBlock", "GainBlockPrefix", "expected>=2 got=" + gbN);
                 }
             }
             catch (Exception eGB) { HookFail("MegaCrit.Sts2.Core.Commands.CreatureCmd", "GainBlock", "GainBlockPrefix", eGB.GetBaseException().Message); ZLog.W("GainBlock patch fail " + eGB.Message); }
@@ -974,8 +982,17 @@ namespace Zhiji
                 }
                 if (cfPick != null)
                 {
-                    PatchCounted(harmony, "CardFactory.CreateForReward(Player,int,CardType)", cfPick,
-                        prefix: HookMethod("RewardPoolPrefix"), postfix: HookMethod("RewardBiasPostfix"));
+                    // 3.3.98（第三批 B-P1 #3）：CreateForReward 必须同时挂上前缀（改卡池）和后缀（奖励偏向）；
+                    // 任一反射缺失都算失败，不能只挂一半还计成功。
+                    var rwPre = HookMethod("RewardPoolPrefix");
+                    var rwPost = HookMethod("RewardBiasPostfix");
+                    if (rwPre == null || rwPost == null)
+                    {
+                        HookFail("MegaCrit.Sts2.Core.Factories.CardFactory", "CreateForReward", "RewardPoolPrefix+RewardBiasPostfix",
+                            "missing hook(s) prefix=" + (rwPre != null) + " postfix=" + (rwPost != null));
+                        ZLog.W("reward bias hook missing prefix=" + (rwPre != null) + " postfix=" + (rwPost != null));
+                    }
+                    else PatchCounted(harmony, "CardFactory.CreateForReward(Player,int,CardType)", cfPick, prefix: rwPre, postfix: rwPost);
                 }
                 else { HookFail("MegaCrit.Sts2.Core.Factories.CardFactory", "CreateForReward", "RewardBiasPostfix", "no method"); ZLog.W("reward bias: method not found"); }
             }
@@ -1014,9 +1031,10 @@ namespace Zhiji
             try
             {
                 var asmEv = GameAsm();
-                if (asmEv != null)
+                if (asmEv == null) { HookFail("MegaCrit.Sts2.Core.Models.EventModel", "get_Title", "DinerTitlePrefix", "no asm"); }
+                else
                 {
-                    int nEv = 0;
+                    int nEv = 0, nEvOk = 0;
                     foreach (var t in asmEv.GetTypes())
                     {
                         try
@@ -1030,12 +1048,14 @@ namespace Zhiji
                                 var hookN = m == "get_Title" ? "DinerTitlePrefix" : "DinerDescPrefix";
                                 var hm = HookMethod(hookN);
                                 if (hm == null) { HookFail(t.FullName, m, hookN, "no hook method"); continue; }
-                                PatchCounted(harmony, "EventTitle:" + t.Name + "." + m, mi, prefix: hm); nEv++;
+                                nEv++;
+                                if (PatchCounted(harmony, "EventTitle:" + t.Name + "." + m, mi, prefix: hm)) nEvOk++;
                             }
                         }
                         catch { }
                     }
-                    ZLog.W("event title overrides patched=" + nEv);
+                    ZLog.W("event title overrides patched=" + nEvOk + "/" + nEv + " expected>=2");
+                    if (nEvOk < 2) HookFail("MegaCrit.Sts2.Core.Models.EventModel", "get_Title", "DinerTitlePrefix", "expected>=2 got=" + nEvOk);
                 }
             }
             catch (Exception eEv) { ZLog.W("event title patch fail " + eEv.Message); }
@@ -1056,7 +1076,8 @@ namespace Zhiji
             try
             {
                 var cmT2 = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Models.CardModel", false) : null;
-                if (cmT2 != null)
+                if (cmT2 == null) { HookFail("MegaCrit.Sts2.Core.Models.CardModel", "GetDescriptionForPile", "CardDescPostfix", "no type"); }
+                else
                 {
                     System.Reflection.MethodInfo pickDesc = null;
                     foreach (var m in cmT2.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
@@ -1066,15 +1087,21 @@ namespace Zhiji
                         if (ps.Length == 2 && ps[0].ParameterType.Name == "PileType") { pickDesc = m; break; }
                     }
                     var dHookAll = HookMethod("CardDescPostfix");
-                    int descN = 0;
-                    foreach (var m in cmT2.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                    int descN = 0, descOk = 0;
+                    if (dHookAll == null) { HookFail("MegaCrit.Sts2.Core.Models.CardModel", "GetDescriptionForPile", "CardDescPostfix", "no hook method"); }
+                    else
                     {
-                        if (m.Name != "GetDescriptionForPile" && m.Name != "GetDescriptionForUpgradePreview") continue;
-                        if (m.ReturnType != typeof(string)) continue;
-                        PatchCounted(harmony, "CardModel." + m.Name + "/" + m.GetParameters().Length, m, postfix: dHookAll);
-                        descN++;
+                        foreach (var m in cmT2.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                        {
+                            if (m.Name != "GetDescriptionForPile" && m.Name != "GetDescriptionForUpgradePreview") continue;
+                            if (m.ReturnType != typeof(string)) continue;
+                            descN++;
+                            if (PatchCounted(harmony, "CardModel." + m.Name + "/" + m.GetParameters().Length, m, postfix: dHookAll)) descOk++;
+                        }
                     }
-                    ZLog.W("patched card desc overloads=" + descN);
+                    ZLog.W("patched card desc overloads=" + descOk + "/" + descN + " expected>=3");
+                    // 3.3.98（第三批 B-P1 #2）：动态发现命中数不足即 fail。
+                    if (descOk < 3) HookFail("MegaCrit.Sts2.Core.Models.CardModel", "GetDescriptionForPile", "CardDescPostfix", "expected>=3 got=" + descOk);
                 }
             }
             catch (Exception eDsc) { ZLog.W("desc patch fail " + eDsc.Message); }
@@ -1138,18 +1165,24 @@ namespace Zhiji
             try
             {
                 var cpcT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Commands.CardPileCmd", false) : null;
-                if (cpcT != null)
+                if (cpcT == null) { HookFail("MegaCrit.Sts2.Core.Commands.CardPileCmd", "Add", "PileAddPrefix", "no type"); }
+                else
                 {
                     var pre = typeof(ZhijiPatcher).GetMethod(nameof(PileAddPrefix), BindingFlags.Public | BindingFlags.Static);
-                    int n = 0;
-                    foreach (var m in cpcT.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+                    int n = 0, nOk = 0;
+                    if (pre != null)
                     {
-                        if (m.Name != "Add") continue;
-                        var ps = m.GetParameters();
-                        if (ps.Length >= 2 && ps[0].ParameterType.Name == "CardModel" && ps[0].Name == "card" && ps[1].ParameterType.Name == "PileType")
-                        { PatchCounted(harmony, "CardPileCmd.Add/" + ps.Length, m, prefix: pre); n++; }
+                        foreach (var m in cpcT.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+                        {
+                            if (m.Name != "Add") continue;
+                            var ps = m.GetParameters();
+                            if (ps.Length >= 2 && ps[0].ParameterType.Name == "CardModel" && ps[0].Name == "card" && ps[1].ParameterType.Name == "PileType")
+                            { n++; if (PatchCounted(harmony, "CardPileCmd.Add/" + ps.Length, m, prefix: pre)) nOk++; }
+                        }
                     }
-                    ZLog.W("pile add patched: " + n);
+                    ZLog.W("pile add patched: " + nOk + "/" + n + " expected>=1");
+                    // 3.3.98（第三批 B-P1 #2）：动态发现命中数不足即 fail。
+                    if (nOk < 1) HookFail("MegaCrit.Sts2.Core.Commands.CardPileCmd", "Add", "PileAddPrefix", "expected>=1 got=" + nOk);
                     var pileT = GameAsm().GetType("MegaCrit.Sts2.Core.Entities.Cards.CardPile", false);
                     var aiM = pileT != null ? pileT.GetMethod("AddInternal", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) : null;
                     if (aiM != null)
@@ -1173,8 +1206,6 @@ namespace Zhiji
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_PackedIconOutlinePath", "RelicPackedOutlinePrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Localization.LocString", "GetRawText", "LocRawPrefix");
             CheckReflectionContracts();
-            ZLog.W("patched all hooks ok=" + _hookOk + " fail=" + _hookFail + " inline=" + _inlineOk + " contracts=" + _contractOk
-                + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
             // 3.3.93：玩家偏好「变身演出（开/2x/关）」——先读盘，再尝试注册到 JmcModLib 设置界面。
             // 纯反射、无硬依赖；失败只写日志，选人页开关与 t:anim 仍可用（回退入口）。
             try { ZhijiPrefs.Load(); } catch { }
@@ -1301,14 +1332,14 @@ namespace Zhiji
         // 3.3.96（O-79）：内联/动态补丁（重载循环、动态发现、同方法 prefix+postfix）统一入口。
         // 每一次真实的 harmony.Patch 都计入 hooks ok/fail；V1 HookAudit 会拒绝 helper 之外的裸
         // harmony.Patch 调用，避免以后再出现“注册失败却全绿”的静默失效。
-        static void PatchCounted(Harmony harmony, string label, System.Reflection.MethodBase target,
+        static bool PatchCounted(Harmony harmony, string label, System.Reflection.MethodBase target,
             System.Reflection.MethodInfo prefix = null, System.Reflection.MethodInfo postfix = null,
             System.Reflection.MethodInfo finalizer = null)
         {
             try
             {
-                if (target == null) { HookFail("inline", label, "inline", "no target"); ZLog.W("inline patch skip (no target) " + label); return; }
-                if (prefix == null && postfix == null && finalizer == null) { HookFail("inline", label, "inline", "no hook method"); ZLog.W("inline patch skip (no hook) " + label); return; }
+                if (target == null) { HookFail("inline", label, "inline", "no target"); ZLog.W("inline patch skip (no target) " + label); return false; }
+                if (prefix == null && postfix == null && finalizer == null) { HookFail("inline", label, "inline", "no hook method"); ZLog.W("inline patch skip (no hook) " + label); return false; }
                 harmony.Patch(target,
                     prefix: prefix != null ? new HarmonyMethod(prefix) : null,
                     postfix: postfix != null ? new HarmonyMethod(postfix) : null,
@@ -1316,8 +1347,9 @@ namespace Zhiji
                 _inlineOk++;
                 HookOk();
                 ZLog.W("inline-patched " + label);
+                return true;
             }
-            catch (Exception e) { HookFail("inline", label, "inline", e.GetBaseException().Message); ZLog.W("inline patch fail " + label + " " + e.GetBaseException().Message); }
+            catch (Exception e) { HookFail("inline", label, "inline", e.GetBaseException().Message); ZLog.W("inline patch fail " + label + " " + e.GetBaseException().Message); return false; }
         }
 
         // 3.3.96（O-79）：反射契约（EvGuard 等）与 Harmony 补丁一样会在游戏改签名后静默失效。
@@ -1421,6 +1453,14 @@ namespace Zhiji
                 ZLog.W("pool unlocked filtered summon=" + removed + " left=" + keep.Count);
             }
             catch (Exception e) { ZLog.W("pool unlocked filter fail " + e.Message); }
+        }
+
+        // 3.3.98（B-P1 #1）：启动补丁汇总。必须在 Install、TryPatchMapMarker、TryEnableMenuDebugPatch
+        // 全部执行完后输出，才能把地图标记/主菜单补丁也计入 ok/inline。
+        public static void LogHookSummary()
+        {
+            ZLog.W("patched all hooks ok=" + _hookOk + " fail=" + _hookFail + " inline=" + _inlineOk + " contracts=" + _contractOk
+                + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
         }
 
         // 启动时打印关键 API 的签名（用于精确写 Harmony 补丁）
@@ -2558,6 +2598,16 @@ namespace Zhiji
                         if (plH != null) { ZhijiStore.Of(plH).Hunger = nH; ZLog.W("debug hunger=" + nH); }
                     }
                     catch (Exception eH) { ZLog.W("debug hunger fail " + eH.Message); }
+                }
+                if (cmd && cmdText.StartsWith("debt:"))
+                {
+                    try
+                    {
+                        int nD = 0; int.TryParse(cmdText.Substring(5), out nD);
+                        var plD = DebugPlayer();
+                        if (plD != null) { ZhijiStore.Of(plD).Debt = System.Math.Max(0, nD); ZLog.W("debug debt=" + ZhijiStore.Of(plD).Debt); }
+                    }
+                    catch (Exception eD) { ZLog.W("debug debt fail " + eD.Message); }
                 }
                 if (cmd && cmdText.StartsWith("hurt:"))
                 {
@@ -4565,6 +4615,19 @@ namespace Zhiji
                         }
                     }
                     catch (Exception eH2) { ZLog.W("debug hunger fail " + eH2.GetBaseException().Message); }
+                }
+                if (cmd && cmdText.StartsWith("debt:"))
+                {
+                    try
+                    {
+                        int nD = 0;
+                        if (int.TryParse(cmdText.Substring(5), out nD))
+                        {
+                            var plD = DebugPlayer();
+                            if (plD != null) { var stD = ZhijiStore.Of(plD); stD.Debt = System.Math.Max(0, nD); ZLog.W("debug debt=" + stD.Debt); }
+                        }
+                    }
+                    catch (Exception eD2) { ZLog.W("debug debt fail " + eD2.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "redgod")
                 {
@@ -7371,8 +7434,6 @@ namespace Zhiji
             try { if (IsOurPlayer(creature)) Visuals.Defend(); } catch { }
         }
 
-        static decimal _lastStandUsed;
-
         // 3.3.71：【影返】闪避成功后的反击。由玩家受击闪避分支调用（LoseHpPrefix 已排除 dryRun/自伤），
         // 随机挑一个存活敌人直接失去等同层数的生命；不触发攻击牌/骰点/吸血等“攻击”附带效果。
         static void TriggerDodgeRetort(MegaCrit.Sts2.Core.Entities.Players.Player p)
@@ -7398,7 +7459,16 @@ namespace Zhiji
         {
             // v0.115.0 起 LoseHpInternal 会被伤害预览以 dryRun=true 调用；预览不得改状态或吸伤害
             if (dryRun) return;
-            _lastStandUsed = 0;
+            // 3.3.98（A-P1 #3）：饱食之胃改为按「实际失去的生命」在 Postfix 结算（闪避/替身/格挡后）。
+            try
+            {
+                if (amount > 0 && IsOurPlayer(__instance))
+                {
+                    var pS0 = PlayerOf(__instance);
+                    if (pS0 != null) ZhijiStore.Of(pS0).LastHpBefore = (int)__instance.CurrentHp;
+                }
+            }
+            catch { }
             // 3.3.31：观察 S7 —— 血肉（Osty）受到伤害时记录来源未知的伤害，用于判断 AoE 是否会打到召唤物
             try
             {
@@ -7417,28 +7487,6 @@ namespace Zhiji
             catch { }
             try
             {
-                try
-                {
-                    if (IsOurPlayer(__instance))
-                    {
-                        var pSs = PlayerOf(__instance);
-                        if (pSs != null && pSs.Relics != null && pSs.Relics.Any(r => r is SatedStomach) && amount > 0)
-                        {
-                            int turnS = -1;
-                            try { turnS = pSs.PlayerCombatState != null ? pSs.PlayerCombatState.TurnNumber : -1; } catch { }
-                            // 3.3.59：旧实现用 Once("sated_"+turn) 记去重，该 Set 跨战斗不清理，
-                            // 第 2 场战斗的第 1 回合会继承第 1 场的 "sated_1" 而失效。改用随 ResetCombat 清零的字段。
-                            var stSs = ZhijiStore.Of(pSs);
-                            if (turnS >= 0 && stSs.SatedTurn != turnS)
-                            {
-                                stSs.SatedTurn = turnS;
-                                int healS = (int)System.Math.Ceiling(amount * 0.5m);
-                                if (healS > 0) { __instance.HealInternal(healS); ZLog.W("sated stomach heal " + healS); }
-                            }
-                        }
-                    }
-                }
-                catch { }
                 // 血肉/眷属也能闪避：判定在它掉血之前
                 try
                 {
@@ -7581,8 +7629,18 @@ namespace Zhiji
                 st.Stand -= use;
                 amount -= use;
                 int gain = use / 5;
-                if (gain > 0) { st.AddPulse(10 * gain); st.AddHunger(1 * gain); }
-                _lastStandUsed = use;
+                // 3.3.98（A-P0 #2）：返还的搏动不再累积替身；否则每耗 5 层返 10 搏动 → +5 替身，
+                // 替身循环永不减少（20 层替身可无限吞掉全额伤害的一半）。
+                if (gain > 0) { st.AddPulseNoStand(10 * gain); st.AddHunger(1 * gain); }
+                // 3.3.98（A-P0 #2）：吸收后的 +10 饥饿每回合仅一次；吸收当场结算，去掉静态字段串扰。
+                int turnSt = -1;
+                try { turnSt = p.PlayerCombatState != null ? p.PlayerCombatState.TurnNumber : -1; } catch { }
+                if (st.StandHungerTurn != turnSt)
+                {
+                    st.StandHungerTurn = turnSt;
+                    st.AddHunger(10);
+                    ZLog.W("stand absorb hunger +10 (first this turn)");
+                }
                 ZLog.W("stand absorbed=" + use + " left=" + st.Stand);
                 ZhijiPowers.Sync(p);
             }
@@ -7598,7 +7656,30 @@ namespace Zhiji
                 var p = PlayerOf(__instance);
                 if (p == null) return;
                 var st = ZhijiStore.Of(p);
-                if (_lastStandUsed > 0) { st.AddHunger(10); _lastStandUsed = 0; }
+                // 3.3.98（A-P1 #3）：饱食之胃按实际掉血（闪避/替身/格挡之后）结算；死亡不回血。
+                int hpBefore = st.LastHpBefore;
+                st.LastHpBefore = -1;
+                try
+                {
+                    if (hpBefore >= 0)
+                    {
+                        int hpAfter = (int)__instance.CurrentHp;
+                        int lost = hpBefore - hpAfter;
+                        if (lost > 0 && hpAfter > 0 && p.Relics != null && p.Relics.Any(r => r is SatedStomach))
+                        {
+                            int turnS = -1;
+                            try { turnS = p.PlayerCombatState != null ? p.PlayerCombatState.TurnNumber : -1; } catch { }
+                            int key = turnS >= 0 ? turnS : -2;
+                            if (st.SatedTurn != key)
+                            {
+                                st.SatedTurn = key;
+                                int healS = (int)System.Math.Ceiling(lost * 0.5m);
+                                if (healS > 0) { __instance.HealInternal(healS); ZLog.W("sated stomach heal " + healS + " lost=" + lost); }
+                            }
+                        }
+                    }
+                }
+                catch { }
                 st.AddPulse(3);
                 ZhijiPowers.Sync(p);
 
@@ -8080,15 +8161,16 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapMarker", false) : null;
-                if (t == null) { ZLog.W("map marker: no type"); return; }
+                if (t == null) { ZLog.W("map marker: no type"); HookFail("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapMarker", "Initialize", "MapMarkerAfter", "no type"); return; }
                 var m = t.GetMethod("Initialize", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (m == null) { ZLog.W("map marker: no method"); return; }
+                if (m == null) { ZLog.W("map marker: no method"); HookFail("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapMarker", "Initialize", "MapMarkerAfter", "no method"); return; }
                 var hook = typeof(CharPatches).GetMethod("MapMarkerAfter", BindingFlags.Public | BindingFlags.Static);
+                if (hook == null) { ZLog.W("map marker: no hook"); HookFail("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapMarker", "Initialize", "MapMarkerAfter", "no hook method"); return; }
                 var h = new Harmony("zhiji.mapmarker");
-                h.Patch(m, postfix: new HarmonyMethod(hook));
-                ZLog.W("map marker patched");
+                // 3.3.98（第三批 B-P1 #1）：真实生效的补丁也必须走 PatchCounted，计入启动 hooks。
+                if (PatchCounted(h, "NMapMarker.Initialize", m, postfix: hook)) ZLog.W("map marker patched");
             }
-            catch (Exception e) { ZLog.W("map marker patch fail " + e.Message); }
+            catch (Exception e) { HookFail("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapMarker", "Initialize", "MapMarkerAfter", e.Message); ZLog.W("map marker patch fail " + e.Message); }
         }
 
         public static void TryEnableMenuDebugPatch()
@@ -8098,15 +8180,15 @@ namespace Zhiji
                 // 始终启用：避免"无存档+已解锁纪元"时单人模式被时间线按钮顶掉（原版逻辑）
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType("MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu", false) : null;
-                if (t == null) { ZLog.W("menu patch: no type"); return; }
+                if (t == null) { ZLog.W("menu patch: no type"); HookFail("MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu", "UpdateTimelineButtonBehavior", "MainMenuAfter", "no type"); return; }
                 var m = t.GetMethod("UpdateTimelineButtonBehavior", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (m == null) { ZLog.W("menu patch: no method"); return; }
+                if (m == null) { ZLog.W("menu patch: no method"); HookFail("MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu", "UpdateTimelineButtonBehavior", "MainMenuAfter", "no method"); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(nameof(MainMenuAfter), BindingFlags.Public | BindingFlags.Static);
+                if (hook == null) { ZLog.W("menu patch: no hook"); HookFail("MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu", "UpdateTimelineButtonBehavior", "MainMenuAfter", "no hook method"); return; }
                 var h = new Harmony("zhiji.menudebug");
-                h.Patch(m, postfix: new HarmonyMethod(hook));
-                ZLog.W("menu patch: installed");
+                if (PatchCounted(h, "NMainMenu.UpdateTimelineButtonBehavior", m, postfix: hook)) ZLog.W("menu patch: installed");
             }
-            catch (Exception e) { ZLog.W("menu patch fail " + e.Message); }
+            catch (Exception e) { HookFail("MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu", "UpdateTimelineButtonBehavior", "MainMenuAfter", e.Message); ZLog.W("menu patch fail " + e.Message); }
         }
 
         // 调试：主菜单在"无存档且已解锁纪元"时会禁用单人模式，测试时强制打开
@@ -9171,6 +9253,11 @@ namespace Zhiji
                     z0.MinionDeathExploded = false;   // 每场战斗允许爆裂一次
                     z0.VassalFreeRevive = false;      // 每场战斗第一次复活免费
                     z0.DeathHandled = false;
+                    z0.StandHungerTurn = -2;
+                    // 3.3.98（A-P0 #1）：事件给的下一场战斗资源在清零之后注入，且只生效一场。
+                    ZhijiStore.ApplyEventCarry(zp);
+                    // 3.3.98（C10/复核）：收获的永久自助餐成长每场战斗继承。
+                    ZhijiStore.ApplyFeastGrowth(zp);
                     ZLog.W("combat state reset (hp kept)");
                 }
                 catch (Exception e0) { ZLog.W("combat state reset fail " + e0.Message); }
@@ -9315,7 +9402,10 @@ namespace Zhiji
                 if (st.Debt > 0)
                 {
                     int d = st.Debt; st.Debt = 0;
-                    pl.Creature.LoseHpInternal(d);
+                    // 3.3.98（A-P1 #5）：自助餐透支是自伤，走 BypassStand（不被闪避/替身吸收）。
+                    ZhijiPatcher.BypassStand = true;
+                    try { pl.Creature.LoseHpInternal(d); }
+                    finally { ZhijiPatcher.BypassStand = false; }
                     ZLog.W("feast debt paid hp=" + d);
                 }
                 // 猩红摇篮：回合结束敌人流血≥10 → +5 搏动（3.3.56：补回遗物判断；
@@ -9398,7 +9488,10 @@ namespace Zhiji
                     return;
                 }
                 if (pl.Relics == null || !pl.Relics.Any(r => r is CrimsonStage)) return;
-                pl.Creature.LoseHpInternal(4m);
+                // 3.3.98（A-P1 #5）：血色舞台自损同样走 BypassStand。
+                ZhijiPatcher.BypassStand = true;
+                try { pl.Creature.LoseHpInternal(4m); }
+                finally { ZhijiPatcher.BypassStand = false; }
                 ZhijiPowers.Sync(pl);
             }
             catch (Exception e) { ZLog.W("endturn fail " + e.Message); }
@@ -9616,13 +9709,13 @@ namespace Zhiji
         // 原生状态（易伤/虚弱/力量）不放进这张表，由 ZhijiCard 直接调用游戏的 HoverTipFactory.FromPower。
         public static readonly MechanicTip[] MechanicTips = new MechanicTip[]
         {
-            new MechanicTip("空放", "mechanic_empty.title", "未选择敌方目标（拖到空白处/打给自己，或自身、友方目标牌）：计为防守。吱咿专属牌空放时获得 3+费用×2 格挡与 1 搏动；基础牌【打击】【防御】只计攻防，不获得此奖励", null),
+            new MechanicTip("空放", "mechanic_empty.title", "未选择敌方目标（拖到空白处/打给自己，或自身、友方目标牌）：计为防守。吱咿专属牌空放时获得 1+费用 点格挡；费用>0 时额外 +1 搏动，0 费只给 1 格挡；基础牌【打击】【防御】只计攻防，不获得此奖励", null),
             new MechanicTip("搏动", "mechanic_pulse.title", "每 4 点转化为 1 点饥饿（自然余数 0~3）；使骰点最多 +3。获得搏动时同时累积替身：每 2 点 +1（至少 +1，上限 20）", "icon_pulse"),
             new MechanicTip("饥饿", "mechanic_hunger.title", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）；≥75 时回合开始 +2 搏动并失去 3 点生命", "icon_hunger"),
             new MechanicTip("自助餐", "mechanic_buffet.title", "红神牌按点消耗以增伤：自助餐加成 = 消耗点数 ×（1 + 血色舞台 1 + 迫切饥饿/4）；无血色舞台单次至多消耗 8 点，不足时每张透支 3 点，回合结束按透支值失去生命", "icon_feast"),
             new MechanicTip("攻防计数", "mechanic_count.title", "幼年时打出攻击牌（敌方目标/全体敌方）攻 +1，防守牌或空放守 +1（含基础牌【打击】【防御】）；变身时 攻>守→红神·战，攻<守→红神·守，相等→红神·均（红神牌不计）", "icon_balance"),
             new MechanicTip("流血", "mechanic_bleed.title", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限。\n施加时加成：红神形态×1.5；黄金寿衣再×1.5（向上取整）；越割越深每层再+50%（向上取整）；血肉砧板 +2；血之本能 +层；血契之钉每场首次 +2；血之容器 +层；血之漏斗每回合首次 +1。\n红神伤害牌对流血目标每 15 层再 +25%（【收获】守/均形态除外）", "icon_bleed"),
-            new MechanicTip("替身", "mechanic_stand.title", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿；上限 20", "icon_stand"),
+            new MechanicTip("替身", "mechanic_stand.title", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿（返搏动不增加替身）；每回合首次吸收伤害额外 +10 饥饿；上限 20", "icon_stand"),
             new MechanicTip("失控", "mechanic_unbound.title", "附魔牌伤害 +50%，打出后反伤（伤害的一半，最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌", "icon_unboundheart"),
             new MechanicTip("血肉", "mechanic_guest.title", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿。最大生命上限 60（红神之心的眷属 80）；血肉已在场时，召唤牌改为叠加最大生命并回复等量", "icon_buff_diner_guest"),
             new MechanicTip("眷属", "mechanic_vassal.title", "持红神之心的血肉：首次进化/召唤时最大生命 +10（仅一次）；召唤时生命 +50%（上限 60），成长上限 80；每回合开始对首个敌人造成最大生命 1/3（至少 4）的伤害并自损 2；死亡时对全体敌人造成最大生命一半的伤害", "icon_redheart"),
@@ -9750,7 +9843,7 @@ namespace Zhiji
                     {"HUNGER_THEATER.title", "饥饿剧场"},
                     {"HUNGER_THEATER.pages.INITIAL.description", "一间由胃壁改成的剧场，观众席上坐满了戴红鼻子的影子。\n舞台中央悬着一只巨大的、还在跳动的聚光灯。\n主持人说：「上台表演，或者坐下面看——票钱都一样。」"},
                     {"HUNGER_THEATER.options.ACT.title", "上台表演"},
-                    {"HUNGER_THEATER.options.ACT.description", "获得 1 张随机能力牌；[gold]饥饿[/gold] +15。"},
+                    {"HUNGER_THEATER.options.ACT.description", "获得 1 张随机能力牌；下一场战斗开始时 [gold]饥饿[/gold] +15。"},
                     {"HUNGER_THEATER.options.WATCH.title", "坐着当观众"},
                     {"HUNGER_THEATER.options.WATCH.description", "获得 60 金币；失去 5% 最大生命。"},
                     {"HUNGER_THEATER.options.LEAVE.title", "离开"},
@@ -9796,9 +9889,9 @@ namespace Zhiji
                     {"CRIMSON_ALTAR.title", "猩红祭坛"},
                     {"CRIMSON_ALTAR.pages.INITIAL.description", "一座由[gold]血肉[/gold]与金线垒成的祭坛立在走廊尽头。\n坛上摆着半碗还温着的红汤，汤面倒映出一个更红、更[gold]饥饿[/gold]的自己。\n旁边的牌位写着：「献给未来的品牌人格。」"},
                     {"CRIMSON_ALTAR.options.FEED.title", "饮下红汤"},
-                    {"CRIMSON_ALTAR.options.FEED.description", "永久 +8 [gold]自助餐[/gold]；失去 5 点最大生命。"},
+                    {"CRIMSON_ALTAR.options.FEED.description", "下一场战斗开始时获得 8 点[gold]自助餐[/gold]。"},
                     {"CRIMSON_ALTAR.options.FIRE.title", "偷走火种"},
-                    {"CRIMSON_ALTAR.options.FIRE.description", "获得 2 张随机 DOT 卡；[gold]饥饿[/gold] +20。"},
+                    {"CRIMSON_ALTAR.options.FIRE.description", "获得 2 张随机 DOT 卡；下一场战斗开始时 [gold]饥饿[/gold] +20。"},
                     {"CRIMSON_ALTAR.options.LEAVE.title", "离开"},
                     {"CRIMSON_ALTAR.options.LEAVE.description", "回复 10% 最大生命。"},
                     {"CRIMSON_ALTAR.pages.FEED.description", "红汤入喉，像吞下一小段自己。你听见远处有人盖章：「续约成功。」"},
@@ -9821,7 +9914,7 @@ namespace Zhiji
                     {"RED_CRADLE.title", "红神的摇篮"},
                     {"RED_CRADLE.pages.INITIAL.description", "红色射灯下，一间被布置成展厅的房间。中央摆着一张由[gold]血肉[/gold]、金线和合同纸编成的摇篮，正在缓慢[gold]搏动[/gold]。\n穿红西装的经理递来名片：\n「红色品牌经理。我们不做神，我们做神的摇篮。」\n他说红神不是天生的，是「喂养出来的品牌人格」。摇篮会替她记住[gold]饥饿[/gold]、放大搏动，把每一次疼痛转成增长数据。\n吱咿盯着摇篮，像看见一个更舒服、也更危险的自己。"},
                     {"RED_CRADLE.options.LIE.title", "躺进摇篮"},
-                    {"RED_CRADLE.options.LIE.description", "「别担心，第一次孵化都有 KPI。」\n获得遗物【猩红摇篮】；[gold]饥饿[/gold] +30。"},
+                    {"RED_CRADLE.options.LIE.description", "「别担心，第一次孵化都有 KPI。」\n获得遗物【猩红摇篮】；下一场战斗开始时 [gold]饥饿[/gold] +30。"},
                     {"RED_CRADLE.options.TEAR.title", "拆掉摇篮"},
                     {"RED_CRADLE.options.TEAR.description", "「拆得好，材料费从你账上扣。」\n获得 120 金币 + 2 张随机 DOT 基础卡。"},
                     {"RED_CRADLE.options.CONTRACT.title", "问经理要合同"},
@@ -9975,7 +10068,7 @@ namespace Zhiji
                     {"unbound_feast.title", "失控·盛宴"},
                     {"unbound_feast.description", "回复 12 点生命，失去 3 点生命。\n升级：费用 -1。"},
                     {"unbound_roar.title", "失控·咆哮"},
-                    {"unbound_roar.description", "对全体敌人造成 {Damage} 点伤害并施加 2 层[gold]卑贱之物[/gold]；失去 3 点生命。"},
+                    {"unbound_roar.description", "对全体敌人造成 {Damage} 点伤害；你获得 2 层[gold]卑贱之物[/gold]；失去 3 点生命。"},
                     {"multiply_guest.title", "增殖"},
                     {"multiply_guest.description", "若【[gold]血肉[/gold]】在场：其最大生命翻倍（不超过上限），并回复增加的生命（至少 10 点）；你获得 3 点[gold]自助餐[/gold]。\n否则撕下一块血肉（失去 2 点生命）召唤它：生命 = 12 + [gold]自助餐[/gold]/2（上限 50）。\n手牌中的【万灵盛宴】费用 -1。\n升级：费用 -1。"},
                     {"protect_guest.title", "护食"},
@@ -10028,7 +10121,7 @@ namespace Zhiji
                     {"strength_offering.title", "力量献祭"},
                     {"strength_offering.description", "消耗至多3点力量：每点换6[gold]搏动[/gold]与2[gold]自助餐[/gold]，并获得{Block}点格挡。\n没有力量时只获得3搏动。"},
                     {"greedy_search.title", "贪婪翻找"},
-                    {"greedy_search.description", "抽2张牌，每抽到1张获得2点[gold]搏动[/gold]；获得{Block}点格挡。"},
+                    {"greedy_search.description", "抽 2 张牌；获得 2 点[gold]搏动[/gold]，每抽到 1 张再获得 2 点[gold]搏动[/gold]；获得 {Block} 点格挡。"},
                     {"drive.description", "造成{Damage}点伤害，获得{Pulse}点[gold]搏动[/gold]（暴击时 +2）。\n[gold]空放[/gold]：获得{Block}点格挡与{PulseSupport}点搏动。"},
                     {"drive_guard.title", "驱力·援护"},
                     {"drive_guard.description", "获得{Block}点格挡，抽1张牌，获得{Pulse}点[gold]搏动[/gold]。"},
@@ -10075,7 +10168,7 @@ namespace Zhiji
                     {"poise.title", "均势"},
                     {"poise.description", "获得{Block}点格挡，抽 1 张牌。\n攻防计数各 +{Grow}。"},
                     {"harvest.title", "收获"},
-                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6（目标每15层流血再+25%）。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 当前生命/8，回复4生命。\n每击杀一个敌人：额外获得7点[gold]自助餐[/gold]；自助餐加成见【自助餐】。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
+                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 本次失去生命/3（目标每15层流血再+25%）。\n守：获得格挡（本次失去生命 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 本次失去生命/4，回复4生命。\n每次打出额外获得2点[gold]自助餐[/gold]（永久累积，之后每场战斗开始时继承）；每击杀一个敌人额外获得7点。自助餐加成见【自助餐】。\n结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）；持【失控之心】时不会回落。"},
                 };
                 case "characters": return new Dictionary<string, string>
                 {

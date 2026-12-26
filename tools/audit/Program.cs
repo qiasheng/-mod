@@ -585,12 +585,14 @@ class Program
                 if (!ok) { failed++; fails.Add("param:" + typeName + "." + methodName + " <- " + hookName + " missing=" + missing); }
             }
             // 3.3.96（O-79）：内联补丁点 + 裸 harmony.Patch 守卫。
-            inlineSites = Regex.Matches(modEntry, @"(?<!void\s)\bPatchCounted\s*\(").Count;
+            inlineSites = Regex.Matches(modEntry, @"\bPatchCounted\s*\(").Count;
+            // 3.3.98（B-P1）：PatchCounted 返回 bool 后声明本身也会命中；计数只算调用点。
+            if (Regex.IsMatch(modEntry, @"static\s+bool\s+PatchCounted\s*\(")) inlineSites--;
             if (inlineSites == 0) fails.Add("inline:no PatchCounted call sites");
             var countedHelpers = new HashSet<string> { "TryPatch", "TryPatchPrefix", "TryPatchPrefixEx", "TryPatchPostfixRef",
                 "TryPatchPostfixTwo", "TryPatchExact", "TryPatchVoidPrefix", "TryAddFinalizer", "PatchCounted" };
             var spans = new List<Tuple<string, int, int>>();
-            foreach (Match m in Regex.Matches(modEntry, @"static\s+void\s+(\w+)\s*\([^)]*\)\s*\{"))
+            foreach (Match m in Regex.Matches(modEntry, @"static\s+(?:void|bool)\s+(\w+)\s*\([^)]*\)\s*\{"))
             {
                 if (!countedHelpers.Contains(m.Groups[1].Value)) continue;
                 int open = m.Index + m.Length - 1, depth = 0, i = open;
@@ -601,14 +603,16 @@ class Program
                 }
                 spans.Add(Tuple.Create(m.Groups[1].Value, open, i));
             }
-            foreach (Match m in Regex.Matches(modEntry, @"\bharmony\.Patch\s*\("))
+            // 3.3.98（B-P1 #1）：扫描所有 `<实例>.Patch(`（不再只认 harmony.Patch）；
+            // 只有 listed helper 方法体内可调用，其余一律失败（如 TryPatchMapMarker 的 h.Patch 已改走 PatchCounted）。
+            foreach (Match m in Regex.Matches(modEntry, @"\b\w+\.Patch\s*\("))
             {
                 bool inside = false;
                 foreach (var sp in spans) if (m.Index >= sp.Item2 && m.Index <= sp.Item3) { inside = true; break; }
                 if (inside) continue;
                 uncounted++;
                 int line = modEntry.Substring(0, m.Index).Count(ch => ch == '\n') + 1;
-                fails.Add("uncounted:harmony.Patch@line" + line);
+                fails.Add("uncounted:" + m.Value.TrimEnd('(', ' ') + "@line" + line);
             }
             if (uncounted > 0) failed += uncounted;
             // 3.3.96（O-79）：EvGuard 反射契约（与运行时 CheckReflectionContracts 同一口径）。

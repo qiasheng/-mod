@@ -24,6 +24,17 @@ namespace Zhiji
         // current_run.save 并在读档时自动回填；不用额外文件，也不依赖玩家实例内存。
         [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
         public int ZhijiRunFlags { get; set; }
+
+        // 3.3.98（并行审计第三批 A-P0 #1）：事件给的「下一场战斗开始时」资源也要跨存档。
+        // 事件发生在战斗外，AfterSetUpCombat 会把 Hunger/Feast 清零；把待结转值挂在必然存在的
+        // 初始遗物上，读档后开战前再注入。0 值按默认省略，旧档没有这两个字段时自动为 0。
+        [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+        public int ZhijiCarryHunger { get; set; }
+        [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+        public int ZhijiCarryFeast { get; set; }
+        // 3.3.98：收获（Harvest）每次打出永久 +2 自助餐；run 级成长，逐场战斗开始注入。
+        [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+        public int ZhijiFeastGrowth { get; set; }
     }
 
     /// 血色舞台：自助餐增伤+1且无上限；变身后每回合结束失去4生命

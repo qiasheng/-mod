@@ -180,7 +180,12 @@ namespace Zhiji
         public const int StandCap = 20; // 3.3.83：戏服替身上限（HUD 与 AddPulse 共用同一常量）
         public int VileExtraTurns; // 3.3.56：本场战斗已通过卑贱之物获得的额外回合数（上限 2）
         public int SatedTurn = -1; // 3.3.59：饱食之胃本战斗最近一次触发回复的回合号（-1 未触发；逐战斗重置）
+        public int LastHpBefore = -1; // 3.3.98：本次受伤前生命（饱食之胃按实际掉血结算；逐次重置）
         public int DodgeChimeTurn = -1; // 3.3.72：残影风铃本战斗最近一次触发抽牌的回合号（-1 未触发；逐战斗重置）
+        public int StandHungerTurn = -2; // 3.3.98：替身吸收额外 +10 饥饿每回合仅一次（-2=未触发；逐战斗重置）
+        public int CarryHunger;   // 3.3.98：事件奖励的待结转饥饿（开战清零后注入下一场战斗）
+        public int CarryFeast;    // 3.3.98：事件奖励的待结转自助餐（开战清零后注入下一场战斗）
+        public int FeastGrowth;   // 3.3.98：收获的永久自助餐成长（每场战斗开始继承）
         public int DefCount;      // 对自己/空放出牌次数
         public RedForm RForm = RedForm.Balance;   // 当前红神形态（变身时按 Atk/Def 决定）
 
@@ -189,6 +194,19 @@ namespace Zhiji
             Pulse += n;
             if (n > 0) Stand = Math.Min(StandCap, Stand + System.Math.Max(1, n / 2));   // 替身积累减速：随搏动半速增长（消耗搏动时不再增长）
             int gained = Pulse / 4;   // 每 4 点搏动转 1 点饥饿
+            if (gained > 0)
+            {
+                Pulse -= gained * 4;
+                AddHunger(gained);
+            }
+        }
+
+        // 3.3.98（A-P0 #2）：替身消耗返还的搏动只走饥饿转化，不再反过来累积替身。
+        // 旧实现用 AddPulse 返还 10 搏动 → +5 替身，5 层消耗后原样补回，替身永不减少。
+        public void AddPulseNoStand(int n)
+        {
+            Pulse += n;
+            int gained = Pulse / 4;
             if (gained > 0)
             {
                 Pulse -= gained * 4;
@@ -239,6 +257,94 @@ namespace Zhiji
         {
             if (p == null) return new ZhijiState();
             return Map.GetValue(p, _ => new ZhijiState());
+        }
+
+        // 3.3.98（A-P0 #1）：事件奖励的「下一场战斗开始时」饥饿/自助餐。
+        // 事件房在战斗外，AfterSetUpCombat 开战清零；这里先记到状态并同步到初始遗物
+        // FleshStilts 的 SavedProperty，确保事件后保存退出再读档也不会丢失。
+        static FleshStilts CarryCarrier(Player p)
+        {
+            try
+            {
+                if (p == null || p.Relics == null) return null;
+                foreach (var r in p.Relics) if (r is FleshStilts s) return s;
+            }
+            catch { }
+            return null;
+        }
+
+        static void SyncCarryFromRelic(Player p, ZhijiState st)
+        {
+            var c = CarryCarrier(p);
+            if (c == null || st == null) return;
+            if (c.ZhijiCarryHunger > st.CarryHunger) st.CarryHunger = c.ZhijiCarryHunger;
+            if (c.ZhijiCarryFeast > st.CarryFeast) st.CarryFeast = c.ZhijiCarryFeast;
+        }
+
+        public static void QueueEventHunger(Player p, int n)
+        {
+            if (p == null || n <= 0) return;
+            var st = Of(p);
+            SyncCarryFromRelic(p, st);
+            st.CarryHunger += n;
+            var c = CarryCarrier(p);
+            if (c != null) c.ZhijiCarryHunger = st.CarryHunger;
+            ZLog.W("event carry queued hunger=+" + n + " total=" + st.CarryHunger + " saved=" + (c != null));
+        }
+
+        public static void QueueEventFeast(Player p, int n)
+        {
+            if (p == null || n <= 0) return;
+            var st = Of(p);
+            SyncCarryFromRelic(p, st);
+            st.CarryFeast += n;
+            var c = CarryCarrier(p);
+            if (c != null) c.ZhijiCarryFeast = st.CarryFeast;
+            ZLog.W("event carry queued feast=+" + n + " total=" + st.CarryFeast + " saved=" + (c != null));
+        }
+
+        // 开战清零后调用：把上一事件积累的待结转资源注入本场战斗，并一次性清空（含遗物上的存档镜像）。
+        public static void ApplyEventCarry(Player p)
+        {
+            if (p == null) return;
+            var st = Of(p);
+            SyncCarryFromRelic(p, st);
+            int h = st.CarryHunger, f = st.CarryFeast;
+            if (h <= 0 && f <= 0) return;
+            st.CarryHunger = 0;
+            st.CarryFeast = 0;
+            var c = CarryCarrier(p);
+            if (c != null) { c.ZhijiCarryHunger = 0; c.ZhijiCarryFeast = 0; }
+            if (h > 0) st.AddHunger(h);
+            if (f > 0) st.AddFeast(f);
+            ZLog.W("event carry applied hunger=+" + h + " feast=+" + f + " -> hunger=" + st.Hunger + " feast=" + st.Feast);
+        }
+
+        // 3.3.98：收获（Harvest）每次打出永久 +2 自助餐——写入 run 级成长并镜像到初始遗物。
+        public static void AddFeastGrowth(Player p, int n)
+        {
+            if (p == null || n <= 0) return;
+            var st = Of(p);
+            var c = CarryCarrier(p);
+            int cur = st.FeastGrowth;
+            if (c != null && c.ZhijiFeastGrowth > cur) cur = c.ZhijiFeastGrowth;
+            st.FeastGrowth = cur + n;
+            if (c != null) c.ZhijiFeastGrowth = st.FeastGrowth;
+            ZLog.W("feast growth +" + n + " total=" + st.FeastGrowth + " saved=" + (c != null));
+        }
+
+        // 每场战斗开始：继承永久自助餐成长（不清零，区别于事件的一次性 CarryFeast）。
+        public static void ApplyFeastGrowth(Player p)
+        {
+            if (p == null) return;
+            var st = Of(p);
+            var c = CarryCarrier(p);
+            int g = st.FeastGrowth;
+            if (c != null && c.ZhijiFeastGrowth > g) g = c.ZhijiFeastGrowth;
+            if (g <= 0) return;
+            st.FeastGrowth = g;
+            st.AddFeast(g);
+            ZLog.W("feast growth applied +" + g + " -> feast=" + st.Feast);
         }
 
         // 3.3.61：开饭铃对召唤生命的加成（当前血肉统一为 Osty；卡牌召唤与失控自动召唤共用）
@@ -345,7 +451,9 @@ namespace Zhiji
                 st.BleedEchoTurn = -1;
                 st.VileExtraTurns = 0;
                 st.SatedTurn = -1;
+                st.LastHpBefore = -1;
                 st.DodgeChimeTurn = -1;
+                st.StandHungerTurn = -2;
                 // 每场战斗重置「每次战斗一次」的遗物标记
                 try
                 {
