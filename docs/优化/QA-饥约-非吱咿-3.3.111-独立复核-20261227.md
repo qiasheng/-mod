@@ -59,7 +59,10 @@
 1. **`DebugPlayer()` 只返回 ZHIJI**（`ModEntry.cs:6588-6613`：combat state / run state 的 `Players[0]` 必须 `Character.Id.Entry == "ZHIJI"` 才返回）：非吱咿局里 `t:runflags`/`state`/`t:foes`/`t:contract:apply` 以及带 `run=` 的 `t:contract` 都会得到 `t: no player`/`t:runflags no player`（**设计门控，不是 bug**）。非吱咿断言请用：存档 JSON + 日志 + 截图；`t:contract` 在菜单仍可用（prefs 读写），局内只输出 `level=… unlocked=… select=… label=…`（无 run 后缀）。
 2. **软件 env 首次新局预载很慢（CPU 瓶颈，非卡死）**：2 核下 `Preloading 'Common' assets... count=727 vfx=96` 实测 **263,688–321,179 ms**（4.4–5.4 分钟）；`characters=ZHIJI` **232,891 ms**；`characters=IRONCLAD`（`--cpus 6`）**126,249 ms**。首跑（`--cpus 2`）在 240s 时截图仍全黑（390 字节 PNG）、`MapRoom` 未出现而假超时；换 `--cpus 6 --memory 8g` 后 Common+characters 约 2 分钟，MapRoom 正常出现。→ 新局 V3 请用 `--cpus 6` 且 MapRoom 等待 ≥600s；读档（Continue）只预载 111 资产（约 3.7s）不受影响。
 3. **窗口偏移（软件 env 指针硬限 x≤1279,y≤1023）**：选人页吱咿/✓/地图节点/结束回合在右侧 → 先把窗口 `windowmove -620 0`（16:10 时再配合 y 偏移，见 16:10 报告）。
-4. **首跑 `report.txt` 受上述两点污染**：`a54-nonzhiji-3.3.111/report.txt` 是首跑（2 核、240s 超时 + DebugPlayer 命令超时）的记录，其中 `FAIL map_entered` 等 4 条是脚本时序/断言问题；真实结论以 §1/§2 的日志/存档/截图为准。更新版 `tools/v3-nonzhiji.py` 已改为 `--cpus 6`、600s/360s 等待、去掉 DebugPlayer 依赖、加发现 #3 回归断言（在 3.3.111 上应红、3.3.113 修复后应绿）。
+4. **非吱咿局没有 `turn start sync`**（`ZhijiPowers.Sync` 只在 ZHIJI 路径；agent-47 GPU 3.3.113 V3 证实 `game.log` 无该行）：脚本不再等它，改为 `room entered: CombatRoom` + 引擎 `Creating NCombatRoom` + 固定 5s（`combat_room_created` 断言）。
+5. **MapRoom 的 `current_run.save` 是异步落盘的**（agent-47 发现：进入 MapRoom 后立刻读会读不到，随后日志才 `Wrote 39k`）：脚本已改为轮询 ≤30s（15×2s）再读存档 JSON。
+6. **软件 env 截图**：窗口从偏移位置移回 (0,0) 后等 ≥3s 并连拍稳定（1.8s 可截到半帧；3.3.112 16:10 复核同坑）；`04-combat-ironclad.png` 已用 `shot_stable`。
+7. **首跑 `report.txt` 受上述两点污染**：`a54-nonzhiji-3.3.111/report.txt` 是首跑（2 核、240s 超时 + DebugPlayer 命令超时）的记录，其中 `FAIL map_entered` 等 4 条是脚本时序/断言问题；真实结论以 §1/§2 的日志/存档/截图为准。更新版 `tools/v3-nonzhiji.py` 已改为 `--cpus 6`、600s/360s 等待、去掉 DebugPlayer 依赖、加发现 #3 回归断言（在 3.3.111 上应红、3.3.113 修复后应绿）。
 
 ## 4. 本轮新增工具
 

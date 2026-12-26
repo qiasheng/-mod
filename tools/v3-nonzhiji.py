@@ -50,6 +50,25 @@ ERR_KEYS = ("exception", "patch_fail", "zhiji_fail", "cant_add_child",
             "already_has_parent", "ncard_already_freed", "duplicate_card")
 
 
+def shot_stable(qa, name, wait=3.2):
+    """软件 env（llvmpipe 无合成器）：窗口从偏移位置移回 (0,0) 后等 ≥3s 再连拍至大小稳定，
+    避免 1.8s 时截到半帧/重复“战斗开始”（3.3.112 16:10 复核同法）。"""
+    qa.ensure_size()
+    qa.set_window(0, 0)
+    time.sleep(wait)
+    out = qa.ev / name
+    prev = -1
+    for _ in range(4):
+        rc, o = qa.run([qa.testenv / "bin" / "shot.sh", "--session", qa.session, out], timeout=60)
+        size = out.stat().st_size if out.exists() else 0
+        if rc == 0 and size > 150_000 and prev > 0 and abs(size - prev) <= max(40, int(prev * 0.01)):
+            break
+        prev = size
+        time.sleep(1.6)
+    qa.log(f"SHOT {name} ({out.stat().st_size if out.exists() else 0} bytes)")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--testenv", default="")
@@ -149,7 +168,15 @@ def main():
 
         # 4) 局内（DebugPlayer 只返回 ZHIJI → 用存档 JSON + 日志；t:runflags/state/t:foes 在非吱咿局
         #    回 `t: no player` 属门控设计，见脚本头注）
-        saves = list(qa.mod_data.rglob("current_run.save"))
+        # 游戏在进入 MapRoom 后异步写 current_run.save（agent-47 GPU V3 发现：立刻读会读到空）→ 轮询 ≤30s。
+        saves = []
+        for _ in range(15):
+            saves = list(qa.mod_data.rglob("current_run.save"))
+            if saves:
+                break
+            time.sleep(2.0)
+        if not saves:
+            qa.log("  WARN current_run.save not found after 30s poll")
         save_txt = saves[0].read_text(encoding="utf-8", errors="replace") if saves else ""
         if saves:
             try:
@@ -199,9 +226,11 @@ def main():
                 if ln is not None:
                     break
         qa.check("combat_entered", ln is not None, (ln or "")[-160:])
-        ln, _ = qa.wait_log([r"\[zhiji\] turn start sync"], 360, since)
-        qa.check("turn_started", ln is not None, (ln or "")[-160:])
-        time.sleep(4.0)
+        # 非吱咿角色不会打 `turn start sync`（ZhijiPowers.Sync 仅 ZHIJI 路径；agent-47 GPU V3 证实无该行）：
+        # 改为等引擎 `Creating NCombatRoom` 后固定 5s（等战斗开场/卡面加载落定）再取日志与截图。
+        ln2, _ = qa.wait_log([r"Creating NCombatRoom"], 60, since)
+        qa.check("combat_room_created (Creating NCombatRoom)", ln2 is not None, (ln2 or "")[-160:])
+        time.sleep(5.0)
 
         # 6) 首战：无敌人加成/快照；发现 #3 回归（非吱咿不得显示吱咿立绘/隐藏原角色 Spine）
         boosts = qa.grep_lines(r"\[zhiji\] contract enemy hp base=\d+ -> \d+ \(lv=\d+ id=")
@@ -215,7 +244,7 @@ def main():
         hs = qa.grep_lines(r"hid player spine nodes=")
         qa.check("non-Zhiji combat: player spine not hidden (finding #3)", len(hs) == 0,
                  f"count={len(hs)}" + (" | " + hs[-1][-120:] if hs else ""))
-        qa.shot("04-combat-ironclad.png")
+        shot_stable(qa, "04-combat-ironclad.png")
 
         # 7) 异常扫描（整段日志）
         ec = qa.err_counts()
