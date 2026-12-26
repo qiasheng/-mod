@@ -1119,3 +1119,36 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 旧档奖励页/商店/事件里 3.3.86 前获取的 22 张铁甲共享牌保持铁甲卡面（O-74 边界，未迁移）。
 - 事件内卡牌选择器悬停、长局 5+ 条 tips 遮挡、DOT 商店视觉库存、21:9/窄屏（O-64）仍未做，见审计 O-71/O-64。
+
+## 37. 第 33 轮（3.3.90）：自有药水图标 4 张 + 药水栏/悬停窗实拍 + 药水文案格式化修复
+
+**范围**：药水池批次（O-72）。**新增 4 个本地美术文件**（`pkg/zhiji/art` 306→310），未覆盖/修改/删除任何既有美术；新增 `tools/art/make-potion-art.sh`（不 commit 美术产物）；UI 代码改动：`PotionImagePrefix`（药水图标重定向）、`Loc` 的 `potions` 表与 `MechanicTipsForPotion`、`LocTextPrefix`（仅 potions 表放行原生格式化）。**未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs` 或 HUD 布局**；未创建新备份基线（新增文件不影响旧文件回滚；产物已复制一份到 `/home/firefly/zhiji-art-backup/20261224/art/` 作为归档）。
+
+### 37.1 美术资源与来源/许可（本地，不入 git）
+
+| 文件 | 尺寸 | 来源/生成 | 说明 |
+|---|---|---|---|
+| `potion_pulse_dew.png` | 128×128 PNG 透明 | `tools/art/make-potion-art.sh`（ImageMagick 圆角矩形/圆/椭圆基础图元程序化绘制） | 悸动滴露：细长粉红药瓶；粉色高光与左侧反光条 |
+| `potion_bleed_flask.png` | 128×128 PNG 透明 | 同上 | 蚀血瓶：圆肚深红药瓶；红色高光球 + 椭圆反光 |
+| `potion_vile_brew.png` | 128×128 PNG 透明 | 同上 | 卑贱血酿：三角绿药瓶；绿色高光与暗绿轮廓 |
+| `potion_crimson_feast.png` | 128×128 PNG 透明 | 同上 | 猩红圣餐：金环红神圆瓶；金色瓶塞（红/金三竖条）、金环、两点白色高光 |
+- 许可/版权：4 张均由本脚本用基础图元**从零绘制**，不取样/不复制原版或第三方素材，属项目自有美术（随 mod 分发）；脚本头注已写明。重复执行只覆盖这 4 个自身产物；旧文件无覆盖。
+- 大小与显示：游戏 `NPotion` 节点 60×60、`expand_mode=1`/`stretch_mode=5`（等比缩放居中），128×128 源图在药水栏/提示框中显示为 60×60 或按容器缩放；`PotionImagePrefix` 在 `PotionModel.get_Image` 命中 `ZhijiPotion` 时返回 `Art.Get(IconName)`；缺图时记 `potion icon missing` 并回退原路径（本轮 4/4 命中）。`Outline`/`ImagePath`/`LargeImage` 未改（`Outline` 原路径无 `.tres` 时返回 null，无描边需求）。
+- `evidence/r34f-3.3.90-potion/r34f-belt-3potions.png`：药水栏 3 个自有图标（悸动滴露红瓶 / 猩红圣餐金环红瓶 / 卑贱血酿绿瓶），60×60 显示清晰、无缺图/错位/溢出。
+
+### 37.2 实机界面/悬停截图（V3，隔离容器 v0.115.0，1920×1080，真实鼠标 xdotool）
+
+| 截图（`evidence/r34f-3.3.90-potion/`） | 操作 | 观察 | 结论 |
+|---|---|---|---|
+| `r34f-belt-3potions.png` | `t:potiongive` ×3 → 截图 | 药水栏 3 瓶（红/金红/绿）加入头顶药水槽；HUD 4 行与手牌正常 | 通过：图标与药水栏显示正常 |
+| `r34f-tooltip-pulsedew.png` | 鼠标移到第 1 格点击 → 截图 | Drink/Discard 菜单 + 标题「悸动滴露」+ `获得 7 点【搏动】。` + 自定义「搏动」tip（含 4:1 饥饿/替身规则） | 通过：占位符已代入，与卡牌悬停风格一致 |
+| `r34f-tooltip-crimsonfeast.png` | Esc → 点击第 2 格 | 「猩红圣餐」+ `获得 3 层【力量】；若你处于红神形态，再获得 8 点【自助餐】。` + 自助餐自定义 tip + 原生 Strength tip（英文） | 通过：双变量代入正确；中英混排沿用原版原生词条（与卡牌同口径） |
+| `r34f-tooltip-vilebrew.png` | Esc → 点击第 3 格 | 「卑贱血酿」+ `获得 4 层【卑贱之物】。` + 卑贱之物自定义 tip；HUD 同时显示 `卑贱 8（额外回合 0/2）` | 通过：与 HUD 资源联动 |
+| `r34f-tooltip-bleedflask.png` | 用掉卑贱血酿后发蚀血瓶 → 点击第 3 格 | 「蚀血瓶」+ `对一名敌人施加 6 层【流血】。` + 流血自定义 tip；按钮为 Throw/Discard（AnyEnemy） | 通过：目标型药水 UI 正确 |
+| 对照：`evidence/r34b-3.3.90-potion/r34b-potion-popup.png` | 修复前同操作 | 显示 `获得 {Pulse} 点【搏动】。` 字面占位符 | 已由 R38-03 修复并复拍 |
+- 说明：截图均为 1920×1080、默认 16:9 逻辑布局；未改 HUD 字号（药水 tooltip 宽度/换行由游戏原生窗口决定，`搏动` 定义 5 行内完整显示、无溢出/遮挡；`猩红圣餐` 2 个自定义/原生 tip 同屏正常）。
+- 备注：药物 tooltip 中的「Strength」为英文原生标题（游戏当前英文语言），与 O-70 的 Weak/Vulnerable 处理一致；是否改为中文自定义词条仍待用户偏好评估（O-71）。
+
+### 37.3 仍开放
+
+- 真实奖励页/商店/事件抽到 4 瓶的实拍与选取率、PotionLab/图鉴界面（O-76）；真实长局 5+ 条 tips 遮挡、中文/原生英文混排偏好（O-71）；21:9/窄屏（O-64）；能量色/卡框/SFX 身份泄露（O-75）。
