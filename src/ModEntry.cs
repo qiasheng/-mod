@@ -879,7 +879,7 @@ namespace Zhiji
             _hookFailNames.Clear();
             var harmony = new Harmony("zhiji");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "SetUpNewSingleplayer", "RunSetUpPostfix");
-            // 3.3.109（饥约）：开战在场敌人 +4%/级（CombatState.CreateCreature；读档不重建、战中召唤不加）；
+            // 3.3.109（饥约）：开战在场敌人 +4%/级（CombatState.CreateCreature；仅开战建怪阶段，战中召唤不加；读档进战斗会重建并从 base 再各加成一次、非叠加）；
             // 通关解锁 N+1（RunManager.OnEnded 唯一收口）。二者都计入 hooks ok/fail。
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Combat.CombatState", "CreateCreature", "CombatCreateCreaturePostfix");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "OnEnded", "ContractRunEndedPostfix");
@@ -6108,10 +6108,12 @@ namespace Zhiji
 
         // 3.3.40：run 创建瞬间打印牌组，判断旧 15 张牌组是"创建时就有"还是"之后被改写"
         // ===== 3.3.109（饥约）=====
-        // 开战在场敌人最大生命 +4%/级：只在“开战前”的 CreateCreature 上生效。
+        // 开战在场敌人最大生命 +4%/级：只在“开战前”的 CreateCreature 上生效（CombatManager 无 state 时）。
         // 引擎依据：CombatRoom.StartCombat 在 CombatManager.SetUpCombat 之前逐个创建遭遇敌人（_turnState 仍为 null）；
-        // 读档进战斗（ShouldCreateCombat=false）不调用 CreateCreature，但会再次 SetUpCombat → 不会二次加成；
-        // 战中召唤/转阶段（CreatureCmd/PlayerCmd/SurprisePower 等）在 _turnState 非空后创建 → 按规则不加。
+        // 3.3.110 前语义更正（agent-53 引擎复核）：CombatRoom.FromSerializable 用 new CombatRoom(encounter, runState)，
+        // ShouldCreateCombat 默认 true（仅 EventCombatSynchronizer 置 false）→ **读档进战斗会重新 CreateCreature**，
+        // 从 base 各再 +ceil(base×4%×lv) 一次：HP 与读档前相同、非叠加；`contract enemy hp` 日志会再出现一组；
+        // 快照/金币/药水栏不重算。战中召唤/转阶段（CreatureCmd/PlayerCmd/SurprisePower 等）在 _turnState 非空后创建 → 按规则不加。
         public static void CombatCreateCreaturePostfix(
             MegaCrit.Sts2.Core.Combat.CombatState __instance,
             MegaCrit.Sts2.Core.Combat.CombatSide side,
