@@ -390,6 +390,9 @@ class Program
         // ---- 变身演出设置（3.3.93）：三态映射 + 本地偏好往返 + 无编译期 JmcModLib 依赖 ----
         SettingsAudit(errors);
 
+        // ---- 角色动态设置（3.3.94）：三态映射 + 时长/开关纯函数 + 本地偏好往返 ----
+        MotionAudit(errors);
+
         // ---- 重名 ----
         var dup = cardTypes
             .Select(t => { var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t); cardsLoc.TryGetValue(c.Id.Entry.ToLowerInvariant() + ".title", out var title); return (id: c.Id.Entry, title); })
@@ -453,6 +456,41 @@ class Program
         {
             Console.WriteLine("SETTINGS fail " + e.GetBaseException().Message);
             errors.Add("settings-audit-fail");
+        }
+    }
+
+    // 3.3.94（第 37 轮）：角色动态三态「完整 / 精简 / 关闭」静态审计（V1）。
+    // 三态映射必须自洽；MotionMode 默认 0 且能往返 0/1/2；动作时长/待机/收割/骰子/浮字/HUD 的
+    // 纯函数输出必须与文档约定一致（精简动作 ≤0.25s、跳过冲刺/闪白；关闭不播动作；完整=3.3.93 现状）。
+    static void MotionAudit(List<string> errors)
+    {
+        try
+        {
+            var opts = Zhiji.ZhijiSettingsBridge.MotionOptions;
+            string optsStr = string.Join("/", opts);
+            string labels = Zhiji.ZhijiSettingsBridge.MotionLabelOf(0) + "/" + Zhiji.ZhijiSettingsBridge.MotionLabelOf(1) + "/" + Zhiji.ZhijiSettingsBridge.MotionLabelOf(2);
+            string parse = Zhiji.ZhijiSettingsBridge.MotionModeFromLabel("完整") + "/" + Zhiji.ZhijiSettingsBridge.MotionModeFromLabel("精简") + "/" + Zhiji.ZhijiSettingsBridge.MotionModeFromLabel("关闭");
+            bool round = true;
+            int dflt = Zhiji.ZhijiPrefs.MotionMode;
+            for (int m = 0; m <= 2; m++)
+            {
+                Zhiji.ZhijiPrefs.MotionMode = m;
+                if (Zhiji.ZhijiPrefs.MotionMode != m) round = false;
+            }
+            Zhiji.ZhijiPrefs.MotionMode = 0;
+            string p0 = Zhiji.Visuals.MotionPlan(0), p1 = Zhiji.Visuals.MotionPlan(1), p2 = Zhiji.Visuals.MotionPlan(2);
+            string exp0 = "attack=0.55 defend=0.50 dodge=0.45 hit=0.45 lunge=True flash=True idlePaused=False harvest=full dice=full popup=float hud=[]";
+            string exp1 = "attack=0.20 defend=0.20 dodge=0.20 hit=0.20 lunge=False flash=False idlePaused=True harvest=reduced dice=reduced popup=static hud=[角色动态 精简]";
+            string exp2 = "attack=0.00 defend=0.00 dodge=0.00 hit=0.00 lunge=False flash=False idlePaused=True harvest=skip dice=static popup=static hud=[角色动态 关闭]";
+            bool plans = p0 == exp0 && p1 == exp1 && p2 == exp2;
+            bool ok = opts.Length == 3 && optsStr == "完整/精简/关闭" && labels == "完整/精简/关闭" && parse == "0/1/2" && round && dflt == 0 && plans;
+            Console.WriteLine($"MOTION options={optsStr} labels={labels} parse={parse} roundtrip={round} default={dflt} plans={plans} plan0=[{p0}] plan1=[{p1}] plan2=[{p2}] ok={ok}");
+            if (!ok) errors.Add("motion-audit");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("MOTION fail " + e.GetBaseException().Message);
+            errors.Add("motion-audit-fail");
         }
     }
 

@@ -29,6 +29,103 @@ namespace Zhiji
 
         static string RedP(string kind) => (IsUnboundMode() ? "unbound_" : "red_") + kind;
 
+        // ===== 3.3.94：角色动态三态（完整 / 精简 / 关闭）=====
+        // 用户「角色动态优化」专题：把攻击/防御/闪避/受击/待机/收割分镜/骰子/浮字统一到一个开关。
+        // 0=完整（默认，保持 3.3.93 及之前的行为）；1=精简；2=关闭。
+        // 下面的是纯函数（V1 MOTION 段直接断言），运行时方法都用它们，避免文档/实现/测试三处漂移。
+        public const int MotionFull = 0, MotionReduced = 1, MotionOff = 2;
+
+        static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+        static string F2(float v) { return v.ToString("0.00", Inv); }
+
+        public static string MotionName(int motion) { return motion <= 0 ? "full" : (motion == 1 ? "reduced" : "off"); }
+
+        /// <summary>动作 one-shot 时长：完整=原时长；精简=0.20s（≤0.25s）；关闭=0（不播）。</summary>
+        public static float MotionActionSecs(int motion, float fullSecs)
+        {
+            if (motion <= 0) return fullSecs;
+            return motion == 1 ? 0.20f : 0f;
+        }
+        public static bool MotionSkipLunge(int motion) { return motion != 0; }
+        public static bool MotionSkipFlash(int motion) { return motion != 0; }
+        public static bool MotionIdlePaused(int motion) { return motion != 0; }
+        public static string MotionHarvestMode(int motion) { return motion <= 0 ? "full" : (motion == 1 ? "reduced" : "skip"); }
+        public static string MotionDiceMode(int motion) { return motion <= 0 ? "full" : (motion == 1 ? "reduced" : "static"); }
+        public static string MotionPopupMode(int motion) { return motion <= 0 ? "float" : "static"; }
+
+        /// <summary>HUD 上的非默认动态提示（完整不显示，保持 HUD 原样）。</summary>
+        public static string MotionHudHint(int motion)
+        {
+            if (motion == 1) return "    角色动态 精简";
+            if (motion >= 2) return "    角色动态 关闭";
+            return "";
+        }
+
+        /// <summary>实际生效的时长/开关（V1 MOTION 段与 t:motion 共用；由纯函数生成，不读偏好）。</summary>
+        public static string MotionPlan(int motion)
+        {
+            return "attack=" + F2(MotionActionSecs(motion, 0.55f))
+                + " defend=" + F2(MotionActionSecs(motion, 0.50f))
+                + " dodge=" + F2(MotionActionSecs(motion, 0.45f))
+                + " hit=" + F2(MotionActionSecs(motion, 0.45f))
+                + " lunge=" + (!MotionSkipLunge(motion))
+                + " flash=" + (!MotionSkipFlash(motion))
+                + " idlePaused=" + MotionIdlePaused(motion)
+                + " harvest=" + MotionHarvestMode(motion)
+                + " dice=" + MotionDiceMode(motion)
+                + " popup=" + MotionPopupMode(motion)
+                + " hud=[" + MotionHudHint(motion).Trim() + "]";
+        }
+
+        /// <summary>待机动画：完整=循环播放；精简/关闭=暂停在当前帧（变形态/重画立绘后仍由调用方重新应用）。</summary>
+        static void ApplyIdleMotion(Godot.AnimatedSprite2D spr)
+        {
+            try
+            {
+                if (spr == null || !GodotObject.IsInstanceValid(spr) || spr.SpriteFrames == null) return;
+                if (MotionIdlePaused(ZhijiPrefs.MotionMode))
+                {
+                    if (spr.IsPlaying()) spr.Pause();
+                }
+                else if (!spr.IsPlaying())
+                {
+                    spr.Play("default");
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>3.3.94：设置变更即时生效——暂停/恢复已在场的战斗立绘、场景立绘与事件立绘。</summary>
+        public static void OnMotionModeChanged()
+        {
+            try
+            {
+                int m = ZhijiPrefs.MotionMode;
+                int n = 0;
+                try
+                {
+                    ApplyIdleMotion(_overlay);
+                    if (_overlay != null && GodotObject.IsInstanceValid(_overlay)) n++;
+                }
+                catch { }
+                try
+                {
+                    if (_sprite != null && GodotObject.IsInstanceValid(_sprite)) { ApplyIdleMotion(_sprite); n++; }
+                }
+                catch { }
+                for (int i = _sceneSprites.Count - 1; i >= 0; i--)
+                {
+                    var sp = _sceneSprites[i] as Godot.AnimatedSprite2D;
+                    if (sp == null || !GodotObject.IsInstanceValid(sp)) { _sceneSprites.RemoveAt(i); continue; }
+                    ApplyIdleMotion(sp);
+                    n++;
+                }
+                ZLog.W("motion applied mode=" + m + " (" + MotionName(m) + ") sprites=" + n
+                    + " idle=" + (MotionIdlePaused(m) ? "static" : "loop") + " plan=" + MotionPlan(m));
+            }
+            catch (Exception e) { ZLog.W("motion apply fail " + e.Message); }
+        }
+
 
         // 黄金寿衣：幼年立绘换成金色披肩版本（gold_* 帧，缺失则回退 kid_*）
         static string KidPrefix(string prefix)
@@ -394,6 +491,7 @@ namespace Zhiji
                 spr.ZIndex = -2;   // 事件/商店 UI 之下，避免立绘盖住商店页面
                 nc.AddChild(spr);
                 spr.Play("default");
+                ApplyIdleMotion(spr);
                 _sceneSprites.Add(spr);
                 ZLog.W("event char replaced: " + roomName + " size=" + nc.Size.X + "x" + nc.Size.Y);
             }
@@ -431,6 +529,7 @@ namespace Zhiji
                 spr.ZIndex = 20;
                 node.AddChild(spr);
                 spr.Play("default");
+                ApplyIdleMotion(spr);
                 _sceneSprites.Add(spr);
                 ZLog.W("scene character replaced: " + (merchant ? "merchant" : "rest"));
             }
@@ -1051,6 +1150,9 @@ namespace Zhiji
                     animCode = !ZhijiPrefs.AnimOn ? 0 : (ZhijiPrefs.AnimSpeed >= 2 ? 2 : 1);
                 }
                 catch { }
+                // 3.3.94：角色动态三态（完整=0 不显示，保持 HUD 原样；精简=1 / 关闭=2 在第二行末尾提示）
+                int motionCode = 0;
+                try { motionCode = ZhijiPrefs.MotionMode; } catch { }
                 // 3.3.73（W4）：卑贱流资源在 HUD 可见——层数、本场已用额外回合、是否会在回合结束触发。
                 // 放在第二行之后的独立第三行，避免把已经很长的一行继续拉宽；无卑贱层数/额外回合时不显示。
                 int vileStacks = 0;
@@ -1085,6 +1187,7 @@ namespace Zhiji
                     sig = sig * 31 + vileStacks;
                     sig = sig * 31 + z.VileExtraTurns;
                     sig = sig * 31 + animCode;
+                    sig = sig * 31 + motionCode;
                     sig = sig * 31 + maxHpNow;
                     sig = sig * 31 + z.Debt;
                     sig = sig * 31 + (z.GoldShroud ? 1 : 0);
@@ -1105,6 +1208,7 @@ namespace Zhiji
                         + "    闪避 " + dodgeP + "%";
                     if (animCode == 0) textS += "    变身演出 关";
                     else if (animCode == 2) textS += "    变身演出 2x";
+                    textS += MotionHudHint(motionCode);
                     if (vileHint.Length > 0) textS += "\n" + vileHint;
                     _lastStatSig = sig;
                     _lastStatText = textS;
@@ -1186,6 +1290,7 @@ namespace Zhiji
         {
             try
             {
+                if (MotionSkipFlash(ZhijiPrefs.MotionMode)) return;   // 3.3.94：精简/关闭跳过闪白
                 EnsureFx();
                 if (_flashRect == null) return;
                 var tree = Engine.GetMainLoop() as SceneTree;
@@ -1302,6 +1407,10 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.94：角色动态——精简=跳过镜头推拉/暗角/藏手牌（斩击仍保留）；关闭=整段分镜跳过。
+                int motion = ZhijiPrefs.MotionMode;
+                if (motion >= 2) { ZLog.W("harvest cine skipped motion=off"); return; }
+                if (motion == 1) { ZLog.W("harvest cine reduced motion=reduced (no zoom/vignette/hide cards)"); return; }
                 EnsureFx();
                 HidePlayedCards();
                 var n = CreatureNorm(target);
@@ -1317,6 +1426,8 @@ namespace Zhiji
         {
             try
             {
+                int motion = ZhijiPrefs.MotionMode;
+                if (motion >= 2) return;
                 var n = CreatureNorm(target);
                 float ang = -60f + (idx % 4) * 40f;
                 // 外层红光 + 内层白色刀光，形成"斩击"层次
@@ -1324,6 +1435,7 @@ namespace Zhiji
                 SlashBand(n, ang, 1.6f, 14f, new Color(1f, 0.97f, 0.97f, 1f), 0.20f);
                 SlashBand(n, ang + 62f, 1.4f, 34f, new Color(0.9f, 0.1f, 0.1f, 0.65f), 0.24f);
                 SlashBand(n, ang + 62f, 1.4f, 10f, new Color(1f, 1f, 1f, 1f), 0.22f);
+                if (motion == 1) { ZLog.W("harvest hit fx reduced " + idx + " at " + n.X.ToString("0.00") + "," + n.Y.ToString("0.00")); return; }
                 SetZoomPulse(0.75f - idx * 0.1f);
                 var game = MegaCrit.Sts2.Core.Nodes.NGame.Instance;
                 if (game != null)
@@ -1346,8 +1458,17 @@ namespace Zhiji
         {
             try
             {
-                PlayScreenZoomXY(1.9f, 1.0f, _fx0, _f0, 0.5f, 0.55f, 0.40f, 0.02f, 0.98f);
+                int motion = ZhijiPrefs.MotionMode;
                 RestorePlayedCards();
+                if (motion >= 2) { ZLog.W("harvest cine end skipped motion=off"); return; }
+                if (motion == 1)
+                {
+                    SetZoomPulse(0f);
+                    SetZoomVignette(0f);
+                    ZLog.W("harvest cine end reduced motion=reduced");
+                    return;
+                }
+                PlayScreenZoomXY(1.9f, 1.0f, _fx0, _f0, 0.5f, 0.55f, 0.40f, 0.02f, 0.98f);
                 SetZoomPulse(0f);
                 SetZoomVignette(0f);
                 Flash(0.5f, 0.03f, 0.35f);
@@ -1801,6 +1922,7 @@ namespace Zhiji
                 _overlay.Visible = true;
                 _overlayWanted = true;
                 _overlay.Play("default");
+                ApplyIdleMotion(_overlay);
                 ZLog.W("overlay shown red=" + red + " vp=" + vp.X + "x" + vp.Y + " scale=" + _overlay.Scale.X.ToString("0.00") + " pos=" + _overlay.Position.X.ToString("0") + "," + _overlay.Position.Y.ToString("0"));
             }
             catch (Exception e) { ZLog.W("overlay fail " + e.Message); }
@@ -2637,6 +2759,7 @@ void fragment() {
         static int _diceFrame;
         static int _diceFinal;
         static string _diceText;
+        static int _diceMode;   // 3.3.94：本次骰子演出的角色动态模式（0=完整 / 1=精简 / 2=关闭）
 
         // 骰子演出：快速跳动 -> 定格 -> 上浮淡出
         public static void ShowDice(int value, string label)
@@ -2667,12 +2790,29 @@ void fragment() {
                 _diceFinal = value;
                 _diceText = label;
                 _diceFrame = 0;
-                _diceLabel.Text = "?";
                 _diceLabel.Visible = true;
                 _diceLabel.Modulate = new Color(1, 1, 1, 1);
                 _diceLabel.Scale = Vector2.One;
+                int motion = ZhijiPrefs.MotionMode;
+                _diceMode = motion;
+                if (_diceTimer != null) _diceTimer.Stop();
+                if (motion >= 2)
+                {
+                    // 3.3.94 关闭：不滚动、不缩放、不位移，直接显示最终点数并停留 0.6s。
+                    _diceLabel.Text = value + "   " + label;
+                    _diceLabel.Position = new Vector2(vp.X * 0.36f, vp.Y * 0.26f);
+                    _diceTimer.WaitTime = 0.6;
+                    _diceTimer.Start();
+                    ZLog.W("dice ui mode=off static value=" + value);
+                    return;
+                }
+                _diceLabel.Text = "?";
                 _diceLabel.Position = new Vector2(vp.X * 0.44f, vp.Y * 0.26f);
+                // 3.3.94 精简：0.03s × 3 次滚动 + 定格 + 0.12s 淡出（不缩放、不上浮），约 0.42s；
+                // 完整：保持 0.075s × 20 拍 + 0.12s 缩放 + 0.35s 上浮淡出。
+                _diceTimer.WaitTime = motion == 1 ? 0.03 : 0.075;
                 _diceTimer.Start();
+                if (motion == 1) ZLog.W("dice ui mode=reduced value=" + value);
             }
             catch (Exception e) { ZLog.W("dice ui fail " + e.Message); }
         }
@@ -2683,33 +2823,55 @@ void fragment() {
             {
                 var tree = Engine.GetMainLoop() as SceneTree;
                 if (tree == null || _diceLabel == null) return;
+                int mode = _diceMode;
                 _diceFrame++;
-                if (_diceFrame <= 7)
+                if (mode >= 2)
+                {
+                    if (_diceFrame >= 1) { _diceTimer.Stop(); _diceLabel.Visible = false; }
+                    return;
+                }
+                bool full = mode == 0;
+                int spins = full ? 7 : 3;
+                if (_diceFrame <= spins)
                 {
                     var rnd = new Random();
                     _diceLabel.Text = rnd.Next(1, 7).ToString();
-                    var s = 0.9f + (float)rnd.NextDouble() * 0.25f;
-                    _diceLabel.Scale = new Vector2(s, s);
+                    if (full)
+                    {
+                        var s = 0.9f + (float)rnd.NextDouble() * 0.25f;
+                        _diceLabel.Scale = new Vector2(s, s);
+                    }
                     return;
                 }
-                if (_diceFrame == 8)
+                if (_diceFrame == spins + 1)
                 {
                     _diceLabel.Text = _diceFinal + "   " + _diceText;
                     _diceLabel.Position = new Vector2(tree.Root.GetVisibleRect().Size.X * 0.36f,
                                                       tree.Root.GetVisibleRect().Size.Y * 0.26f);
-                    var tw = _diceLabel.CreateTween();
-                    tw.SetParallel(true);
-                    tw.TweenProperty(_diceLabel, "scale", new Vector2(1.25f, 1.25f), 0.12f);
-                    tw.Chain().TweenProperty(_diceLabel, "scale", Vector2.One, 0.12f);
+                    if (full)
+                    {
+                        var tw = _diceLabel.CreateTween();
+                        tw.SetParallel(true);
+                        tw.TweenProperty(_diceLabel, "scale", new Vector2(1.25f, 1.25f), 0.12f);
+                        tw.Chain().TweenProperty(_diceLabel, "scale", Vector2.One, 0.12f);
+                    }
                     return;
                 }
-                if (_diceFrame >= 20)
+                int fadeAt = full ? 20 : 10;
+                if (_diceFrame >= fadeAt)
                 {
                     _diceTimer.Stop();
                     var tw2 = _diceLabel.CreateTween();
                     tw2.SetParallel(true);
-                    tw2.TweenProperty(_diceLabel, "position:y", _diceLabel.Position.Y - 70f, 0.35f);
-                    tw2.TweenProperty(_diceLabel, "modulate:a", 0.0f, 0.35f);
+                    if (full)
+                    {
+                        tw2.TweenProperty(_diceLabel, "position:y", _diceLabel.Position.Y - 70f, 0.35f);
+                        tw2.TweenProperty(_diceLabel, "modulate:a", 0.0f, 0.35f);
+                    }
+                    else
+                    {
+                        tw2.TweenProperty(_diceLabel, "modulate:a", 0.0f, 0.12f);
+                    }
                     tw2.Chain().TweenCallback(Callable.From(() => { try { _diceLabel.Visible = false; } catch { } }));
                 }
             }
@@ -2759,12 +2921,14 @@ void fragment() {
                 if (_red == red && _overlay.SpriteFrames == frames)
                 {
                     if (_overlay.Animation != "default") _overlay.Play("default");
+                    ApplyIdleMotion(_overlay);
                     return;
                 }
                 _red = red;
                 _overlay.SpriteFrames = frames;
                 PlaceOverlay(vp, red);
                 _overlay.Play("default");
+                ApplyIdleMotion(_overlay);
                 ZLog.W("overlay form red=" + red);
             }
             catch (Exception e) { ZLog.W("overlay form fail " + e.Message); }
@@ -2775,6 +2939,7 @@ void fragment() {
         {
             try
             {
+                if (MotionSkipLunge(ZhijiPrefs.MotionMode)) return;   // 3.3.94：精简/关闭跳过前冲
                 if (_overlay == null || !GodotObject.IsInstanceValid(_overlay)) return;
                 var tree = _overlay.GetTree();
                 if (tree == null) return;
@@ -2795,6 +2960,7 @@ void fragment() {
         {
             try
             {
+                if (ZhijiPrefs.MotionMode >= 2) return;   // 3.3.94：关闭角色动态时不播动作帧
                 if (_overlay == null || !GodotObject.IsInstanceValid(_overlay) || !_overlay.Visible) return;
                 var f = Frames(prefix);
                 if (f == null || f.GetFrameCount("default") == 0) return;
@@ -2884,6 +3050,7 @@ void fragment() {
                 _sprite.Position = new Vector2(red ? -300f : -110f, red ? -520f : -230f);
                 parent.AddChild(_sprite);
                 _sprite.Play("default");
+                ApplyIdleMotion(_sprite);
                 ZLog.W("animated sprite spawned red=" + red + " scale=" + _sprite.Scale.X + " pos=" + _sprite.Position.X + "," + _sprite.Position.Y);
                 return true;
             }
@@ -2943,16 +3110,23 @@ void fragment() {
 
         public static void Attack()
         {
+            int motion = ZhijiPrefs.MotionMode;
+            float secs = MotionActionSecs(motion, 0.55f);
+            if (secs <= 0f) { ZLog.W("anim attack skipped motion=off"); return; }
             string p1 = _red ? RedP("attack") : KidPrefix("kid_attack");
             if (Frames(p1) == null || Frames(p1).GetFrameCount("default") == 0) p1 = _red ? RedP("attack") : KidPrefix("kid_skill1");
-            OneShotOverlay(p1, 0.55f);
-            Lunge(_red);
+            OneShotOverlay(p1, secs);
+            if (!MotionSkipLunge(motion)) Lunge(_red);
+            ZLog.W("anim attack motion=" + MotionName(motion) + " secs=" + F2(secs) + " lunge=" + (!MotionSkipLunge(motion)));
         }
 
         public static void Defend()
         {
-            OneShotOverlay(_red ? RedP("defend") : KidPrefix("kid_defend"), 0.5f);
-            ZLog.W("anim defend red=" + _red);
+            int motion = ZhijiPrefs.MotionMode;
+            float secs = MotionActionSecs(motion, 0.5f);
+            if (secs <= 0f) { ZLog.W("anim defend skipped motion=off red=" + _red); return; }
+            OneShotOverlay(_red ? RedP("defend") : KidPrefix("kid_defend"), secs);
+            ZLog.W("anim defend red=" + _red + " motion=" + MotionName(motion) + " secs=" + F2(secs));
         }
 
         static Godot.Label _popLabel;
@@ -2974,6 +3148,7 @@ void fragment() {
                 _popLabel.Visible = true;
                 var vp = _statLayer.GetViewport().GetVisibleRect().Size;
                 _popLabel.Position = new Vector2(vp.X * 0.14f, vp.Y * 0.42f);
+                // 3.3.94：精简/关闭角色动态时浮字静止（信息保留 1.6s，不向上飘）。
                 _popUntil = (float)Godot.Time.GetTicksMsec() / 1000f + 1.6f;
                 // 独立计时器隐藏：不依赖其他刷新循环
                 try
@@ -3003,6 +3178,7 @@ void fragment() {
                 if (_popLabel == null || !GodotObject.IsInstanceValid(_popLabel)) return;
                 if (!_popLabel.Visible) return;
                 if ((float)Godot.Time.GetTicksMsec() / 1000f > _popUntil) { _popLabel.Visible = false; return; }
+                if (MotionPopupMode(ZhijiPrefs.MotionMode) != "float") return;
                 _popLabel.Position += new Vector2(0, -0.6f);
             }
             catch { }
@@ -3012,15 +3188,23 @@ void fragment() {
         {
             try
             {
-                ZLog.W("anim dodge red=" + _red);
+                int motion = ZhijiPrefs.MotionMode;
+                float secs = MotionActionSecs(motion, 0.45f);
+                if (secs <= 0f) { ZLog.W("anim dodge skipped motion=off red=" + _red); return; }
                 if (_red)
                 {
                     var f = Frames(RedP("dodge"));
-                    if (f != null && f.GetFrameCount("default") > 0) { OneShotOverlay(RedP("dodge"), 0.45f); return; }
+                    if (f != null && f.GetFrameCount("default") > 0)
+                    {
+                        OneShotOverlay(RedP("dodge"), secs);
+                        ZLog.W("anim dodge red=True motion=" + MotionName(motion) + " secs=" + F2(secs));
+                        return;
+                    }
                 }
                 var kd = KidPrefix("kid_dodge");
                 var kf = Frames(kd);
-                OneShotOverlay((kf != null && kf.GetFrameCount("default") > 0) ? kd : KidPrefix("kid_defend"), 0.45f);
+                OneShotOverlay((kf != null && kf.GetFrameCount("default") > 0) ? kd : KidPrefix("kid_defend"), secs);
+                ZLog.W("anim dodge red=" + _red + " motion=" + MotionName(motion) + " secs=" + F2(secs));
             }
             catch { }
         }
@@ -3029,11 +3213,15 @@ void fragment() {
         {
             try
             {
-                if (_red) { OneShotOverlay(RedP("hit"), 0.45f); ZLog.W("anim hit red=True"); return; }
+                int motion = ZhijiPrefs.MotionMode;
+                float secs = MotionActionSecs(motion, 0.45f);
+                if (secs <= 0f) { ZLog.W("anim hit skipped motion=off red=" + _red); return; }
+                string mt = " motion=" + MotionName(motion) + " secs=" + F2(secs);
+                if (_red) { OneShotOverlay(RedP("hit"), secs); ZLog.W("anim hit red=True" + mt); return; }
                 string kh = KidPrefix("kid_hit");
                 var f = Frames(kh);
-                if (f != null && f.GetFrameCount("default") > 0) { OneShotOverlay(kh, 0.45f); ZLog.W("anim hit kid"); return; }
-                OneShotOverlay(KidPrefix("kid_defend"), 0.4f); ZLog.W("anim hit kid(fallback)");
+                if (f != null && f.GetFrameCount("default") > 0) { OneShotOverlay(kh, secs); ZLog.W("anim hit kid" + mt); return; }
+                OneShotOverlay(KidPrefix("kid_defend"), MotionActionSecs(motion, 0.4f)); ZLog.W("anim hit kid(fallback)" + mt);
             }
             catch { }
         }
@@ -3049,6 +3237,7 @@ void fragment() {
                 _sprite.Scale = new Vector2(s, s);
                 _sprite.Position = new Vector2(red ? -300f : -110f, red ? -520f : -230f);
                 _sprite.Play("default");
+                ApplyIdleMotion(_sprite);
                 ZLog.W("form switched red=" + red);
             }
             catch (Exception e) { ZLog.W("form switch fail " + e.Message); }
@@ -3058,6 +3247,8 @@ void fragment() {
         {
             try
             {
+                int motion = ZhijiPrefs.MotionMode;
+                if (MotionSkipFlash(motion)) { ZLog.W("flash skipped motion=" + MotionName(motion)); return; }
                 // 变身瞬闪：拉一个白色覆盖层再淡出
                 var tree = Engine.GetMainLoop() as SceneTree;
                 if (tree == null) return;

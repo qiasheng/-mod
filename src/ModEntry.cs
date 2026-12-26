@@ -771,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.93");
+                ZLog.W("entry build 3.3.94");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1206,6 +1206,8 @@ namespace Zhiji
             try { ZhijiPrefs.Load(); } catch { }
             try { ZhijiSettingsBridge.TryInstall(); } catch (Exception eSB) { ZLog.W("settings bridge error " + eSB.Message); }
             ZLog.W("settings bridge state: " + ZhijiSettingsBridge.StatusLine());
+            // 3.3.94：角色动态（完整/精简/关闭）启动状态，便于无头/日志核对。
+            ZLog.W("motion pref: " + ZhijiSettingsBridge.MotionStateLine() + " plan=" + Visuals.MotionPlan(ZhijiPrefs.MotionMode));
             try
             {
                 MegaCrit.Sts2.Core.Runs.RunManager.Instance.RunStarted += st2 =>
@@ -2650,7 +2652,8 @@ namespace Zhiji
                     }
                     catch (Exception ePL) { ZLog.W("t:preloadzhiji fail " + ePL.GetBaseException().Message); }
                 }
-                if (cmd && cmdText.StartsWith("t:"))
+                // 3.3.94：t:motion:* / t:fx:* 由后面的专用块处理，不走通用 t: 分派（否则会多输出一条 "t: unknown motion:1"）。
+                if (cmd && cmdText.StartsWith("t:") && !cmdText.StartsWith("t:motion") && !cmdText.StartsWith("t:fx"))
                 {
                     try
                     {
@@ -5131,6 +5134,41 @@ namespace Zhiji
                     else if (arg == "1" || arg == "on" || arg == "开" || arg == "speed1") ZhijiSettingsBridge.ApplyMode(1, "debug");
                     else if (arg.Length > 0 && arg != "status" && arg != "state") ZLog.W("t:anim unknown arg=" + arg);
                     ZLog.W("t:anim " + ZhijiSettingsBridge.ModeStateLine() + " " + ZhijiSettingsBridge.StatusLine());
+                }
+                if (cmd && cmdText.StartsWith("t:motion:"))
+                {
+                    // 3.3.94：角色动态三态 完整(0)/精简(1)/关闭(2)，与 Jmc 设置、选人页按钮共用同一入口。
+                    var argM = cmdText.Substring(9).Trim().ToLowerInvariant();
+                    try { ZhijiPrefs.Load(); } catch { }
+                    if (argM == "0" || argM == "full" || argM == "完整" || argM == "on") ZhijiSettingsBridge.ApplyMotionMode(0, "debug");
+                    else if (argM == "1" || argM == "reduced" || argM == "reduce" || argM == "精简") ZhijiSettingsBridge.ApplyMotionMode(1, "debug");
+                    else if (argM == "2" || argM == "off" || argM == "关闭" || argM == "关") ZhijiSettingsBridge.ApplyMotionMode(2, "debug");
+                    else if (argM.Length > 0 && argM != "status" && argM != "state") ZLog.W("t:motion unknown arg=" + argM);
+                    ZLog.W("t:motion " + ZhijiSettingsBridge.MotionStateLine() + " plan=" + Visuals.MotionPlan(ZhijiPrefs.MotionMode)
+                        + " " + ZhijiSettingsBridge.StatusLine());
+                }
+                if (cmd && cmdText == "t:motion")
+                {
+                    try { ZhijiPrefs.Load(); } catch { }
+                    ZLog.W("t:motion " + ZhijiSettingsBridge.MotionStateLine() + " plan=" + Visuals.MotionPlan(ZhijiPrefs.MotionMode)
+                        + " " + ZhijiSettingsBridge.StatusLine());
+                }
+                if (cmd && cmdText.StartsWith("t:fx:"))
+                {
+                    // 3.3.94：角色动态行为探针——直接调动作入口，V2 用日志断言各模式真正走的时长/开关。
+                    var kind = cmdText.Substring(5).Trim().ToLowerInvariant();
+                    try
+                    {
+                        try { ZhijiPrefs.Load(); } catch { }
+                        if (kind == "attack") Visuals.Attack();
+                        else if (kind == "defend") Visuals.Defend();
+                        else if (kind == "dodge") Visuals.Dodge();
+                        else if (kind == "hit") Visuals.Hit();
+                        else if (kind == "popup") Visuals.Popup("角色动态探针", new Godot.Color(1f, 0.85f, 0.3f));
+                        else ZLog.W("t:fx unknown kind=" + kind);
+                        ZLog.W("t:fx " + kind + " done");
+                    }
+                    catch (Exception eFx) { ZLog.W("t:fx fail " + eFx.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "t:sumbuff")
                 {

@@ -192,16 +192,22 @@ namespace Zhiji
 
         // 3.3.30：选人页「变身演出」按钮，独立挂在 Root 上（不依赖选人页容器）
         // 3.3.93：三态「开 / 2x / 关」；与 JmcModLib 设置项、t:anim 命令读写同一个 ZhijiPrefs.AnimMode。
+        // 3.3.94：同层再挂「角色动态」按钮（完整 / 精简 / 关闭），读写 ZhijiPrefs.MotionMode，
+        // 与 JmcModLib 设置项、t:motion 命令、HUD「角色动态」提示共用同一个值。
         static Godot.CanvasLayer _animToggleLayer;
         static Godot.Button _animToggleBtn;
+        static Godot.Button _motionToggleBtn;
 
         /// <summary>供设置桥/调试命令同步按钮文案（不创建按钮）。</summary>
         public static void RefreshAnimToggle()
         {
             try
             {
+                ZhijiPrefs.Load();
                 if (_animToggleBtn != null && Godot.GodotObject.IsInstanceValid(_animToggleBtn))
                     _animToggleBtn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
+                if (_motionToggleBtn != null && Godot.GodotObject.IsInstanceValid(_motionToggleBtn))
+                    _motionToggleBtn.Text = "角色动态：" + ZhijiSettingsBridge.MotionLabelOf(ZhijiPrefs.MotionMode);
             }
             catch { }
         }
@@ -227,8 +233,7 @@ namespace Zhiji
                 if (tree == null) return;
                 if (_animToggleLayer != null && Godot.GodotObject.IsInstanceValid(_animToggleLayer))
                 {
-                    if (_animToggleBtn != null && Godot.GodotObject.IsInstanceValid(_animToggleBtn))
-                        _animToggleBtn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
+                    RefreshAnimToggle();
                     _animToggleLayer.Visible = true;
                     return;
                 }
@@ -261,6 +266,31 @@ namespace Zhiji
                     catch { }
                 };
                 ZLog.W("anim toggle created (root layer)");
+
+                // 3.3.94：「角色动态」三态开关（完整 → 精简 → 关闭），与 Jmc「角色动态」下拉同步。
+                var mbtn = new Godot.Button();
+                mbtn.Name = "ZhijiMotionToggle";
+                mbtn.Text = "角色动态：" + ZhijiSettingsBridge.MotionLabelOf(ZhijiPrefs.MotionMode);
+                mbtn.Position = new Vector2(60, 704);
+                mbtn.Size = new Vector2(240, 52);
+                try { mbtn.TooltipText = "左键切换：完整 → 精简 → 关闭；也可在 设置 → 模组设置 中修改（立即生效）"; } catch { }
+                _animToggleLayer.AddChild(mbtn);
+                _motionToggleBtn = mbtn;
+                var mRef = mbtn;
+                mbtn.Pressed += () =>
+                {
+                    try
+                    {
+                        int cur = ZhijiPrefs.MotionMode;
+                        int next = cur >= 2 ? 0 : cur + 1;
+                        ZhijiSettingsBridge.ApplyMotionMode(next, "charselect");
+                        if (Godot.GodotObject.IsInstanceValid(mRef))
+                            mRef.Text = "角色动态：" + ZhijiSettingsBridge.MotionLabelOf(ZhijiPrefs.MotionMode);
+                        ZLog.W("motion toggle clicked mode=" + ZhijiPrefs.MotionMode + " label=" + ZhijiSettingsBridge.MotionLabelOf(ZhijiPrefs.MotionMode));
+                    }
+                    catch { }
+                };
+                ZLog.W("motion toggle created (root layer)");
             }
             catch (Exception e) { ZLog.W("ensure anim toggle fail " + e.Message); }
         }

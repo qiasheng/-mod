@@ -173,6 +173,21 @@ case "${1:-}" in
         run_case anim_2x    "t:anim:2" "t:anim mode=2 animOn=True speed=2" 30
         run_case anim_2xrun "t:anim"   "transform anim done at .* ms=[0-4][0-9]{3} mode=2" 40
         run_case anim_on    "t:anim:1" "t:anim mode=1 animOn=True speed=1" 30
+        # 3.3.94（第 37 轮，O-81）：角色动态三态「完整/精简/关闭」——映射、计划、行为探针与即时生效。
+        # 默认完整=3.3.93 现状；精简动作 0.20s + 跳过冲刺/闪白 + 待机静止；关闭不播动作/分镜/滚动。
+        run_case motion      "t:motion"    "t:motion motion mode=0 label=完整 plan=attack=0\.55 defend=0\.50 dodge=0\.45 hit=0\.45 lunge=True flash=True idlePaused=False harvest=full dice=full popup=float hud=\[\] bridge=JmcModLib registered=True key=吱咿 Zhiji\.zhiji_anim_mode motionKey=吱咿 Zhiji\.zhiji_motion_mode" 30
+        run_case motion_red  "t:motion:1"  "t:motion motion mode=1 label=精简 plan=attack=0\.20 defend=0\.20 dodge=0\.20 hit=0\.20 lunge=False flash=False idlePaused=True harvest=reduced dice=reduced popup=static hud=\[角色动态 精简\]" 30
+        run_case fx_red_attack "t:fx:attack" "anim attack motion=reduced secs=0\.20 lunge=False" 30
+        run_case fx_red_defend "t:fx:defend" "anim defend red=False motion=reduced secs=0\.20" 30
+        run_case fx_red_dodge  "t:fx:dodge"  "anim dodge red=False motion=reduced secs=0\.20" 30
+        run_case fx_red_hit    "t:fx:hit"    "anim hit kid motion=reduced secs=0\.20" 30
+        run_case motion_off  "t:motion:2"  "t:motion motion mode=2 label=关闭 plan=attack=0\.00 defend=0\.00 dodge=0\.00 hit=0\.00 lunge=False flash=False idlePaused=True harvest=skip dice=static popup=static hud=\[角色动态 关闭\]" 30
+        run_case fx_off_attack "t:fx:attack" "anim attack skipped motion=off" 30
+        run_case fx_off_defend "t:fx:defend" "anim defend skipped motion=off red=False" 30
+        run_case fx_off_dodge  "t:fx:dodge"  "anim dodge skipped motion=off red=False" 30
+        run_case fx_off_hit    "t:fx:hit"    "anim hit skipped motion=off red=False" 30
+        run_case motion_full "t:motion:0"  "t:motion motion mode=0 label=完整" 30
+        run_case fx_full_attack "t:fx:attack" "anim attack motion=full secs=0\.55 lunge=True" 30
         run_case rare       "t:rare:200" "t:rare rolls=[0-9]+ rareBefore=.*unbound=(True|False) gated=0 redgod=0" 90
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30

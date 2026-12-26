@@ -23,12 +23,15 @@ namespace Zhiji
     /// 3.3.93：改为三态「开 / 2x / 关」（AnimMode 0/1/2），可由 JmcModLib 模组设置
     /// （ZhijiSettingsBridge）、选人页开关（CharPatches）与 t:anim 调试命令共同读写。
     /// AnimOn/AnimSpeed 保留为兼容字段：旧档只有 animOn/animSpeed 时仍能正确还原。
+    /// 3.3.94：新增「角色动态」（MotionMode 0=完整/1=精简/2=关闭），同一偏好文件与同一设置桥；
+    /// 老档没有 motionMode 时默认 0（完整），行为与 3.3.93 完全一致。
     /// </summary>
     public static class ZhijiPrefs
     {
         const string Path = "user://zhiji_prefs.json";
         public static bool AnimOn = true;     // 变身动画是否播放（由 AnimMode 派生，保留兼容）
         public static int AnimSpeed = 1;      // 1 = 正常，2 = 两倍速（由 AnimMode 派生，保留兼容）
+        public static int MotionMode = 0;     // 3.3.94：角色动态 0=完整（默认）/1=精简/2=关闭
         static bool _loaded;
 
         /// <summary>三态：0=关（完全跳过），1=开（原速），2=2x（两倍速）。</summary>
@@ -97,7 +100,25 @@ namespace Zhiji
                         }
                     }
                 }
-                ZLog.W("prefs loaded mode=" + AnimMode + " animOn=" + AnimOn + " speed=" + AnimSpeed);
+                // 3.3.94：角色动态（0=完整 / 1=精简 / 2=关闭）；老档缺省 0。
+                int iMot = txt.IndexOf("motionMode");
+                if (iMot >= 0)
+                {
+                    int colonM = txt.IndexOf(':', iMot);
+                    if (colonM > 0)
+                    {
+                        var sbMot = new System.Text.StringBuilder();
+                        for (int i = colonM + 1; i < txt.Length; i++)
+                        {
+                            char ch = txt[i];
+                            if (ch >= '0' && ch <= '9') sbMot.Append(ch);
+                            else if (sbMot.Length > 0) break;
+                        }
+                        int vm2;
+                        if (int.TryParse(sbMot.ToString(), out vm2)) MotionMode = vm2 <= 0 ? 0 : (vm2 >= 2 ? 2 : 1);
+                    }
+                }
+                ZLog.W("prefs loaded mode=" + AnimMode + " animOn=" + AnimOn + " speed=" + AnimSpeed + " motion=" + MotionMode);
             }
             catch (Exception e) { ZLog.W("prefs load fail " + e.Message); }
         }
@@ -107,7 +128,7 @@ namespace Zhiji
             try
             {
                 var gp = Godot.ProjectSettings.GlobalizePath(Path);
-                var json = "{\"animMode\":" + AnimMode + ",\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + "}";
+                var json = "{\"animMode\":" + AnimMode + ",\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + ",\"motionMode\":" + MotionMode + "}";
                 System.IO.File.WriteAllText(gp, json);
                 ZLog.W("prefs saved " + json);
             }
