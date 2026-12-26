@@ -96,3 +96,18 @@ python3 tools/audit/orphanloc.py --list                    # 列出每个 events
 在 `src/*.cs` 中除定义行之外统计键字符串字面量出现次数；0 次（不在 `ALLOW`）即孤立，同表重复键也算失败，退出码 1。
 `events` 表没有 cards/relics/powers 那种“按模型 Id 自动查找”的引擎约定；若将来有字符串拼接生成的 key，
 在脚本 `ALLOW` 中显式登记并写明原因。当前 `ALLOW` 为空。
+
+## 饥约（契约）审计（3.3.109 起）
+
+`tools/audit/Program.cs` 新增 `ContractAudit(errors)`（在 `AscensionAudit` 之后调用），输出一行 `CONTRACT`：
+
+```text
+CONTRACT names=[关/1 级 薄餐/2 级 饥肠/3 级 慢宴/4 级 血祭/5 级 无归] flags=0:FFFFF,1:TFFFF,2:TTFFF,3:TTTFF,4:TTTTF,5:TTTTT enemy100=[100/104/108/112/116/120] e252=283 e7=9 selfK=[0.06/0.07/0.035/0.03] red=[5/5/5/4/4/4] gifts=4/3/5:8 conv=5/2/12 bloodRite=14/10/1/0/0/1 revertHeal=19/9/0/0/0 potions=2/1/3/1 g1=[45/90/56/75/18/22/37] g3=[33/67/42/56/13/16/27] d1=[157/78/26/0] d3=[117/58/19/0] fields=True hooks=True consts=True labels=True settings=True eventsLeft=0 eventsCalls=11 ok=True
+```
+
+检查项：纯函数/常量（`ZhijiContract` 名称、各级生效、敌人 `base+ceil(4%*lv)`、`SelfK` 含 2 级有血肉 3.5%、红神抽牌 5/4、赠餐 8/6/10→4/3/5、转化 /2→/4 与 /4→/8、血祭 cost/夹取、回落 heal/aoe、药水栏 −1、事件 `EventGold`/`DinerPoints` 的 0/3 级与 3 级+契约 1 表）；反射检查 `FleshStilts.ZhijiContract`（`[SavedProperty]`）与 `ZhijiPrefs.ContractLevel/ContractUnlocked` 字段、`CombatCreateCreaturePostfix`/`ContractRunEndedPostfix` 方法；`SettingsBridge` 的 `ContractOptions`（6 项）、`ContractModeFromLabel` 往返、`ContractStorageKey`；`Events.cs` 扫描 `AscScale.EventGold(asc` 调用点 11/11、`eventsCalls=11`、`eventsLeft=0`。`HOOKS` 计数：3.3.105/106/107 的 107 + 2 = **109**（`t:hooks ok=128 fail=0 inline=15 contracts=2`）。
+
+```bash
+dotnet run --project tools/audit/zhiji_audit.csproj --no-build | grep CONTRACT
+# CONTRACT … ok=True
+```

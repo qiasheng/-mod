@@ -1476,3 +1476,12 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **V3 16:10（软件 1920×1200，zhs，真实鼠标；`evidence/p2v1610-3.3.108-sw16b/`）**：会话 `p2v1610b`（profile `p2v1610b-profile` ← `p2v1610-base` = `r35reg-profile` + settings language=zhs / aspect_ratio=sixteen_by_ten / window_size=1920x1200；真实鼠标点「继续游戏」(792,690)）；8 张（底图 BLOOD_MIST/DETONATE/BLOOD_FEAST + 升级 BLOOD_FEAST/CHEW/DETONATE/TEAR/SLIT_THROAT）；每张 give/giveup + `t:hand` + mousemove + 新鲜帧检查（hand_diff 0.31–0.63）；**42/42 checks PASS**；16:10 为 1728×1080 居中黑边（与 QA 记录一致），手牌/卡图可读、无缺字、HUD 2 行。
 - **工具**：新增 `tools/v3-art-cards.py`（可重复的卡图 V3 样本：zhs 真实鼠标点「继续游戏」、`give:`/`giveup:` 逐张 + `t:hand` 断言 + mousemove 触发重绘 + **新鲜帧检查**（手牌区像素 diff>0.5% 否则重试）、可选 `--deckview`（`deckadd:` 10 底图 + 点右上牌组图标）/`--reward`（`win`→`endturn`→奖励列表→点卡牌奖励行→选牌页）；GPU 1080p 24 张 122/122、软件 16:10 8 张 42/42 已验证；`--hover` 未验证）。
 - **未做/限制**：P2-5 8 个不透明方底图标（`icon_craving/stage/stilts/stand/feast/hunger/pulse/bleed`）未做（lead：暂不做）；底图共享 2 组 `flesh_rend=coagulate`（sha `747da7c57c2a…`）、`gluttony=hunger_feast`（sha `e89a8491cafd…`）未改（保留同族；下一轮可出差异化候选）；16:10 只拍 8 张手牌（未拍 16:10 牌库/奖励页/全量 24 张）；暗卡新 `_up` 仍偏暗（见上）；**`transform*`/开大动画禁改**。
+
+## 54. 第 51 轮（3.3.109）：选人页第三开关「饥约」+ Jmc 设置第三项「饥约」（UI 增量，无美术文件）
+
+- **范围**：新增选人页第三按钮（Root 层，`(60,768) 240×52`，文本「饥约：关 / 1 级 薄餐 / 2 级 饥肠 / 3 级 慢宴 / 4 级 血祭 / 5 级 无归」；只循环 `0..contractUnlocked`）与 Jmc Mod Settings 第三项（`zhiji_contract_level`，6 选项同上）；与既有 anim/motion 两开关上下对齐（y=640/704/768），`EnsureAnimToggle` 在选中吱咿时创建、切到其它角色隐藏。
+- **无美术文件改动**：`pkg/zhiji/art` 仍 entries=327/pngs=323（3.3.108 的 24 张覆盖后未变）；**`transform*`/开大动画禁改**、未触碰；未新增图标（按钮为纯文本，同 anim/motion 两开关）。
+- **布局/坐标（GPU 1080p zhs 截图实测）**：选人页三按钮自下而上 变身演出：开 / 角色动态：完整 / 饥约：<label>；饥约按钮 y 768–820、中心约 (180,794)（V3 用真实鼠标点 (180,794) 循环验证）；16:10（软件 1920×1200）同一绝对坐标渲染正常（`c56s16` 截图/日志：`press:饥约` 三次 0→1→2→3，`zhiji_prefs.json` `contractLevel:3`）。
+- **Jmc 第三项（GPU 1080p）**：设置 → Mod Settings 页（`settings bridge state: … contractKey=吱咿 Zhiji.zhiji_contract_level contractInstalled=True`；`t:anim:status` 同步输出）；第三行在「角色动态」下方（可能需下滚一屏），V3 截图为 `jmc-02-mod-settings.png` / `jmc-03-mod-settings-scrolled.png`；与 Jmc 1.10.0 注册不依赖（`ContractInstalled` 独立于旧 `Installed`）。
+- **旧档/回退**：`--no-loader`（无 Jmc）下选人页第三开关照常工作（`ApplyContract` 直接写 prefs + 刷新），Jmc 桥 `contractInstalled=False`；`t:contract` 仍可用。
+- **验证**：`docs/优化/审计.md` §1.58；证据 `evidence/c56v-3.3.109-gpu-final2/`、`evidence/c56s16-3.3.109-16x10/`（16:10 选人页截图/开关日志）；V1 `ORPHANLOC` 0（新增 Loc 无孤键）。**未做**：16:10 真新局/出战（软件 env 指针钳制，由 agent-53 独立 QA 覆盖）；Jmc 第三项下拉实际点选改值（V3 只截图默认值 + 开关/`t:contract` 覆盖读写）。
