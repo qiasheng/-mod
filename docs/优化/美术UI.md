@@ -1525,3 +1525,8 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - **本 worker 未改任何美术资源、动画或 UI 文件**：`pkg/zhiji/art` 仍 324 顶层文件（上轮 V1 `ART files=324`）；`transform*`/开大动画未触碰；未运行美术生成脚本；未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`/卡面/立绘/字体/布局。
 - 本轮只改 `tools/oldsave.py`、新增 `tools/oldsave-brace-regress.sh`、`tools/v2.sh` 入口与文档；无玩家可见 UI/数值变化。`--prepare-only` 离线验证通过（证据 `r69-tools-3.3.114/tools-offline.txt`）；容器 V2 待 12-28 08:00 额度重置后跑（见审计 §1.64/交接 §69）。
+
+## 61. 第 57 轮（2026-12-27，Ralph 70，3.3.114 工具批次）：无美术/动画/UI 改动（饥约 V2 门禁缺口工具）
+
+- **本 worker 未改任何美术资源、动画或 UI 文件**：`pkg/zhiji/art` 仍 324 顶层文件；`transform*`/开大动画未触碰；未运行美术生成脚本；未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`/卡面/立绘/字体/布局/药水 UI。
+- 本轮只改 `tools/oldsave.py`（`--potion-slots`）、新增 `tools/v2-wave12.sh`、`tools/v2.sh`（regress `settings` 断言补 `contractKey/contractInstalled`，用于固定门禁观测设置桥而非玩家可见 UI）与文档；无玩家可见 UI/数值变化。离线验证证据 `r70-tools-3.3.114/tools-offline.txt`；容器 V2 待 12-28 08:00 额度重置后跑（见审计 §1.65/交接 §70）。
