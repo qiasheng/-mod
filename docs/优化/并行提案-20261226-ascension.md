@@ -52,3 +52,13 @@
 ## 优先顺序
 
 先 P0，再 P1，最后 P2；若只做一轮，做 P0 的第 7/3 级修补。
+
+---
+
+## 处理状态（3.3.101，第 43 轮，2026-12-26）
+
+**P0 已实施**（提交 `72ef4c9`；未实施 P1「饥约」/P2 同种子）：
+- 第 7 级起 `RewardBiasPostfix` 关闭三处注入（失控 1 槽定向/12% DOT/20%35% 兜底），保留卡池过滤、未失控 scrub、≥2 自有牌保底、稀有上限 1；`t:rare` 增 `asc/inject`；V2 `r54asc7`：`t:rare:400` `rareBefore=16`（asc0 32）、`dotEligible=dotFallback=generalFallback=unboundInjected=0`、`asc=7 inject=False`；持 `UNBOUND_HEART` 后 `unboundInjected=0/unboundDistinct=0`。
+- 第 3 级起 11 处自建事件金币与饭馆换牌 ×0.75（`AscScale.EventGold/DinerPoints`；向下取整与引擎一致）；选项文本写入进阶值；V2 `r54asc3`：茶室 +45→268、摇篮 90→358、教会 75→433、饭馆 +341(base455)→774；`r54asc0` 对照 60/120/100、饭馆 +420。
+- 不新增入口/存档字段：读 `RunState.AscensionLevel`（`AscScale.Of`）；`RunSetUpPostfix` 日志 `asc=N`；`oldsave.py --ascension`；V1 `ASC`；V2 固定回归 180→186。
+- 说明：第 3 级 mod 事件缩放略超原生“敌人与宝箱”表述（提案要求），已把数值写进选项文本；第 7 级保底/稀有上限保留属“卡池过滤”口径。运行态只验 0/3/7 级；引擎项 1/2/4/5/8/9/10 级未另做逐级 V2（可按需要补）。
