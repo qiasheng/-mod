@@ -14,7 +14,7 @@
 | 存档/读档面 | **PASS**：`character_id=CHARACTER.IRONCLAD`、`gold=99`、`relics=[RELIC.BURNING_BLOOD]`（无 FleshStilts）、10 张牌无 ZHIJI_*、全文无 `FleshStilts`/`ZhijiContract`；prefs 仍 5/5 未被改写 | `session/current_run.save`、`session/zhiji_prefs.json` |
 | 选人页 | **PASS**：初始 `SCREEN select IRONCLAD`，未创建吱咿三开关（`anim/contract toggle created` 0 条） | `01-charselect-ironclad.png`、`session/game.log` |
 | 异常 | **PASS**：Exception / patch fail / zhiji fail / Can't add child / already freed / duplicate card 均 0；`patched all hooks ok=128 fail=0 inline=15 contracts=2` | `session/game.log:165` |
-| **发现 #3（P1）** | **FAIL（产品缺陷）**：非吱咿角色进入战斗后，**原角色立绘被隐藏、改显示吱咿幼年立绘**——`overlay shown red=False vp=1920x1080 scale=0.74 pos=374,562` + `hid player spine nodes=74` | `03-combat-ironclad-window0.png`、`session/game.log:367,372` |
+| **发现 #3（P1）** | **3.3.111 FAIL（产品缺陷）→ 3.3.113 已修（agent-47 `0f5e3d0`）→ agent-54 独立复测 PASS（§6，26/26）**：3.3.111 非吱咿进战斗后原角色立绘被隐藏、改显示吱咿幼年立绘（`overlay shown red=False … pos=374,562` + `hid player spine nodes=74`）；3.3.113 同流程 `overlay shown red=` 0 条、`hid player spine nodes=` 0 条、截图为铁甲战士立绘 | 3.3.111：`03-combat-ironclad-window0.png`、`session/game.log:367,372`；3.3.113：`evidence/a54-nonzhiji-3.3.113-final/04-combat-ironclad.png`、`report.txt` |
 | oldsave / 旧 prefs 默认 | 未在本轮重跑（见 §5；agent-53 3.3.111 `wave10 --only prefs,pet` 35/35 已覆盖 prefs；oldsave 由 wave10 3.3.109 证据 + 3.3.113 复跑） | — |
 
 ## 1. 发现 #3（P1，3.3.111 实测；已交 agent-47 在 3.3.113 修）
@@ -69,9 +69,31 @@
 - `tools/v3-nonzhiji.py`：非吱咿角色真实新局 V3（软件 env/真实鼠标；主菜单 `t:contract` 设 prefs 5/5 → 默认 IRONCLAD 真实新局 → 存档 JSON 断言 → 真实首战 → 发现 #3 回归断言 + 错误扫描；`--mod`/`--cpus`/`--memory`/`--keep`）。在 3.3.111 上，发现 #3 相关 2 条应 FAIL（红）；修复后应全 PASS（绿）。
 - 本轮未改 `src/`、版本号、美术、动画；未 push/tag/Release；软件 env 我的会话 `a54nj` 已 stop。
 
+## 6. 3.3.113 修复后独立复测（发现 #3 回归，2026-12-27 04:15）
+
+> 由 agent-47 在 3.3.113 修发现 #3（main `0f5e3d0` + 文档 `cc8886d`；`src/Visuals.cs`：新增 `IsZhijiPlayer`，`SyncOverlayForRoom`/`ShowOverlay`/`UpdateOstySkin` hide-player/`HidePlayerCreature` 四处按 ZHIJI 门控，未改 O-71/结算/遗物详情/动画/美术）。冻结快照 `/home/firefly/zhiji-qa-113-mod`（**dll sha256 `71717eeb50f62b0735c69efcace8bee089ad0d50f8ceca6cf2545c564fd1cc7d`**，`zhiji.json` 3.3.113；main `bin`=`pkg` 同哈希）。环境：私有软件 env `/home/firefly/zhiji-testenv-1610`（1080p、zhs、`--cpus 6`、真实鼠标 + 窗口偏移）、profile 同前（mod-ready 副本 + 菜单 `t:contract:unlock:5`/`t:contract:5`）。
+
+**结果：`evidence/a54-nonzhiji-3.3.113-final/` — 26 PASS / 0 FAIL**（`report.txt`）：
+
+| 断言 | 3.3.111（红测） | 3.3.113（复测） |
+|---|---|---|
+| `overlay shown red=` 行数 | 1（`pos=374,562`） | **0** ✓ |
+| `hid player spine nodes=` 行数 | 1（`nodes=74`） | **0** ✓ |
+| 战斗画面立绘 | 吱咿幼年（铁甲被隐藏） | **铁甲战士**（`04-combat-ironclad.png`：80/80、金 99、3 药水、10 张铁甲牌；Nibbit 42/42 无加成） ✓ |
+| `contract snapshot` / `contract enemy hp` | 0 / 0 | 0 / 0 ✓（门控仍正确） |
+| 存档（post-combat 20,028 B） | IRONCLAD / 无 ZHIJI_*/无 FleshStilts | **character_id=CHARACTER.IRONCLAD、gold=99、relics 仅 BURNING_BLOOD、10 张铁甲牌无 ZHIJI_*、无 FleshStilts/ZhijiContract** ✓ |
+| prefs / 异常 | 5/5；0 | 5/5；exception/patch fail/zhiji fail/cant add child/freed/duplicate = **0** ✓ |
+
+- **首跑 `a54-nonzhiji-3.3.113/`**：25 PASS / 1 FAIL，唯一 FAIL 为 `save present`（MapRoom 后立即读，30s 轮询内 `current_run.save` 尚未落盘——脚本时序问题，非产品；随后存档检查全 PASS、P1 四条关键断言均 PASS）。已修脚本：MapRoom 轮询 ≤90s；若仍未落盘不判 FAIL、延迟到战斗后 §8 轮询 ≤60s 再断言（本次即在 post-combat 找到 20,028 字节存档）。高负载（load≈26）下软件 env 首次新局预载约 5 分钟，`current_run.save` 在 MapRoom 后 90s 仍未写、进战斗后才落盘——所以“战斗后读存档”更稳。
+- 截图时点：`04-combat-ironclad.png` 仍带「战斗开始」横幅（非吱咿无 `turn start sync`，脚本等 `Creating NCombatRoom`+5s；高负载下开场动画未播完），但铁甲立绘/血条/手牌/金币/药水清晰可辨；首轮 3.3.111 的 `03-combat-ironclad-window0.png` 同状态可对照（当时是吱咿幼年）。
+- 商店：未实测（非吱咿 `DebugPlayer()` 返回 null，调试跳房命令不生效；首层无商人节点，真实走到商人层成本高）。`SyncOverlayForRoom` 的 Shop/Merchant 分支与战斗同属非 ZHIJI 早退门控（`0f5e3d0`），为代码级覆盖；地图已实测（`02-map-ironclad.png`：铁甲 80/80、金 99、3 药水、无吱咿 HUD/立绘）。
+- 交叉印证：agent-47 GPU 证据 `r62nj-3.3.113/`（24/26，2 脚本失败）、`r62nj2-3.3.113-fixed/`、`r62nv1-final-3.3.113/`、`r62reg7`（204/204）；与本节独立软件 env 复跑结论一致。
+- 3.3.111 红测证据保留（`a54-nonzhiji-3.3.111/`）；本报告未改 `src/`/版本/美术，未 push/tag/Release；复测会话 `a54nj3`、首跑 `a54nj2` 均已 stop。
+
 ## 5. 未做 / 待复验
 
-- **3.3.113 修复后复测**（agent-47 修发现 #3 后）：战斗/商店/地图保留铁甲（或其它原版角色）立绘、无 `overlay shown`/`hid player spine`、原生角色 UI 正常；本报告与 3.3.111 证据保留。
+- 3.3.113 修复后复测：**已完成**（见 §6；26/26 PASS，发现 #3 关闭）。
+- 3.3.113 之后的轮次：如对 `SyncOverlayForRoom` 的商店分支有疑，可在有真实商人节点时补一张非吱咿商店截图（可选，不阻塞）。
 - oldsave / 旧 prefs 默认独立复跑（`tools/v2-wave10.sh --only prefs,oldsave`）：本轮未重跑；3.3.111 的 prefs 5/5 已由 agent-53 3.3.111 `wave10 --only prefs,pet`（35/35）覆盖；oldsave 由 3.3.109 证据与 agent-51 的 3.3.112/3.3.113 全量门禁覆盖。
 - 16:10 真实新局（0/3/5）与 0 级 HUD 对比：**已完成**，见 `docs/优化/QA-饥约-16x10-3.3.112-独立复核-20261227.md`（3.3.112 冻结 dll `655cf1ac` 干净重跑 95/95 PASS；3.3.111 lv0 16:10 HUD 白字掩码 xor=1 ≤30 逐像素一致；3.3.112 16:10 返回箭头 (75,890) 不触发开关）。
 - 3.3.113（agent-47）修复发现 #3 后的非吱咿复测：待提交后进行（用同一 `tools/v3-nonzhiji.py`，断言无 `overlay shown red=` / `hid player spine nodes=`、战斗/商店/地图保留铁甲立绘；本报告在 3.3.111 的证据保留作红测）。

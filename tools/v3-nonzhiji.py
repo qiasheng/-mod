@@ -168,17 +168,20 @@ def main():
 
         # 4) 局内（DebugPlayer 只返回 ZHIJI → 用存档 JSON + 日志；t:runflags/state/t:foes 在非吱咿局
         #    回 `t: no player` 属门控设计，见脚本头注）
-        # 游戏在进入 MapRoom 后异步写 current_run.save（agent-47 GPU V3 发现：立刻读会读到空）→ 轮询 ≤30s。
+        # 游戏在进入 MapRoom 后异步写 current_run.save（agent-47 GPU V3 发现；软件 env 慢时 30s 仍不够，
+        # agent-47/本脚本 3.3.113 首跑均遇到）→ 轮询 ≤90s；若仍未落盘不在此判 FAIL，延迟到战斗后
+        # §8 的 60s 轮询再断言（那张存档已足够验证 character/gold/relics/deck/无 ZHIJI_*）。
         saves = []
-        for _ in range(15):
+        for _ in range(45):
             saves = list(qa.mod_data.rglob("current_run.save"))
             if saves:
                 break
             time.sleep(2.0)
         if not saves:
-            qa.log("  WARN current_run.save not found after 30s poll")
-        save_txt = saves[0].read_text(encoding="utf-8", errors="replace") if saves else ""
+            qa.log("  WARN map current_run.save not written within 90s; defer save assertions to post-combat poll")
         if saves:
+            save_txt = saves[0].read_text(encoding="utf-8", errors="replace")
+            qa.log(f"  map current_run.save present ({saves[0].stat().st_size} bytes)")
             try:
                 sd = json.loads(save_txt)
                 pl0 = (sd.get("players") or [{}])[0]
@@ -201,8 +204,6 @@ def main():
                          "clean" if ("FleshStilts" not in save_txt and "ZhijiContract" not in save_txt) else "found zhiji field")
             except Exception as e:
                 qa.check("save JSON parse", False, str(e))
-        else:
-            qa.check("save present", False, "no current_run.save in profile")
         con_ln, _ = qa.cmd("t:contract", r"\[zhiji\] t:contract level=5 unlocked=5 select=5 label=5 级 无归", 30)
         qa.check("in-run t:contract still 5/5, no run= (DebugPlayer null for non-Zhiji)",
                  con_ln is not None and "run=" not in (con_ln or ""), (con_ln or "")[-200:])
@@ -252,9 +253,15 @@ def main():
         clean = all(ec.get(k, 0) == 0 for k in ERR_KEYS)
         qa.check("no exception/patch/zhiji fail/card node errors", clean, json.dumps(ec))
 
-        # 8) 落盘检查：铁甲档无吱咿痕迹；prefs 未被解锁/改写
-        saves = list(qa.mod_data.rglob("current_run.save"))
+        # 8) 落盘检查：铁甲档无吱咿痕迹；prefs 未被解锁/改写（save 异步落盘，轮询 ≤60s 再断言）
+        saves = []
+        for _ in range(30):
+            saves = list(qa.mod_data.rglob("current_run.save"))
+            if saves:
+                break
+            time.sleep(2.0)
         if saves:
+            qa.check("save present (post-combat poll 60s)", True, f"{saves[0].stat().st_size} bytes")
             try:
                 txt = saves[0].read_text(encoding="utf-8", errors="replace")
                 qa.check("save character is IRONCLAD", "IRONCLAD" in txt, f"size={len(txt)}")
@@ -265,7 +272,7 @@ def main():
             except Exception as e:
                 qa.check("save checks", False, str(e))
         else:
-            qa.check("save present", False, "no current_run.save in profile")
+            qa.check("save present (post-combat poll 60s)", False, "no current_run.save in profile")
         try:
             pf2 = json.loads((qa.mod_data / "zhiji_prefs.json").read_text(encoding="utf-8"))
             qa.check("prefs unchanged after run (5/5)", pf2.get("contractLevel") == 5 and pf2.get("contractUnlocked") == 5,
