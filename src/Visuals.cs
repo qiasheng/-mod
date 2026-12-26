@@ -1429,7 +1429,10 @@ namespace Zhiji
                 SlashBand(n, ang + 62f, 1.4f, 34f, new Color(0.9f, 0.1f, 0.1f, 0.65f), 0.24f);
                 SlashBand(n, ang + 62f, 1.4f, 10f, new Color(1f, 1f, 1f, 1f), 0.22f);
                 if (motion == 1) { ZLog.W("harvest hit fx reduced " + idx + " at " + n.X.ToString("0.00") + "," + n.Y.ToString("0.00")); return; }
-                SetZoomPulse(0.75f - idx * 0.1f);
+                // 3.3.99（A-P1 #8）：均形态收获 4 轮 × 多敌时 idx 可到 15（旧 3 轮也已能到 11），
+                // 原式 `0.75 - 0.1*idx` 会变负；shader 的 pulse 是 mix 系数，负值会反向推色。
+                // 钳到 0：多段连击后段不再溢色/发暗，不影响 1~5 段的既有观感。
+                SetZoomPulse(Math.Max(0f, 0.75f - idx * 0.1f));
                 var game = MegaCrit.Sts2.Core.Nodes.NGame.Instance;
                 if (game != null)
                 {

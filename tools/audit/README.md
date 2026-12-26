@@ -9,12 +9,12 @@
 - **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
 - **遗物图标互审（3.3.64 起）**：`RELICART` 行——对每个 `RelicModel` 调用运行时 `CharPatches.RelicIconKey`，检查映射 key 的本地小图是否存在、是否有 `_big` 大图（没有 `_big` 时详情页回退小图）；`missing` 是真正缺图。
 - **药水（3.3.90 起）**：`POTION` 行——`Build("potions")` 的 title/description 齐全、描述 `{占位符}` ⊆ `DynamicVars.Keys`、`ZhijiPotion.IconName` 对应本地 `potion_*.png` 存在、`ZhijiPotionPool` 类型存在、标题不重复；当前 `POTION potions=4 missingTitle=0 missingDesc=0 missingVar=0 iconsMissing=0 poolType=True rarities=Common:2,Rare:1,Uncommon:1`（池成员/选项/随机生成由 V2 `t:potion` 验证）。
-- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 27 个的 Loc 描述缺失；`potions` 表由 POTION 段单列。当前 `LOC entries=228 inline=0 notes=100 tips=135 keywords=16 tipsBad=0`（3.3.98 收获卡面新增【失控】引用 → tips +1）。
+- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 27 个的 Loc 描述缺失；`potions` 表由 POTION 段单列。当前 `LOC entries=228 inline=0 notes=100 tips=136 keywords=16 tipsBad=0`（3.3.99 均形态【收获】描述新增「攻防计数之和」→ 收获多命中【攻防计数】词条；3.3.98 新增【失控】引用为 tips 135）。
 - **ID 冲突（3.3.66 起；3.3.90 加药水）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel`/`PotionModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 106 卡/31 遗物/27 能力/4 药水比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322 potions=69），`conflicts=0` 为通过。
 - **Harmony 钩子参数名漂移（3.3.92 起；红队 P1；3.3.96 O-79 收尾）**：`HOOKS` 行——扫描 `src/ModEntry.cs` 里所有 `TryPatch*`
   注册（含 `cm` 局部变量与 `DinerEvent.Hijacked` 等事件常量解析），反射目标方法与 `ZhijiPatcher` 里的钩子方法，
   要求钩子的每个非特殊参数（不以 `__`/`___` 开头）都能在目标方法（或任一重载）的参数名中找到；当前
-  `HOOKS regs=106 resolved=106 hooks=106 failed=0 skipped=0 inline=11 contracts=2 uncounted=0`（3.3.98 起地图标记/主菜单也走 `PatchCounted`）。v0.115.0 的 `SelectCharacter` 删掉
+  `HOOKS regs=106 resolved=106 hooks=106 failed=0 skipped=0 inline=11 contracts=2 uncounted=0`（3.3.98 起地图标记/主菜单也走 `PatchCounted`；3.3.99 未新增补丁）。v0.115.0 的 `SelectCharacter` 删掉
   `characterModel` 参数后旧钩子正是因此静默失效。
   - `inline=`：`PatchCounted(` 调用点数（3.3.96 起内联/动态 `harmony.Patch` 统一入口；运行时每个实际 patch 计入启动 `hooks ok/fail`，3.3.98 为 11 个调用点 → 15 个实际 patch；动态发现循环另有期望命中数，不足会 `HookFail`）。
   - `contracts=`：反射契约数（`EventModel.SetEventFinished(LocString)`、`SetEventState(LocString, IEnumerable<EventOption>)`；运行时 `CheckReflectionContracts` 同口径，计入 `hooks`）。

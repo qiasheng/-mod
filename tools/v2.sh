@@ -190,9 +190,16 @@ case "${1:-}" in
         run_case fx_off_hit    "t:fx:hit"    "anim hit skipped motion=off red=False" 30
         run_case motion_full "t:motion:0"  "t:motion motion mode=0 label=完整" 30
         run_case fx_full_attack "t:fx:attack" "anim attack motion=full secs=0\.55 lunge=True" 30
-        run_case rare       "t:rare:200" "t:rare rolls=[0-9]+ rareBefore=.*unbound=(True|False) gated=0 redgod=0" 90
+        # 3.3.99（A-P1 #7）：非 DOT 玩家在「奖励缺 DOT」时才会掷 12% 兜底（旧实现几乎永不触发），
+        # 且注入后有 1 张稀有上限不变式（maxBefore/maxAfter=1）；dotLists/dotEligible/dotFallback 直接观测。
+        run_case rare       "t:rare:200" "t:rare rolls=200 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=[0-9]+ rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL," 90
         # 3.3.95（红队 P1 #9）：FilterThroughEpochs 输出（奖励池 95 = 106 - 9 红神 - 2 特殊；无 null；三档齐全）
         run_case poolreward "t:rare:20"  "pool reward filter in=106 out=95 skippedNull=0 redGod=9 special=2 rarities=ok" 90
+        # 3.3.99（A-P1 #7）：t:rbforce 强制 12% DOT 兜底命中——缺 DOT 的奖励全部被注入 DOT（dotLists=500），
+        # 已有稀有时过滤稀有候选（rareGuarded>0），全程 maxBefore=1 无第二张稀有。500 次降低无碰撞概率。
+        run_case rbforce_on  "t:rbforce"     "t:rbforce on=True" 30
+        run_case rare_forced "t:rare:500"    "t:rare rolls=500 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=500 dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[1-9][0-9]* generalFallback=[0-9]+ unboundPool=24 unboundInjected=0" 120
+        run_case rbforce_off "t:rbforce:off" "t:rbforce on=False" 30
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
         # 3.3.95（红队 P1 #5）：基础牌【打击】【防御】只计攻防、不发空放奖励（旧实现不调用 CountUse）。
@@ -214,7 +221,8 @@ case "${1:-}" in
         run_case desc_rend     "desc:FLESH_REND"  "desc FLESH_REND up=.*vars=\[Damage\] text=.*自助餐加成.*两段.*目标每 15 层流血再 \+25%" 30
         run_case desc_balance  "desc:BALANCE_BLADE" "desc BALANCE_BLADE up=.*vars=\[Damage\] text=.*自助餐加成.*攻防计数之和" 30
         run_case desc_lancepop "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\] text=.*力量×2）×骰点倍率" 30
-        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*本次失去生命/3（目标每15层流血再\+25%）.*每次打出额外获得2点.*永久累积.*持【失控之心】时不会回落" 30
+        # 3.3.99（A-P1 #8）：均形态收获改 4 轮 + 每段含攻防计数之和；卡面与公式同步断言
+        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*本次失去生命/3（目标每15层流血再\+25%）.*均：全体4轮，每段 2/3×12×骰点 \+ 自助餐加成/2 \+ 本次失去生命/4 \+ 攻防计数之和.*每次打出额外获得2点.*永久累积.*持【失控之心】时不会回落" 30
         run_case desc_poise "desc:POISE" "desc POISE up=.*vars=\[Block,Grow\]" 30
         run_case desc_blade "desc:BALANCE_BLADE" "每打出一次，攻防计数各 \+1" 30
         run_case desc_rain  "desc:BLOOD_RAIN" "desc BLOOD_RAIN up=.*vars=\[Bleed\]" 30

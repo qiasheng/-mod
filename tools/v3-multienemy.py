@@ -10,11 +10,16 @@
      - 强制闪避 + 2×`DODGE_RETORT`（6 层）+ 4×`hurt:10`：验证影返每次 6 点、目标均来自存活敌人、
        残影风铃同一回合只抽 1 张（4 次闪避只出现 1 次 `afterimage chime draw`）。
 
-  B. `t:enc:EXOSKELETONS_NORMAL@7`（4 敌，初始 incoming=19 左右）
+   B. `t:enc:EXOSKELETONS_NORMAL@7`（4 敌，初始 incoming=19 左右）
      - `t:forcedodge:never` 排除概率闪避；8 层卑贱 + `VILE_BULWARK`（1 费）：卡面 9 格挡 + 空放自身
-       5 格挡 = 14，记录 4 敌群体总伤/格挡消耗/替身/饱食之胃/饥饿/高跷回复与期末 HP 账本；
+       2 格挡（3.3.98 起空放 = 1+费用）= 11，记录 4 敌群体总伤/格挡消耗/替身/饱食之胃/饥饿/高跷回复与期末 HP 账本；
      - 新回合强制闪避 + 2×`DODGE_RETORT` + 结束回合：验证真实群攻下风铃仅第 1 次闪避抽牌、
        每次受击各触发一次影返（4 敌 3 次攻击 → 3 次闪避/3 次影返/1 次抽牌）。
+
+  C. `t:enc:SLIMES_WEAK@1`（3 敌，高血量不会死；3.3.99 / 第 41 轮，A-P1 #8）
+     - `balance` 预设（1/1 计数 + CHILDHOOD_END）→ 真实打出童年终结进入红神·均形态 →
+       `harvest` 发放【收获】→ 真实打出：验证 4 轮 × 3 敌的 AoE（12 次 `harvest hit fx`、
+       3 个史莱姆 HP 全部下降、`harvest balance per=... rounds=4` 公式日志、每段含 grow=atk+def）。
 
 为什么加调试入口：
   - `t:enc:<ENCOUNTER>[@seed]` 镜像游戏控制台 `fight`（ENCOUNTER ModelId → ModelDb.GetById →
@@ -444,11 +449,12 @@ def main():
         sess.log(f"after VILE_BULWARK: {fmt_state(stB1)} incoming={foesB1['incoming']}")
         summary.append(f"EXOS after VILE_BULWARK(8 vile): {stB1['line']} incoming={foesB1['incoming']}")
         summary.append("EXOS after VILE_BULWARK foes: " + fmt_foes(foesB1))
-        check("vile8_block14", stB1["block"] == 14, f"block={stB1['block']} expect 14 (卡9+空放5)")
+        # 3.3.98（复核 A-P1 #4）：空放奖励由 3+2×费用 改为 1+费用；1 费 VILE_BULWARK 空放只 +2 挡（不再是 +5）
+        check("vile8_block11", stB1["block"] == 11, f"block={stB1['block']} expect 11 (卡9+空放2)")
         check("vile_layers_unchanged", vile_after == 8, f"vile={vile_after}")
         sess.shot("B-exos-bulwark.png")
 
-        # 结束回合：4 敌群体伤害（块 14）→ 记录替身/饱食/饥饿/高跷/HP
+        # 结束回合：4 敌群体伤害（块 11）→ 记录替身/饱食/饥饿/高跷/HP
         offB = sess.log_count()
         ok, _ = sess.cmd("endturn", "debug endturn invoked", 20)
         if not ok:
@@ -514,6 +520,71 @@ def main():
         check("chime_once_group_attack", len(chimeC) == 1, f"chime_draws={len(chimeC)}")
         sess.shot("B-exos-group-dodge.png")
         summary.append("EXOS after group dodge: enemies=" + fmt_foes(sess.get_foes()))
+
+        # ================= C. SLIMES_WEAK（3 敌）：均形态收获 AoE（4 轮 × 全员） =================
+        sess.log("=== C. t:enc:SLIMES_WEAK@1 + 均形态 HARVEST")
+        ok, out = sess.cmd("t:enc:SLIMES_WEAK@1", "t:enc done SLIMES_WEAK", 150)
+        if not ok:
+            raise RuntimeError("t:enc:SLIMES_WEAK (C) failed")
+        stC0, handC0 = sess.wait_combat_ready(expected_n=3)
+        foesC0 = sess.get_foes()
+        sess.log("C SLIMES ready: " + fmt_state(stC0) + " hand=" + ",".join(c for c, _ in handC0))
+        sess.log("C SLIMES foes: " + foesC0["raw"])
+        summary.append("C SLIMES ready: " + stC0["line"])
+        summary.append("C SLIMES foes before: " + fmt_foes(foesC0))
+        check("c_slimes_enter_3", foesC0["n"] == 3, f"n={foesC0['n']}")
+        # 预设均形态计数 1/1（hunger=100 + 自动发 CHILDHOOD_END）；先确保形态为 Normal 才会发牌
+        ok, _ = sess.cmd("normal", "debug normal form=Normal", 30)
+        if not ok:
+            raise RuntimeError("preset normal failed")
+        ok, out = sess.cmd("balance", "form preset balance", 30)
+        if not ok:
+            raise RuntimeError("preset balance failed")
+        off_ev = sess.log_count()
+        ok, out = sess.cmd("play:CHILDHOOD_END", r"cpldone CHILDHOOD_END ", 120)
+        if not ok:
+            raise RuntimeError("play CHILDHOOD_END failed")
+        hit = sess.wait_log_from(off_ev, r"reddraw done:", 60)
+        sess.log("C reddraw: " + (hit or "TIMEOUT"))
+        stC1 = sess.get_state()
+        sess.log("C after evolve: " + stC1["line"])
+        check("c_form_balance", stC1["form"] == "RedGod" and stC1["atk"] == 1 and stC1["def"] == 1,
+              f"form={stC1['form']} atk={stC1['atk']} def={stC1['def']}")
+        ok, out = sess.cmd("harvest", "granted HARVEST reap=100", 30)
+        if not ok:
+            raise RuntimeError("grant HARVEST failed")
+        time.sleep(0.6)
+        offH = sess.log_count()
+        ok, out = sess.cmd("play:HARVEST", r"cpldone HARVEST ", 150)
+        if not ok:
+            raise RuntimeError("play HARVEST (C) failed")
+        foesC1 = sess.get_foes()
+        stC2 = sess.get_state()
+        linesC = sess.lines_from(offH)
+        hitfx = [ln for ln in linesC if "harvest hit fx" in ln]
+        bal_line = next((ln for ln in linesC if "harvest balance per=" in ln), "")
+        sess.log(f"C after HARVEST: {fmt_state(stC2)} hitfx={len(hitfx)}")
+        sess.log("C HARVEST formula: " + bal_line)
+        summary.append("C after HARVEST: " + stC2["line"])
+        summary.append("C HARVEST formula: " + bal_line)
+        summary.append("C SLIMES foes after: " + fmt_foes(foesC1))
+        deltas = [a["hp"] - b["hp"] for a, b in zip(foesC0["enemies"], foesC1["enemies"])]
+        sess.log("C AoE hp deltas=" + str(deltas))
+        summary.append("C AoE hp deltas=" + str(deltas) + " hitfx=" + str(len(hitfx)))
+        check("c_balance_harvest_aoe_all3", len(deltas) == 3 and all(d > 0 for d in deltas),
+              f"deltas={deltas} (expect all > 0)")
+        check("c_balance_harvest_4rounds_x3", len(hitfx) == 12,
+              f"hitfx={len(hitfx)} expect 12 (4 rounds x 3 enemies)")
+        mb = re.search(r"harvest balance per=(\d+) base=(\d+) perBase=(\d+) perBonus=(\d+) perHp=(\d+) "
+                       r"grow=(\d+) atk=(\d+) def=(\d+) rounds=(\d+)", bal_line)
+        if mb:
+            per, base, pbase, pbonus, php, grow, atk, dfn, rounds = (int(x) for x in mb.groups())
+            exp = max(1, pbase + pbonus + php + grow)
+            check("c_balance_harvest_formula", per == exp and grow == atk + dfn and rounds == 4 and grow > 0,
+                  f"per={per} expect={exp} grow={grow} atk+def={atk + dfn} rounds={rounds}")
+        else:
+            check("c_balance_harvest_formula", False, "no harvest balance per= log")
+        sess.shot("C-balance-harvest-aoe.png")
 
         sess.log("done")
     except Exception as e:

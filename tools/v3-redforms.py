@@ -19,7 +19,8 @@
 
 用法：
   python3 tools/v3-redforms.py [--base r18e-profile] [--prefix r19]
-      [--forms war,guard,balance] [--evidence DIR] [--keep]
+      [--forms war,guard,balance] [--evidence DIR] [--workers 1] [--keep]
+      （GPU 隔离环境同一时间只允许一个 GPU 会话，默认 --workers 1 串行；软件环境可传 2~3 串并行）
   python3 tools/v3-redforms.py --sigil --forms guard,balance --prefix r21
       （--sigil：在真实出起始牌后授予对应形态纹章——战/守/均分别 war_sigil/guard_sigil/
        balance_sigil——并断言每回合攻防计数与回合开始格挡的增量；用于 §16.5 的
@@ -73,6 +74,9 @@ class Session:
         self.checks = []
         self.turn_end = {}
         self.has_cradle = False
+        self.enemy_hp0 = None
+        self.harvest_dmg = None
+        self.total_loss = None
         self.evdir.mkdir(parents=True, exist_ok=True)
         self.runlog_path = evdir / "run.log"
         self.runlog = open(self.runlog_path, "w", encoding="utf-8")
@@ -257,6 +261,7 @@ class Session:
             if init is None:
                 raise RuntimeError("first player turn not ready (energy/hand)")
             self.log("initial: " + init["line"] + " hand=" + ",".join(c for c, _ in hand0))
+            self.enemy_hp0 = init["enemy_hp"]
             summary.append("initial: " + init["line"] + " hand=" + ",".join(c for c, _ in hand0))
             summary.append("initial: " + init["line"])
             if init["form"] != "Normal":
@@ -375,6 +380,7 @@ class Session:
                     if pick == "HARVEST":
                         harvest_played = True
                         harvest_turn = turn
+                        self.harvest_dmg = dmg
                         self.log("  harvest lines: " + " | ".join(ln for ln in lines if "harvest" in ln or "revert" in ln or "harvest" in ln)[:1200])
                         break
                 # 回合末补一次 HARVEST（若刚由最后一手攒满、添加是异步的）
@@ -397,6 +403,7 @@ class Session:
                         if ok:
                             harvest_played = True
                             harvest_turn = turn
+                            self.harvest_dmg = dmg
                             self.log("  harvest lines: " + " | ".join(ln for ln in lines if "harvest" in ln or "revert" in ln)[:1200])
                 st_end = self.get_state()
                 self.turn_end[turn] = st_end
@@ -436,19 +443,26 @@ class Session:
                 else:
                     any_revert = True
                     st_after = self.get_state()
+                    if self.enemy_hp0 is not None:
+                        self.total_loss = self.enemy_hp0 - st_after["enemy_hp"]
                     self.log("after revert: " + st_after["line"])
                     summary.append("after revert: " + st_after["line"])
+                    summary.append(f"totals: harvest_dmg={self.harvest_dmg} total_loss={self.total_loss}")
             else:
                 summary.append("harvest_played=False (3 turns elapsed, reap=%d)" % self.get_state()["reap"])
+            # 3.3.99（A-P1 #8）：均形态收获公式自证（每段含攻防计数之和、4 轮）
+            if self.form == "balance":
+                self.harvest_formula_check()
             if self.sigil:
                 key = {"war": "war sigil +2 feast", "guard": "guard sigil +3 block",
                        "balance": "balance sigil: atk="}[self.form]
                 n = sum(1 for ln in self.log_lines() if key in ln)
                 self.check("sigil log", n >= 1, f"count={n} key={key!r}")
+            if self.checks:
                 if any(not ok for _, ok, _ in self.checks):
                     fail = True
                 summary.append("checks: " + " ".join(
-                    f"{n}={'PASS' if ok else 'FAIL'}" for n, ok, _ in self.checks))
+                    f"{name}={'PASS' if ok else 'FAIL'}" for name, ok, _ in self.checks))
             self.log(f"done form={self.form} harvest_played={harvest_played} harvest_turn={harvest_turn} revert={any_revert}")
             summary.append(f"result: harvest_played={harvest_played} harvest_turn={harvest_turn} revert={any_revert}")
         except Exception as e:
@@ -510,6 +524,24 @@ class Session:
                 return c
         return None
 
+    def harvest_formula_check(self):
+        """均形态收获：per = max(1, perBase + perBonus + perHp + grow)，grow=atk+def，rounds=4。"""
+        rxp = re.compile(
+            r"harvest balance per=(\d+) base=(\d+) perBase=(\d+) perBonus=(\d+) perHp=(\d+) "
+            r"grow=(\d+) atk=(\d+) def=(\d+) rounds=(\d+)")
+        for ln in reversed(self.log_lines()):
+            m = rxp.search(ln)
+            if not m:
+                continue
+            per, base, pbase, pbonus, php, grow, atk, dfn, rounds = (int(x) for x in m.groups())
+            exp = max(1, pbase + pbonus + php + grow)
+            self.check("balance_harvest_formula", per == exp and grow == atk + dfn,
+                       f"per={per} expect={exp} grow={grow} atk+def={atk + dfn} (base={base})")
+            self.check("balance_harvest_grow", grow > 0, f"grow={grow}")
+            self.check("balance_harvest_rounds", rounds == 4, f"rounds={rounds}")
+            return
+        self.check("balance_harvest_formula", False, "no 'harvest balance per=' log found")
+
 
 def main():
     ap = argparse.ArgumentParser(description="V3 红神三形态脚本化样本（O-31；--sigil 为纹章样本）")
@@ -520,6 +552,8 @@ def main():
                     help="授予对应形态纹章（战/守/均）并断言每回合攻防计数/格挡增量（第 21 轮）")
     ap.add_argument("--evidence", default="", help="证据目录（默认 testenv/evidence/redforms-<时间>）")
     ap.add_argument("--keep", action="store_true", help="结束后保留容器（调试用）")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="并行会话数（默认 1；GPU 隔离环境同一时间只允许 1 个 GPU 会话，禁止 >1）")
     args = ap.parse_args()
     forms = [f.strip().lower() for f in args.forms.split(",") if f.strip()]
     for f in forms:
@@ -528,7 +562,8 @@ def main():
     stamp = time.strftime("%Y%m%d-%H%M%S")
     evroot = Path(args.evidence) if args.evidence else TESTENV / "evidence" / f"redforms-{stamp}"
     evroot.mkdir(parents=True, exist_ok=True)
-    p(f"v3-redforms: base={args.base} prefix={args.prefix} forms={forms} evidence={evroot}")
+    workers = max(1, min(args.workers, len(forms)))
+    p(f"v3-redforms: base={args.base} prefix={args.prefix} forms={forms} workers={workers} evidence={evroot}")
 
     sessions = []
     for f in forms:
@@ -537,7 +572,7 @@ def main():
         (evroot / f).mkdir(parents=True, exist_ok=True)
         sessions.append(sess)
 
-    with ThreadPoolExecutor(max_workers=len(sessions)) as ex:
+    with ThreadPoolExecutor(max_workers=workers) as ex:
         results = list(ex.map(lambda s: s.run(), sessions))
 
     # 汇总写到 evidence 根目录
@@ -546,6 +581,16 @@ def main():
         sp = s.evdir / "summary.txt"
         if sp.exists():
             agg.append(sp.read_text(encoding="utf-8"))
+    # 3.3.99（A-P1 #8）：总伤汇总（战/均差距）；单目标 Bygone 测试战，仅作相对量级参考。
+    totals = {s.form: (s.harvest_dmg, s.total_loss) for s in sessions if s.total_loss is not None}
+    if totals:
+        line = "totals: " + " | ".join(
+            f"{k}: harvest_dmg={v[0]} total_loss={v[1]}" for k, v in totals.items())
+        if "war" in totals and "balance" in totals and totals["war"][1]:
+            gap = (totals["war"][1] - totals["balance"][1]) * 100.0 / totals["war"][1]
+            line += f" | war_vs_balance_gap={gap:.1f}%"
+        agg.append(line)
+        p(line)
     (evroot / "summary.txt").write_text("\n".join(agg), encoding="utf-8")
     ok = all(results)
     p("v3-redforms: " + ("PASS" if ok else "FAIL") + " -> " + str(evroot / "summary.txt"))

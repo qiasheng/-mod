@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.98");
+            ZLog.W("entry build 3.3.99");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3802,6 +3802,13 @@ namespace Zhiji
                             }
                             catch (Exception eA) { ZLog.W("t:auto fail " + eA.GetBaseException().Message); }
                         }
+                        else if (which == "rbforce" || which.StartsWith("rbforce:"))
+                        {
+                            // 3.3.99（A-P1 #7）：回归用——强制 12% DOT 兜底命中（t:rbforce / t:rbforce:off）。
+                            // 用于确定性验证「缺 DOT 的奖励注入一张 DOT」与「已有稀有则不再注入稀有」。
+                            _rbForceDotFallback = !which.EndsWith(":off");
+                            ZLog.W("t:rbforce on=" + _rbForceDotFallback);
+                        }
                         else if (which.StartsWith("rare"))
                         {
                             // t:rare:N —— 统计 N 次三选一里的稀有数量（限 1 是否生效）
@@ -3819,7 +3826,10 @@ namespace Zhiji
                                 var optsR = MegaCrit.Sts2.Core.Runs.CardCreationOptions.ForNonCombatWithDefaultOdds(poolsR);
                                 bool unboundR = false;
                                 try { unboundR = plR.Relics != null && plR.Relics.Any(r => r is UnboundHeart); } catch { }
-                                int rolls = 0, before2 = 0, after2 = 0, capped = 0, maxRareBefore = 0, maxRareAfter = 0, gated = 0, redgod = 0;
+                                bool dotR = false;
+                                try { dotR = plR.Relics != null && plR.Relics.Any(r => r is GoldenShroud); } catch { }
+                                ResetRewardBiasStats();
+                                int rolls = 0, before2 = 0, after2 = 0, capped = 0, maxRareBefore = 0, maxRareAfter = 0, gated = 0, redgod = 0, dotLists = 0;
                                 for (int i = 0; i < nRoll; i++)
                                 {
                                     try
@@ -3834,6 +3844,7 @@ namespace Zhiji
                                         int rep = ApplyRareCap(lst, plR, "t:rare", unboundR);
                                         if (rep > 0) capped++;
                                         int ra = 0;
+                                        bool anyDot = false;
                                         foreach (var rr in lst)
                                         {
                                             if (rr.Card == null) continue;
@@ -3841,15 +3852,35 @@ namespace Zhiji
                                             if (!unboundR && _summonOnlyCards.Contains(rr.Card.Id.Entry)) gated++;
                                             var zr = rr.Card as ZhijiCard;
                                             if (zr != null && zr.RedGod) redgod++;
+                                            if (zr != null && zr.DotStyle && !zr.RedGod) anyDot = true;
                                         }
+                                        if (anyDot) dotLists++;
                                         after2 += ra;
                                         if (ra > maxRareAfter) maxRareAfter = ra;
                                     }
                                     catch (Exception eR3) { if (i == 0) ZLog.W("t:rare roll fail " + eR3.GetBaseException().Message); }
                                 }
+                                // 3.3.99（A-P1 #7）：dot / dotEligible / dotFallback 验证非 DOT 玩家的 12% 兜底真的在缺 DOT 时掷骰；
+                                // unboundPool/unboundInjected/unboundDistinct/unboundMissing 验证失控定向池已覆盖全部 24 张。
+                                int unboundPoolSize = 0;
+                                var unboundMissing = new System.Collections.Generic.List<string>();
+                                foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                                {
+                                    if (c != null && _summonOnlyCards.Contains(c.Id.Entry)) unboundPoolSize++;
+                                }
+                                foreach (var id in _summonOnlyCards)
+                                {
+                                    if (!_rbUnboundSeenIds.Contains(id)) unboundMissing.Add(id);
+                                }
                                 ZLog.W("t:rare rolls=" + rolls + " rareBefore=" + before2 + " rareAfter=" + after2
                                     + " cappedRolls=" + capped + " maxBefore=" + maxRareBefore + " maxAfter=" + maxRareAfter
-                                    + " unbound=" + unboundR + " gated=" + gated + " redgod=" + redgod);
+                                    + " unbound=" + unboundR + " gated=" + gated + " redgod=" + redgod
+                                    + " dot=" + dotR + " dotLists=" + dotLists + " dotEligible=" + _rbDotEligible
+                                    + " dotFallback=" + _rbDotInjected + " rareGuarded=" + _rbRareGuarded
+                                    + " generalFallback=" + _rbGeneralInjected
+                                    + " unboundPool=" + unboundPoolSize + " unboundInjected=" + _rbUnboundInjected
+                                    + " unboundDistinct=" + _rbUnboundSeenIds.Count
+                                    + " unboundMissing=[" + string.Join(",", unboundMissing) + "]");
                             }
                         }
                         else if (which == "evdump")
@@ -6381,6 +6412,16 @@ namespace Zhiji
 
         // 奖励偏向：DOT 流玩家更容易刷到 DOT 卡；普通玩家更容易刷到咿幼年卡
         static readonly System.Random _rewardRng = new System.Random();
+        // 3.3.99（A-P1 #7）奖励偏向观测值：只供 t:rare 统计（正常游戏仅自增 int / 写 set；不改变逻辑）
+        static int _rbDotEligible, _rbDotInjected, _rbRareGuarded, _rbGeneralInjected, _rbUnboundInjected;
+        static readonly System.Collections.Generic.HashSet<string> _rbUnboundSeenIds = new System.Collections.Generic.HashSet<string>();
+        static bool _rbForceDotFallback;   // 仅 t:rbforce 回归用：强制 12% DOT 兜底命中
+        static void ResetRewardBiasStats()
+        {
+            _rbDotEligible = 0; _rbDotInjected = 0; _rbRareGuarded = 0; _rbGeneralInjected = 0;
+            _rbUnboundInjected = 0;
+            _rbUnboundSeenIds.Clear();
+        }
         // 奖励卡池守卫：强制只用角色卡池（3.3.86 起全是吱咿自有牌，不再混入铁甲牌）
         public static void RewardPoolPrefix(MegaCrit.Sts2.Core.Entities.Players.Player player,
             ref MegaCrit.Sts2.Core.Runs.CardCreationOptions options)
@@ -6503,15 +6544,11 @@ namespace Zhiji
                         var rsU = rmU != null ? rmU.DebugOnlyGetState() : null;
                         if (rsU != null)
                         {
-                            var wanted2 = new System.Collections.Generic.HashSet<string>
-                            {
-                                "FEAST_CALL","MULTIPLY_GUEST","PROTECT_GUEST","LULLABY_GUEST","DEVOUR_GUEST",
-                                "FEED_GUEST","DINE_TOGETHER","SACRIFICE_GUEST",
-                                "UNBOUND_BITE","UNBOUND_GLUTTONY","UNBOUND_FEAST","UNBOUND_ROAR"
-                            };
+                            // 3.3.99（A-P1 #7）：失控玩家定向池与 _summonOnlyCards 单一来源（24 张），
+                            // 旧实现手抄 12 张，漏掉 BLOOD_CLAW/COMMAND_GUEST/DISMEMBER/GRAND_BANQUET 等。
                             var unPool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
                             foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                                if (c != null && wanted2.Contains(c.Id.Entry)) unPool.Add(c);
+                                if (c != null && _summonOnlyCards.Contains(c.Id.Entry)) unPool.Add(c);
                             if (unPool.Count > 0 && list.Count > 0)
                             {
                                 // 只替换 1 个槽位为召唤/失控牌，其余保持原奖励池，避免"永远三四张同卡"
@@ -6527,7 +6564,13 @@ namespace Zhiji
                                 if (pickU != null)
                                 {
                                     var instU = rsU.CreateCard(pickU, player);
-                                    if (instU != null) { list[idx].ModifyCard(instU); ZLog.W("unbound reward bias: 1 slot -> " + instU.Id.Entry); }
+                                    if (instU != null)
+                                    {
+                                        list[idx].ModifyCard(instU);
+                                        _rbUnboundInjected++;
+                                        _rbUnboundSeenIds.Add(instU.Id.Entry);
+                                        ZLog.W("unbound reward bias: 1 slot -> " + instU.Id.Entry);
+                                    }
                                 }
                                 ZLog.W("unbound reward mixed: " + list.Count + " cards");
                             }
@@ -6582,45 +6625,61 @@ namespace Zhiji
                     }
                 }
                 catch (Exception eG) { ZLog.W("reward guarantee fail " + eG.Message); }
-                bool hasTarget = false;
+                // 3.3.99（A-P1 #7）：拆 hasDot / hasTarget。
+                // 旧实现只维护 hasTarget，而 !dot 的 hasTarget 会在奖励里出现任意一张非 DOT 吱咿牌时
+                // 立刻 return（保证机制至少给 2 张吱咿牌，所以几乎必然成立）：真正缺 DOT 的奖励反而
+                // 永远掷不到 12% DOT 兜底；只有「全是 DOT/原版牌」的奖励才进入该分支，且注入成功就
+                // return 吞掉 20% 兜底。现在：12% 兜底在 !dot && !hasDot 时先独立掷骰、只替换一个槽位，
+                // 之后再按 hasTarget 决定是否进入 20%/35% 兜底。
+                bool hasDot = false, hasTarget = false;
                 foreach (var r in list)
                 {
                     var z = r.Card as ZhijiCard;
-                    if (z == null) continue;
-                    if (dot && z.DotStyle) hasTarget = true;
-                    if (!dot && !z.DotStyle && !z.RedGod) hasTarget = true;
+                    if (z == null || z.RedGod) continue;
+                    if (z.DotStyle) hasDot = true;
+                    if (dot ? z.DotStyle : !z.DotStyle) hasTarget = true;
                 }
-                if (hasTarget) return;
-                // 没选饭馆事件的玩家也能玩流血：小概率直接把一张 DOT 卡塞进奖励
-                if (!dot && _rewardRng.NextDouble() < 0.12)
+                // 3.3.99（B-P2 #4）：12% DOT 与 20%/35% 兜底注入都在 ApplyRareCap 之后执行；
+                // 旧代码可能把一张稀有 DOT 塞进已有一张稀有的奖励里，制造第二张稀有（t:rare 200 次
+                // 没撞上只是概率低）。按注入前是否已有稀有过热过滤候选池，保住「最多 1 张稀有」。
+                bool hasRareNow = false;
+                foreach (var r in list) { try { if (r.Card != null && r.Card.Rarity.ToString() == "Rare") hasRareNow = true; } catch { } }
+                // 没选饭馆事件的玩家也能玩流血：奖励缺 DOT 时 12% 概率直接把一张 DOT 卡塞进奖励
+                if (!dot && !hasDot)
                 {
-                    var dotPool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
-                    foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                    _rbDotEligible++;
+                    if (_rbForceDotFallback || _rewardRng.NextDouble() < 0.12)
                     {
-                        var z = c as ZhijiCard;
-                        if (z == null || !z.DotStyle || z.RedGod) continue;
-                        if (!unboundMode && _summonOnlyCards.Contains(c.Id.Entry)) continue;
-                        if (c is ChildhoodEnd || c is HungerFeast) continue;
-                        if (c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic) continue;
-                        dotPool.Add(c);
-                    }
-                    if (dotPool.Count > 0)
-                    {
-                        var rmD = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
-                        var rsD = rmD != null ? rmD.DebugOnlyGetState() : null;
-                        if (rsD != null)
+                        var dotPool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
+                        foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
                         {
-                            var instD = rsD.CreateCard(dotPool[_rewardRng.Next(dotPool.Count)], player);
-                            if (instD != null)
+                            var z = c as ZhijiCard;
+                            if (z == null || !z.DotStyle || z.RedGod) continue;
+                            if (!unboundMode && _summonOnlyCards.Contains(c.Id.Entry)) continue;
+                            if (c is ChildhoodEnd || c is HungerFeast) continue;
+                            if (c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic) continue;
+                            if (hasRareNow && c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Rare) { _rbRareGuarded++; continue; }
+                            dotPool.Add(c);
+                        }
+                        if (dotPool.Count > 0)
+                        {
+                            var rmD = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                            var rsD = rmD != null ? rmD.DebugOnlyGetState() : null;
+                            if (rsD != null)
                             {
-                                list[_rewardRng.Next(list.Count)].ModifyCard(instD);
-                                __result = list;
-                                ZLog.W("reward bias injected: " + instD.Id.Entry + " (dot=True, no-event fallback)");
-                                return;
+                                var instD = rsD.CreateCard(dotPool[_rewardRng.Next(dotPool.Count)], player);
+                                if (instD != null)
+                                {
+                                    list[_rewardRng.Next(list.Count)].ModifyCard(instD);
+                                    __result = list;
+                                    _rbDotInjected++;
+                                    ZLog.W("reward bias injected: " + instD.Id.Entry + " (dot=True, no-dot fallback)");
+                                }
                             }
                         }
                     }
                 }
+                if (hasTarget) return;
                 if (_rewardRng.NextDouble() > (dot ? 0.35 : 0.2)) return;
                 var pool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
                 foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
@@ -6632,6 +6691,7 @@ namespace Zhiji
                     if (!unboundMode && _summonOnlyCards.Contains(c.Id.Entry)) continue;
                     if (c is ChildhoodEnd || c is HungerFeast) continue;
                     if (c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic) continue;
+                    if (hasRareNow && c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Rare) { _rbRareGuarded++; continue; }
                     if (dot && z.DotStyle) pool.Add(c);
                     if (!dot && !z.DotStyle) pool.Add(c);
                 }
@@ -6645,6 +6705,7 @@ namespace Zhiji
                 if (inst == null) return;
                 list[slot].ModifyCard(inst);
                 __result = list;
+                _rbGeneralInjected++;
                 ZLog.W("reward bias injected: " + inst.Id.Entry + " (dot=" + dot + ")");
             }
             catch (Exception e) { ZLog.W("reward bias fail " + e.Message); }
@@ -10168,7 +10229,7 @@ namespace Zhiji
                     {"poise.title", "均势"},
                     {"poise.description", "获得{Block}点格挡，抽 1 张牌。\n攻防计数各 +{Grow}。"},
                     {"harvest.title", "收获"},
-                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 本次失去生命/3（目标每15层流血再+25%）。\n守：获得格挡（本次失去生命 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 本次失去生命/4，回复4生命。\n每次打出额外获得2点[gold]自助餐[/gold]（永久累积，之后每场战斗开始时继承）；每击杀一个敌人额外获得7点。自助餐加成见【自助餐】。\n结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）；持【失控之心】时不会回落。"},
+                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 本次失去生命/3（目标每15层流血再+25%）。\n守：获得格挡（本次失去生命 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体4轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 本次失去生命/4 + 攻防计数之和，回复4生命。\n每次打出额外获得2点[gold]自助餐[/gold]（永久累积，之后每场战斗开始时继承）；每击杀一个敌人额外获得7点。自助餐加成见【自助餐】。\n结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）；持【失控之心】时不会回落。"},
                 };
                 case "characters": return new Dictionary<string, string>
                 {

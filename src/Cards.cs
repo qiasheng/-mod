@@ -1162,11 +1162,21 @@ namespace Zhiji
             {
                 var foes = Owner.Creature.CombatState.Enemies.ToList();
                 int balBase = Math.Max(1, (DV("Damage", 12) * 2) / 3);
-                int per = Math.Max(1, (int)(balBase * m) + bonus / 2 + hpCost / 4);
+                // 3.3.99（A-P1 #8）：均形态收获此前 3 轮每段 `8×骰点 + 加成/2 + 已付生命/4`，不吃
+                // 攻防计数、显著弱于战形态（同资源下单目标约 2.6 倍差距），与“均=按计数成长的 AoE”
+                // 身份不符。改为每段 +（AtkCount+DefCount），并把轮数 3→4（仍打全体、仍不吃流血增伤）。
+                int grow = St.AtkCount + St.DefCount;
+                int perBase = (int)(balBase * m);
+                int perBonus = bonus / 2;
+                int perHp = hpCost / 4;
+                int per = Math.Max(1, perBase + perBonus + perHp + grow);
+                ZLog.W("harvest balance per=" + per + " base=" + balBase + " perBase=" + perBase
+                    + " perBonus=" + perBonus + " perHp=" + perHp + " grow=" + grow
+                    + " atk=" + St.AtkCount + " def=" + St.DefCount + " rounds=4");
                 try { Visuals.HarvestStart(play.Target); } catch { }
                 await ZhijiPatcher.WaitSec(0.35f);
                 int bi = 0;
-                for (int r = 0; r < 3; r++)
+                for (int r = 0; r < 4; r++)
                 {
                     foreach (var e in foes)
                     {
