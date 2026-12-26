@@ -387,6 +387,9 @@ class Program
         // ---- Harmony 钩子参数名漂移审计（3.3.92）----
         HookAudit(errors);
 
+        // ---- 变身演出设置（3.3.93）：三态映射 + 本地偏好往返 + 无编译期 JmcModLib 依赖 ----
+        SettingsAudit(errors);
+
         // ---- 重名 ----
         var dup = cardTypes
             .Select(t => { var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t); cardsLoc.TryGetValue(c.Id.Entry.ToLowerInvariant() + ".title", out var title); return (id: c.Id.Entry, title); })
@@ -416,6 +419,41 @@ class Program
             catch { }
         }
         return set;
+    }
+
+    // 3.3.93（第 36 轮）：变身演出设置静态审计（V1）。
+    // 三态「开 / 2x / 关」的映射必须自洽；ZhijiPrefs.AnimMode 必须能往返 0/1/2（旧 AnimOn/AnimSpeed 兼容字段
+    // 跟随派生）；且 mod 程序集不能编译期引用 JmcModLib（有它才走原生设置 UI，没有时回退选人页开关）。
+    static void SettingsAudit(List<string> errors)
+    {
+        try
+        {
+            var opts = Zhiji.ZhijiSettingsBridge.Options;
+            string optsStr = string.Join("/", opts);
+            string labels = Zhiji.ZhijiSettingsBridge.LabelOf(0) + "/" + Zhiji.ZhijiSettingsBridge.LabelOf(1) + "/" + Zhiji.ZhijiSettingsBridge.LabelOf(2);
+            string parse = Zhiji.ZhijiSettingsBridge.ModeFromLabel("关") + "/" + Zhiji.ZhijiSettingsBridge.ModeFromLabel("开") + "/" + Zhiji.ZhijiSettingsBridge.ModeFromLabel("2x");
+            bool round = true;
+            for (int m = 0; m <= 2; m++)
+            {
+                Zhiji.ZhijiPrefs.AnimMode = m;
+                if (Zhiji.ZhijiPrefs.AnimMode != m) round = false;
+            }
+            Zhiji.ZhijiPrefs.AnimMode = 1;
+            bool noJmc = !typeof(Zhiji.ZhijiSettingsBridge).Assembly.GetReferencedAssemblies()
+                .Any(a => (a.Name ?? "").IndexOf("JmcModLib", StringComparison.OrdinalIgnoreCase) >= 0);
+            // 3.3.93：每局第一次变身/第一次回落放全屏，之后就地（回落旧实现每次全屏 7.2s）。
+            string inplace = Zhiji.Visuals.ShouldPlayInPlace("transform", 0, 0) + "/" + Zhiji.Visuals.ShouldPlayInPlace("transform", 1, 0)
+                + "/" + Zhiji.Visuals.ShouldPlayInPlace("transform_back", 0, 0) + "/" + Zhiji.Visuals.ShouldPlayInPlace("transform_back", 0, 1);
+            bool ok = opts.Length == 3 && optsStr == "开/2x/关" && labels == "关/开/2x" && parse == "0/1/2" && round && noJmc
+                && inplace == "False/True/False/True";
+            Console.WriteLine($"SETTINGS options={optsStr} labels={labels} parse={parse} roundtrip={round} noJmcDep={noJmc} inplace={inplace} ok={ok}");
+            if (!ok) errors.Add("settings-audit");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("SETTINGS fail " + e.GetBaseException().Message);
+            errors.Add("settings-audit-fail");
+        }
     }
 
     // 3.3.92（第 35 轮）：Harmony 钩子参数名漂移审计（V1）。

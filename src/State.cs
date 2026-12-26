@@ -18,13 +18,30 @@ using MegaCrit.Sts2.Core.ValueProps;
 
 namespace Zhiji
 {
-    /// <summary>3.3.19：玩家偏好（user://zhiji_prefs.json）。目前只有变身演出开关。</summary>
+    /// <summary>
+    /// 3.3.19：玩家偏好（user://zhiji_prefs.json）。目前只有变身演出。
+    /// 3.3.93：改为三态「开 / 2x / 关」（AnimMode 0/1/2），可由 JmcModLib 模组设置
+    /// （ZhijiSettingsBridge）、选人页开关（CharPatches）与 t:anim 调试命令共同读写。
+    /// AnimOn/AnimSpeed 保留为兼容字段：旧档只有 animOn/animSpeed 时仍能正确还原。
+    /// </summary>
     public static class ZhijiPrefs
     {
         const string Path = "user://zhiji_prefs.json";
-        public static bool AnimOn = true;     // 变身动画是否播放
-        public static int AnimSpeed = 1;      // 1 = 正常，2 = 两倍速
+        public static bool AnimOn = true;     // 变身动画是否播放（由 AnimMode 派生，保留兼容）
+        public static int AnimSpeed = 1;      // 1 = 正常，2 = 两倍速（由 AnimMode 派生，保留兼容）
         static bool _loaded;
+
+        /// <summary>三态：0=关（完全跳过），1=开（原速），2=2x（两倍速）。</summary>
+        public static int AnimMode
+        {
+            get { return !AnimOn ? 0 : (AnimSpeed >= 2 ? 2 : 1); }
+            set
+            {
+                int m = value <= 0 ? 0 : (value >= 2 ? 2 : 1);
+                AnimOn = m != 0;
+                AnimSpeed = m >= 2 ? 2 : 1;
+            }
+        }
 
         public static void Load()
         {
@@ -35,26 +52,52 @@ namespace Zhiji
                 var gp = Godot.ProjectSettings.GlobalizePath(Path);
                 if (!System.IO.File.Exists(gp)) return;
                 var txt = System.IO.File.ReadAllText(gp);
-                int iOn = txt.IndexOf("animOn");
-                if (iOn >= 0) AnimOn = txt.IndexOf("false", iOn) != iOn + 8 && !txt.Substring(iOn, System.Math.Min(24, txt.Length - iOn)).Contains("false");
-                int iSp = txt.IndexOf("animSpeed");
-                if (iSp >= 0)
+                // 3.3.93：优先读 animMode（0/1/2）；老档只有 animOn/animSpeed 时走旧解析。
+                int mode = -1;
+                int iMode = txt.IndexOf("animMode");
+                if (iMode >= 0)
                 {
-                    int colon = txt.IndexOf(':', iSp);
+                    int colon = txt.IndexOf(':', iMode);
                     if (colon > 0)
                     {
-                        var sb = new System.Text.StringBuilder();
+                        var sbM = new System.Text.StringBuilder();
                         for (int i = colon + 1; i < txt.Length; i++)
                         {
                             char ch = txt[i];
-                            if (ch >= '0' && ch <= '9') sb.Append(ch);
-                            else if (sb.Length > 0) break;
+                            if (ch >= '0' && ch <= '9') sbM.Append(ch);
+                            else if (sbM.Length > 0) break;
                         }
-                        int v;
-                        if (int.TryParse(sb.ToString(), out v)) AnimSpeed = v >= 2 ? 2 : 1;
+                        int vm;
+                        if (int.TryParse(sbM.ToString(), out vm)) mode = vm;
                     }
                 }
-                ZLog.W("prefs loaded animOn=" + AnimOn + " speed=" + AnimSpeed);
+                if (mode >= 0)
+                {
+                    AnimMode = mode;
+                }
+                else
+                {
+                    int iOn = txt.IndexOf("animOn");
+                    if (iOn >= 0) AnimOn = txt.IndexOf("false", iOn) != iOn + 8 && !txt.Substring(iOn, System.Math.Min(24, txt.Length - iOn)).Contains("false");
+                    int iSp = txt.IndexOf("animSpeed");
+                    if (iSp >= 0)
+                    {
+                        int colon = txt.IndexOf(':', iSp);
+                        if (colon > 0)
+                        {
+                            var sb = new System.Text.StringBuilder();
+                            for (int i = colon + 1; i < txt.Length; i++)
+                            {
+                                char ch = txt[i];
+                                if (ch >= '0' && ch <= '9') sb.Append(ch);
+                                else if (sb.Length > 0) break;
+                            }
+                            int v;
+                            if (int.TryParse(sb.ToString(), out v)) AnimSpeed = v >= 2 ? 2 : 1;
+                        }
+                    }
+                }
+                ZLog.W("prefs loaded mode=" + AnimMode + " animOn=" + AnimOn + " speed=" + AnimSpeed);
             }
             catch (Exception e) { ZLog.W("prefs load fail " + e.Message); }
         }
@@ -64,7 +107,7 @@ namespace Zhiji
             try
             {
                 var gp = Godot.ProjectSettings.GlobalizePath(Path);
-                var json = "{\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + "}";
+                var json = "{\"animMode\":" + AnimMode + ",\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + "}";
                 System.IO.File.WriteAllText(gp, json);
                 ZLog.W("prefs saved " + json);
             }

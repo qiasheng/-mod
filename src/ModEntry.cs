@@ -771,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.92");
+                ZLog.W("entry build 3.3.93");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1201,6 +1201,11 @@ namespace Zhiji
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Localization.LocString", "GetRawText", "LocRawPrefix");
             ZLog.W("patched all hooks ok=" + _hookOk + " fail=" + _hookFail
                 + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
+            // 3.3.93：玩家偏好「变身演出（开/2x/关）」——先读盘，再尝试注册到 JmcModLib 设置界面。
+            // 纯反射、无硬依赖；失败只写日志，选人页开关与 t:anim 仍可用（回退入口）。
+            try { ZhijiPrefs.Load(); } catch { }
+            try { ZhijiSettingsBridge.TryInstall(); } catch (Exception eSB) { ZLog.W("settings bridge error " + eSB.Message); }
+            ZLog.W("settings bridge state: " + ZhijiSettingsBridge.StatusLine());
             try
             {
                 MegaCrit.Sts2.Core.Runs.RunManager.Instance.RunStarted += st2 =>
@@ -1208,6 +1213,7 @@ namespace Zhiji
                     try { MigrateLegacyRun(st2); } catch (Exception eM) { ZLog.W("legacy migrate fail " + eM.GetBaseException().Message); }
                     try { if (st2 != null && st2.Players != null && st2.Players.Count > 0) Visuals.ShowDifficultyToggle(st2.Players[0]); } catch { }
                     try { Visuals.ResetTransformCount(); } catch { }
+                    try { if (!ZhijiSettingsBridge.Installed) ZhijiSettingsBridge.TryInstall(); } catch { }
                     try { ZhijiPrefs.Load(); RefreshForceHatchCache(); ZLog.W("force hatch cache=" + _forceHatchCached); }
                     catch (Exception e) { ZLog.W("diff toggle hook fail " + e.Message); }
                 };
@@ -2809,8 +2815,9 @@ namespace Zhiji
                             {
                                 Visuals.NoPrefetch = (which == "animsync");
                                 Visuals.TransformPlayed = 0;      // 允许重复播放全屏演出
+                                Visuals.TransformBackPlayed = 0;  // 3.3.93：回落演出同样重置
                                 Visuals.PlayTransform(which == "animback" ? "transform_back" : "transform");
-                                ZLog.W("t:" + which + " started noPrefetch=" + Visuals.NoPrefetch);
+                                ZLog.W("t:" + which + " started noPrefetch=" + Visuals.NoPrefetch + " " + ZhijiSettingsBridge.ModeStateLine());
                             }
                             catch (Exception eA2) { ZLog.W("t:anim fail " + eA2.GetBaseException().Message); }
                         }
@@ -5116,13 +5123,14 @@ namespace Zhiji
                 }
                 if (cmd && cmdText.StartsWith("t:anim:"))
                 {
-                    var arg = cmdText.Substring(7).Trim();
-                    if (arg == "0" || arg == "off") ZhijiPrefs.AnimOn = false;
-                    else if (arg == "1" || arg == "on") ZhijiPrefs.AnimOn = true;
-                    else if (arg == "speed2") ZhijiPrefs.AnimSpeed = 2;
-                    else if (arg == "speed1") ZhijiPrefs.AnimSpeed = 1;
-                    ZhijiPrefs.Save();
-                    ZLog.W("t:anim animOn=" + ZhijiPrefs.AnimOn + " speed=" + ZhijiPrefs.AnimSpeed);
+                    // 3.3.93：三态 开(1)/2x(2)/关(0)，与设置界面、选人页开关共用同一入口。
+                    var arg = cmdText.Substring(7).Trim().ToLowerInvariant();
+                    try { ZhijiPrefs.Load(); } catch { }
+                    if (arg == "0" || arg == "off" || arg == "关") ZhijiSettingsBridge.ApplyMode(0, "debug");
+                    else if (arg == "2" || arg == "2x" || arg == "speed2") ZhijiSettingsBridge.ApplyMode(2, "debug");
+                    else if (arg == "1" || arg == "on" || arg == "开" || arg == "speed1") ZhijiSettingsBridge.ApplyMode(1, "debug");
+                    else if (arg.Length > 0 && arg != "status" && arg != "state") ZLog.W("t:anim unknown arg=" + arg);
+                    ZLog.W("t:anim " + ZhijiSettingsBridge.ModeStateLine() + " " + ZhijiSettingsBridge.StatusLine());
                 }
                 if (cmd && cmdText == "t:sumbuff")
                 {

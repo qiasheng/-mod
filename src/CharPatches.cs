@@ -135,6 +135,8 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.93：若入口初始化时 JmcModLib 尚未就绪，进选人页时再试一次注册设置项（幂等）。
+                try { if (!ZhijiSettingsBridge.Installed) ZhijiSettingsBridge.TryInstall(); } catch { }
                 // 3.3.92（第 35 轮）：v0.115.0 的 NCharacterSelectScreen.SelectCharacter 只剩
                 // (NCharacterSelectButton charSelectButton) 一个参数，旧 postfix 的 characterModel
                 // 参数名匹配失败 → 整个钩子从未执行（日志 `patch fail ... characterModel not found`），
@@ -188,9 +190,21 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("screen select log fail " + e.Message); }
         }
 
-        // 3.3.30：选人页「变身演出 开/关」按钮，独立挂在 Root 上（不依赖选人页容器）
+        // 3.3.30：选人页「变身演出」按钮，独立挂在 Root 上（不依赖选人页容器）
+        // 3.3.93：三态「开 / 2x / 关」；与 JmcModLib 设置项、t:anim 命令读写同一个 ZhijiPrefs.AnimMode。
         static Godot.CanvasLayer _animToggleLayer;
         static Godot.Button _animToggleBtn;
+
+        /// <summary>供设置桥/调试命令同步按钮文案（不创建按钮）。</summary>
+        public static void RefreshAnimToggle()
+        {
+            try
+            {
+                if (_animToggleBtn != null && Godot.GodotObject.IsInstanceValid(_animToggleBtn))
+                    _animToggleBtn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
+            }
+            catch { }
+        }
 
         public static void HideAnimToggle()
         {
@@ -214,7 +228,7 @@ namespace Zhiji
                 if (_animToggleLayer != null && Godot.GodotObject.IsInstanceValid(_animToggleLayer))
                 {
                     if (_animToggleBtn != null && Godot.GodotObject.IsInstanceValid(_animToggleBtn))
-                        _animToggleBtn.Text = "变身演出：" + (ZhijiPrefs.AnimOn ? "开" : "关");
+                        _animToggleBtn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
                     _animToggleLayer.Visible = true;
                     return;
                 }
@@ -225,9 +239,10 @@ namespace Zhiji
                 tree.Root.AddChild(_animToggleLayer);
                 var btn = new Godot.Button();
                 btn.Name = "ZhijiAnimToggle";
-                btn.Text = "变身演出：" + (ZhijiPrefs.AnimOn ? "开" : "关");
+                btn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
                 btn.Position = new Vector2(60, 640);
                 btn.Size = new Vector2(240, 52);
+                try { btn.TooltipText = "左键切换：开 → 2x → 关；也可在 设置 → 模组设置 中修改（立即生效）"; } catch { }
                 _animToggleLayer.AddChild(btn);
                 _animToggleBtn = btn;
                 var bRef = btn;
@@ -235,10 +250,13 @@ namespace Zhiji
                 {
                     try
                     {
-                        ZhijiPrefs.AnimOn = !ZhijiPrefs.AnimOn;
-                        ZhijiPrefs.Save();
-                        bRef.Text = "变身演出：" + (ZhijiPrefs.AnimOn ? "开" : "关");
-                        ZLog.W("anim toggle clicked animOn=" + ZhijiPrefs.AnimOn);
+                        // 3.3.93：三态循环 开(1) → 2x(2) → 关(0) → 开(1)
+                        int cur = ZhijiPrefs.AnimMode;
+                        int next = cur == 1 ? 2 : (cur == 2 ? 0 : 1);
+                        ZhijiSettingsBridge.ApplyMode(next, "charselect");
+                        if (Godot.GodotObject.IsInstanceValid(bRef))
+                            bRef.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
+                        ZLog.W("anim toggle clicked mode=" + ZhijiPrefs.AnimMode + " animOn=" + ZhijiPrefs.AnimOn + " speed=" + ZhijiPrefs.AnimSpeed);
                     }
                     catch { }
                 };

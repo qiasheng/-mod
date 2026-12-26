@@ -2471,7 +2471,19 @@ void fragment() {
         }
 
         public static int TransformPlayed;
-        public static void ResetTransformCount() { TransformPlayed = 0; }
+        public static int TransformBackPlayed;   // 3.3.93：回落演出同样每局只在第一次全屏
+        public static void ResetTransformCount() { TransformPlayed = 0; TransformBackPlayed = 0; }
+
+        /// <summary>
+        /// 3.3.93：是否改为「就地变形」（不再全屏）。每局第一次变身/第一次回落放全屏，之后就地；
+        /// 纯函数，供 V1 审计直接断言（V2/V3 的自然第二次回落难以稳定构造）。
+        /// </summary>
+        public static bool ShouldPlayInPlace(string folder, int fwdPlayed, int backPlayed)
+        {
+            if (folder == "transform") return fwdPlayed >= 1;
+            if (folder == "transform_back") return backPlayed >= 1;
+            return false;
+        }
 
         public static void PlayTransform(string folder = "transform")
         {
@@ -2482,21 +2494,32 @@ void fragment() {
                 StopTransform();
                 // 3.3.19：变身演出开关（user://zhiji_prefs.json）
                 ZhijiPrefs.Load();
+                bool isFwd = folder == "transform";
+                bool isBack = folder == "transform_back";
                 // 3.3.27：开关对**所有**变形演出生效（含 transform_back 与任何调用方）
                 if (!ZhijiPrefs.AnimOn)
                 {
-                    if (folder == "transform") TransformPlayed++;
-                    ZLog.W("transform anim disabled, skip folder=" + folder + " (#" + TransformPlayed + ")");
+                    if (isFwd) TransformPlayed++;
+                    else if (isBack) TransformBackPlayed++;
+                    ZLog.W("transform anim disabled, skip folder=" + folder + " (#" + TransformPlayed + "/" + TransformBackPlayed + ")");
                     return;
                 }
                 // 第二次及以后：原地变身，不再放全屏演出
-                if (folder == "transform" && TransformPlayed >= 1)
+                if (isFwd && ShouldPlayInPlace(folder, TransformPlayed, TransformBackPlayed))
                 {
                     TransformPlayed++;
                     ZLog.W("transform in place (#" + TransformPlayed + ")");
                     return;
                 }
-                if (folder == "transform") TransformPlayed++;
+                // 3.3.93：回落也只有在每局第一次才放全屏演出（旧实现每次回落都放 7.2s）。
+                if (isBack && ShouldPlayInPlace(folder, TransformPlayed, TransformBackPlayed))
+                {
+                    TransformBackPlayed++;
+                    ZLog.W("transform_back in place (#" + TransformBackPlayed + ")");
+                    return;
+                }
+                if (isFwd) TransformPlayed++;
+                else if (isBack) TransformBackPlayed++;
                 _animFolder = folder;
                 var first = Art.GetSequence(folder, 0);
                 if (first == null) { ZLog.W("no transform frames"); return; }
@@ -2519,11 +2542,14 @@ void fragment() {
                 if (!NoPrefetch) StartPrefetch(folder);
                 _animStartMs = Godot.Time.GetTicksMsec();
                 _animTimer = new Timer();
-                _animTimer.WaitTime = (1.0 / 30.0) * (ZhijiPrefs.AnimSpeed >= 2 ? 2.0 : 1.0);   // 2 倍速
+                // 3.3.93：2x 真正两倍速——旧实现把 tick 间隔从 1/30 拉到 2/30，但帧号仍按真实时间×30，
+                // 结果只是刷新变稀、总时长仍 7.2s。现在 tick 间隔 / 速度，帧号也按速度推进。
+                float speed = ZhijiPrefs.AnimSpeed >= 2 ? 2f : 1f;
+                _animTimer.WaitTime = (1.0 / 30.0) / speed;
                 _animTimer.Autostart = true;
                 _animTimer.Timeout += OnAnimTick;
                 tree.Root.AddChild(_animTimer);
-                ZLog.W("transform anim start size=" + vp);
+                ZLog.W("transform anim start size=" + vp + " folder=" + folder + " mode=" + ZhijiPrefs.AnimMode + " speed=" + speed);
             }
             catch (Exception e) { ZLog.W("transform play fail " + e.Message); }
         }
@@ -2532,6 +2558,17 @@ void fragment() {
         {
             try
             {
+                // 3.3.93：播放中把设置改成「关」→ 下一拍立即停止（修改立即生效）
+                try
+                {
+                    if (!ZhijiPrefs.AnimOn)
+                    {
+                        ZLog.W("transform anim disabled mid-play, stop folder=" + _animFolder);
+                        StopTransform();
+                        return;
+                    }
+                }
+                catch { }
                 // 空格/Esc/鼠标左键：跳过变身演出
                 try
                 {
@@ -2545,7 +2582,8 @@ void fragment() {
                 catch { }
                 // 按真实时间计算帧号：低帧率时直接跳帧，不会把演出拖长
                 ulong now = Godot.Time.GetTicksMsec();
-                int target = (int)((now - _animStartMs) / 1000.0 * 30.0);
+                float speedNow = ZhijiPrefs.AnimSpeed >= 2 ? 2f : 1f;   // 3.3.93：2x 帧号也按两倍推进
+                int target = (int)((now - _animStartMs) / 1000.0 * 30.0 * speedNow);
                 if (target > _animIndex) _animIndex = target;
                 else _animIndex++;
                 ulong t0 = Godot.Time.GetTicksMsec();
@@ -2565,7 +2603,8 @@ void fragment() {
                 {
                     ZLog.W("transform anim done at " + _animIndex
                         + " frames=" + _animTotalFrames + " prefetchHits=" + _animPrefetchHits
-                        + " stalls=" + _animStalls + " maxFrameMs=" + _animMaxFrameMs);
+                        + " stalls=" + _animStalls + " maxFrameMs=" + _animMaxFrameMs
+                        + " ms=" + (Godot.Time.GetTicksMsec() - _animStartMs) + " mode=" + ZhijiPrefs.AnimMode);
                     StopTransform();
                     return;
                 }
