@@ -1422,3 +1422,10 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
   - `t:uistate` 增 `ostySkinParent=`、`overlayParent=`、`selfDrawnHidden=`；`v2-wave5` ui 门禁断言父子层级=ZhijiOstyLayer。
 - **V3 实拍（`evidence/r54v-3.3.102-selfdrawn/`，GPU 1920×1080，最终 dll）**：`01-victory-selfdrawn-hidden.png`（`t:winrun` 推 `NGameOverScreen`，`self-drawn hidden (game over) n=2`，`selfDrawnHidden=True statLayer=False ostyLayer=False`）；`excerpt-victory.txt`、`defeat/excerpt-defeat.txt`（`hurt:300` 败北 `n=0`，`selfDrawnHidden=True`）。O-71 的 1080p 旧证据见 `r53ui5-3.3.100-o71/`（3.3.100）；**16:10 HUD 实拍由 qa-runner 用 3.3.102 冻结快照补**（代码已不依赖 1080p 常量；本 worker 未拍 16:10）。
 - **未做/下一轮**：3.3.102 16:10/`zhs` 的 O-71/UX① 实拍；美术 P2-3/4/5（升级图复用/近全黑卡图/遗物圆底，无候选）；UX ②③⑤（长公式、防御/技能前冲、设置可发现）；**`transform*`/开大动画本体/帧/裁切/时长/来源永久禁止**。
+
+## 48. 第 45 轮（3.3.103）：无美术/动画资源改动（HUD 文案 2x→2 倍速）
+
+- **美术资源**：未新增/修改/删除任何 `pkg/zhiji/art/` 文件（art 318；`transform*` 未触碰；未运行任何美术生成脚本；不涉及备份/许可变更）。
+- **代码内 UI 文案（非美术）**：`SettingsBridge` Options/LabelOf/Description 的“2x”→“2 倍速”（`ModeFromLabel` 仍兼容 `2x`/`2倍速`/`两倍速`，旧 prefs/旧 Jmc 配置仍可读）；`CharPatches` 选人页开关 tooltip “开 → 2x → 关”→“开 → 2 倍速 → 关”；`Visuals` HUD 第二行“变身演出 2x”→“变身演出 2 倍速”。均不改版式/坐标/字号/层级；`Visuals.cs` 仅此一行（3.3.102 的 `_ostyLayer`/`TipNodeFromTopBar`/`_selfDrawnHidden` 保留）。
+- **验证**：V1 `SETTINGS options=开/2 倍速/关 labels=关/开/2 倍速 parse=0/1/2 roundtrip=True noJmcDep=True ok=True`；V2 r55reg2 `settings`/`anim_*`/`motion*` 全 PASS（202/202）；`Visuals` 的 `ostySkinParent/overlayParent/selfDrawnHidden` 未被回退（`v2-wave5` 逻辑保留，3.3.102 证据仍有效；3.3.103 未重跑 wave5）。
+- **未做**：3.3.103 真实鼠标 HUD/设置页/选人页截图（文案仅 2 字变化）；16:10/`zhs` 复测由 qa-runner 在冻结快照上补。
