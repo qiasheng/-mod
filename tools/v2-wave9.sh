@@ -3,9 +3,10 @@
 #
 # 覆盖（docs/优化/饥约-实现设计.md §7.2；基线 r35reg-profile，clean_profile 只留 FleshStilts）：
 #   c0      0 级=现状：无敌人加成、evolve feast=13（高跷+8）、红神回合抽牌 5；t:contract 默认 level=0/unlocked=1/run=0。
+#           （pulse:400 经 AddPulse → 400 转 100 饥饿后余 1；高跷回合开始 +1。）
 #   c1      1 级薄餐：开局快照之后金币封顶 75、apply:1 后敌人生命 +ceil(base*4%)、事件金币走 Player 重载（V1 纯函数）；
 #           中途改选 select=4 不改当前局（run=1）；再开战仍 lv=1。
-#   c2      2 级饥肠：敌人 +8%；变身后转化 0/4+20/8+4 → feast=6；饥饿自伤 7%（t:famine loss=ceil(max*7/100)）；
+#   c2      2 级饥肠：敌人 +8%；变身后转化 0/4+20/8+4 → feast=6（pulse:400 实测余 1，饥饿 100）；饥饿自伤 7%（t:famine loss=ceil(max*7/100)）；
 #           真·童年的终结变身手牌仍 5、无血祭日志。
 #   c3      3 级慢宴：红神每回合抽牌 4（连续两回合 reddraw done: … -> 4），无 -> 5。
 #   c4      4 级血祭：童年终结变身 cost=ceil(100*10%)=10（100->90）、pulse=0（不走 LoseHpInternal）；
@@ -206,7 +207,7 @@ scenario_c0() {
     case_cmd "$label state0" "state" "state form=" 30
     line=$(last_line "$CASE_OUT")
     check_has "$label hunger=100" "$line" " hunger=100 "
-    check_has "$label pulse=0" "$line" " pulse=0 "
+    check_has "$label pulse=1 (400=100 hunger + 1 leftover)" "$line" " pulse=1 "
     check_has "$label stand=20" "$line" " stand=20 "
     case_cmd "$label evolve" "evolve" "debug evolve form=RedGod " 30 || { stop_sess "$label"; return; }
     line=$(grep -E 'debug evolve form=RedGod' "$(glog)" | tail -n 1)
@@ -280,7 +281,7 @@ scenario_c2() {
     case_cmd "$label state0" "state" "state form=" 30
     line=$(last_line "$CASE_OUT")
     check_has "$label hunger=100" "$line" " hunger=100 "
-    check_has "$label pulse=0" "$line" " pulse=0 "
+    check_has "$label pulse=1 (400=100 hunger + 1 leftover)" "$line" " pulse=1 "
     check_has "$label stand=20" "$line" " stand=20 "
     maxh=$(hp_max "$line")
     record "  maxHp=$maxh"
