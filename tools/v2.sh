@@ -202,7 +202,9 @@ case "${1:-}" in
         run_case asc10      "t:asc:10" "t:asc level=10 poverty=True noInject=True" 30
         # 3.3.100（第四波 P2 #4）：自然 12% DOT 兜底必须真正掷中（400 次下期望 ~14 次，漏掷概率 <1e-6），
         # 不再像旧断言 dotFallback=[0-9]+ 那样允许“12% 分支永不触发”也 PASS。
-        run_case rare       "t:rare:400" "t:rare rolls=400 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL,.* asc=0 inject=True" 120
+        # 3.3.102（第五波 P2 #1）：`dotFallback=[1-9][0-9]*` 仍允许“任意非零率”（0.1%/50% 都能过）；
+        # 收紧到 2..35 次（400 次下 dotEligible≈100、12% 期望≈12；0 次/1 次与 50% 的 ~50 次都会失败）。
+        run_case rare       "t:rare:400" "t:rare rolls=400 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=([2-9]|[12][0-9]|3[0-5]) rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL,.* asc=0 inject=True" 120
         # 3.3.95（红队 P1 #9）：FilterThroughEpochs 输出（奖励池 95 = 106 - 9 红神 - 2 特殊；无 null；三档齐全）
         run_case poolreward "t:rare:20"  "pool reward filter in=106 out=95 skippedNull=0 redGod=9 special=2 rarities=ok" 90
         # 3.3.99（A-P1 #7）：t:rbforce 强制 12% DOT 兜底命中——缺 DOT 的奖励全部被注入 DOT（dotLists=500），

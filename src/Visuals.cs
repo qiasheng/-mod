@@ -410,6 +410,9 @@ namespace Zhiji
                     + " statLayer=" + (_statLayer != null && GodotObject.IsInstanceValid(_statLayer) && _statLayer.Visible)
                     + " ostyLayer=" + (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer) && _ostyLayer.Visible)
                     + " ostyParent=" + (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer) && _ostyLayer.GetParent() != null ? _ostyLayer.GetParent().Name.ToString() : "-")
+                    + " ostySkinParent=" + ParentNameOf(_ostySkin)
+                    + " overlayParent=" + ParentNameOf(_overlay)
+                    + " selfDrawnHidden=" + _selfDrawnHidden
                     + " hudYield=" + _hudYielded
                     + " tips=" + HoverTipRectsSummary()
                     + " thought=" + (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel) && _thoughtLabel.Visible)
@@ -417,6 +420,17 @@ namespace Zhiji
                     + " toast=" + toastInfo;
             }
             catch (Exception e) { return "err=" + e.Message; }
+        }
+
+        static string ParentNameOf(Godot.Node n)
+        {
+            try
+            {
+                if (n == null || !GodotObject.IsInstanceValid(n)) return "-";
+                var p = n.GetParent();
+                return p != null && p.Name != null ? p.Name.ToString() : "-";
+            }
+            catch { return "-"; }
         }
 
         static void WalkScene(Node n)
@@ -552,6 +566,10 @@ namespace Zhiji
         static Godot.Control _ostyLayer;
         static Godot.Node _hoverTipsNode;
         static bool _hudYielded;
+        // 3.3.102（第五波 P2 #4）：结算/战败 GameOver 界面压入后 HideAllSelfDrawn 要一直压住
+        // 自绘层，直到下一场战斗 ShowOverlay 重新放行；否则 SyncUiOcclusion 每 150ms 会把
+        // 已迁到 _ostyLayer 的血肉/玩家立绘重新显示出来（胜利结算页 ≤0.7s 残影）。
+        static bool _selfDrawnHidden;
 
         static void EnsureStatPanel()
         {
@@ -692,13 +710,54 @@ namespace Zhiji
                 if (hover == null) return false;
                 int cc = hover.GetChildCount();
                 if (cc <= 0) return false;
-                // HUD 实际占位约 x 0..780、y 140..330（最多 4 行：形态/自助餐/卑贱/心声）。
+                // 3.3.102（第五波 P2 #6）：不再用 1080p 硬编码矩形。实际 HUD 标签的 GlobalRect
+                // 随文本/分辨率/缩放变化（16:10 更宽/更高），用它 + 8px 内边距决定让位区域。
                 var hudRect = new Rect2(0, 140, 780, 190);
+                try
+                {
+                    if (_statLabel != null && GodotObject.IsInstanceValid(_statLabel))
+                    {
+                        var hr = _statLabel.GetGlobalRect();
+                        if (hr.Size.X > 40 && hr.Size.Y > 20) hudRect = hr.Grow(8f);
+                    }
+                }
+                catch { }
                 for (int i = 0; i < cc; i++)
                 {
                     var c = hover.GetChild(i);
                     if (c == null) continue;
+                    // 只对顶栏来源（遗物/药水/生命/金币/层数等）的提示框让位：手牌/敌人提示框
+                    // 即使与 HUD 有像素相交也不隐藏 HUD（避免 16:10/缩放下卡牌悬停误隐藏/闪烁）。
+                    if (!TipNodeFromTopBar(c)) continue;
                     if (TipNodeHitsHud(c, 0, hudRect)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        // NHoverTipSet._owner 是私有字段；沿 owner 的祖先链找顶栏语义节点。取不到 owner 时
+        // 保守返回 false（卡牌/敌人/遗物详情等提示不触发 HUD 让位；顶栏遗物/药水/生命/金币/
+        // 层数/进阶提示的 owner 都在 TopBar 子树内）。
+        static bool TipNodeFromTopBar(Godot.Node setNode)
+        {
+            try
+            {
+                if (setNode == null) return false;
+                var f = setNode.GetType().GetField("_owner", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                var owner = f != null ? f.GetValue(setNode) as Godot.Node : null;
+                int guard = 0;
+                while (owner != null && guard++ < 10)
+                {
+                    string nm = owner.Name != null ? owner.Name.ToString() : "";
+                    string tn = owner.GetType().Name;
+                    if (nm.Contains("TopBar") || tn.Contains("TopBar")
+                        || tn.Contains("Relic") || tn.Contains("Potion")
+                        || tn.Contains("Ascension") || tn.Contains("Floor")
+                        || tn.Contains("Gold") || tn.Contains("Health") || tn.Contains("Portrait")
+                        || tn.Contains("Timer"))
+                        return true;
+                    owner = owner.GetParent();
                 }
             }
             catch { }
@@ -817,6 +876,21 @@ namespace Zhiji
                 if (!inCombat)
                 {
                     try { _ostySkin.Visible = false; if (_ostyBg != null && GodotObject.IsInstanceValid(_ostyBg)) _ostyBg.Visible = false; if (_ostyFill != null && GodotObject.IsInstanceValid(_ostyFill)) _ostyFill.Visible = false; if (_ostyHp != null && GodotObject.IsInstanceValid(_ostyHp)) _ostyHp.Visible = false; } catch { }
+                    return;
+                }
+                // 3.3.102（第五波 P2 #4）：结算/战败 GameOver 界面压入后 HideAllSelfDrawn 置位，
+                // 抑制期间不重新显示血肉/血条（新战斗 ShowOverlay 会清除该位）。
+                if (_selfDrawnHidden)
+                {
+                    try
+                    {
+                        _ostySkin.Visible = false;
+                        if (_ostyBg != null && GodotObject.IsInstanceValid(_ostyBg)) _ostyBg.Visible = false;
+                        if (_ostyFill != null && GodotObject.IsInstanceValid(_ostyFill)) _ostyFill.Visible = false;
+                        if (_ostyHp != null && GodotObject.IsInstanceValid(_ostyHp)) _ostyHp.Visible = false;
+                        if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = false;
+                    }
+                    catch { }
                     return;
                 }
                 var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
@@ -1867,6 +1941,9 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.102（第五波 P2 #4）：GameOver 界面压入后持续压住自绘层，直到下一场战斗
+                // ShowOverlay 重新放行；否则 SyncUiOcclusion 会把已迁到 _ostyLayer 的血肉/立绘再显示。
+                _selfDrawnHidden = true;
                 HideOverlay();
                 Godot.CanvasLayer[] layers = { _statLayer, _fxLayer, _zoomLayer };
                 int n = 0;
@@ -1876,6 +1953,14 @@ namespace Zhiji
                     if (!cl.Visible) continue;
                     cl.Visible = false;
                     n++;
+                }
+                if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer))
+                {
+                    if (_ostyLayer.Visible) { _ostyLayer.Visible = false; n++; }
+                    try { if (_ostySkin != null && GodotObject.IsInstanceValid(_ostySkin)) _ostySkin.Visible = false; } catch { }
+                    try { if (_ostyBg != null && GodotObject.IsInstanceValid(_ostyBg)) _ostyBg.Visible = false; } catch { }
+                    try { if (_ostyFill != null && GodotObject.IsInstanceValid(_ostyFill)) _ostyFill.Visible = false; } catch { }
+                    try { if (_ostyHp != null && GodotObject.IsInstanceValid(_ostyHp)) _ostyHp.Visible = false; } catch { }
                 }
                 ZLog.W("self-drawn hidden (" + why + ") n=" + n);
             }
@@ -2046,7 +2131,7 @@ namespace Zhiji
                 bool blocked = FindVisibleUi(tree.Root, 0);
                 if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.Visible = !blocked;
                 if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = !blocked;
-                if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = !blocked;
+                if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = !blocked && !_selfDrawnHidden;
             }
             catch { }
         }
@@ -2084,6 +2169,8 @@ namespace Zhiji
                 }
                 // 结算/战败界面期间不允许再弹出立绘（否则会盖住分数面板）
                 if (GameOverUp()) { ZLog.W("overlay skipped (game over screen up)"); return; }
+                // 3.3.102（第五波 P2 #4）：新战斗/新一局重新放行自绘层（HideAllSelfDrawn 的抑制解除）。
+                _selfDrawnHidden = false;
                 _red = red;                                  // ← 每次显示都按真实形态重置，避免沿用上一局的标记
                 if (_deathWanted || DeathSpriteVisible()) HideDeathSprite("overlay shown");
                 if (_overlay == null || !GodotObject.IsInstanceValid(_overlay))
