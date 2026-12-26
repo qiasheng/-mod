@@ -771,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.90");
+                ZLog.W("entry build 3.3.91");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2531,9 +2531,15 @@ namespace Zhiji
                     }
                     catch (Exception eSt) { ZLog.W("t:asstop fail " + eSt.GetBaseException().Message); }
                 }
-                if (cmd && cmdText == "t:autoslay")
+                if (cmd && (cmdText == "t:autoslay" || cmdText.StartsWith("t:autoslay:")))
                 {
-                    // 引擎自带 AutoSlayer：程序化开局并自动打牌（无需鼠标输入，适合 GPU 性能测试）
+                    // 引擎自带 AutoSlayer：程序化开局并自动打牌（无需鼠标输入，适合整局自然跑团/性能测试）。
+                    // 3.3.91（R39-01）：v0.115.0 的 AutoSlayer.Start 是
+                    //   Start(string seed, string? mode, string? logFile, bool showPopups)
+                    // 4 个参数；旧测试台按早期 2 参数签名 Invoke，实测报
+                    //   "Parameter count mismatch"（r35a），整局自动跑团入口因此失效。
+                    // 这里按参数名填充（seed/mode/logFile/showPopups），兼容 2/3/4 参数的历史签名。
+                    // 用法：t:autoslay（默认 seed=zhiji_perf）或 t:autoslay:<seed>。
                     try
                     {
                         var asT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.AutoSlay.AutoSlayer", false) : null;
@@ -2543,12 +2549,71 @@ namespace Zhiji
                             var inst = Activator.CreateInstance(asT);
                             _autoslayer = inst;
                             var startM = asT.GetMethod("Start", BindingFlags.Public | BindingFlags.Instance);
-                            var logPath = System.IO.Path.Combine(ZLog.LogDirPublic() ?? "/tmp", "autoslay.log");
-                            startM.Invoke(inst, new object[] { "zhiji_perf", logPath });
-                            ZLog.W("t:autoslay started log=" + logPath);
+                            if (startM == null) { ZLog.W("t:autoslay: Start not found"); }
+                            else
+                            {
+                                string seedA = cmdText.StartsWith("t:autoslay:")
+                                    ? cmdText.Substring("t:autoslay:".Length) : "zhiji_perf";
+                                if (string.IsNullOrEmpty(seedA)) seedA = "zhiji_perf";
+                                var logPath = System.IO.Path.Combine(ZLog.LogDirPublic() ?? "/tmp", "autoslay.log");
+                                var ps = startM.GetParameters();
+                                var argsA = new object[ps.Length];
+                                for (int pi = 0; pi < ps.Length; pi++)
+                                {
+                                    string pn = ps[pi].Name ?? "";
+                                    if (pn.IndexOf("seed", StringComparison.OrdinalIgnoreCase) >= 0) argsA[pi] = seedA;
+                                    else if (pn.IndexOf("mode", StringComparison.OrdinalIgnoreCase) >= 0) argsA[pi] = null;
+                                    else if (pn.IndexOf("log", StringComparison.OrdinalIgnoreCase) >= 0) argsA[pi] = logPath;
+                                    else if (ps[pi].ParameterType == typeof(bool)) argsA[pi] = false;
+                                    else if (ps[pi].HasDefaultValue) argsA[pi] = ps[pi].DefaultValue;
+                                    else argsA[pi] = null;
+                                }
+                                startM.Invoke(inst, argsA);
+                                ZLog.W("t:autoslay started seed=" + seedA + " params=" + ps.Length + " log=" + logPath);
+                            }
                         }
                     }
                     catch (Exception eAS) { ZLog.W("t:autoslay fail " + eAS.GetBaseException().Message); }
+                }
+                if (cmd && cmdText == "t:preloadzhiji")
+                {
+                    // 3.3.91（R39-02）：v0.115 的 AutoSlayer 在开局后只等 nodeWaitTimeout=10s 就要
+                    // RunState.CurrentRoom 已分配；真实流程要等 PreloadManager.LoadRunAssets("characters=ZHIJI")
+                    // 的 41 个资源 + 7 个 vfx 在 llvmpipe 下加载完（r35a 实测 >10s），因此 AutoSlay
+                    // 必然以 "Room type not assigned" 退出（r35a/r35b）。
+                    // 在主菜单先做一次与 LoadRunAssets 相同的角色资源预载（不依赖不存在的 RunManager.NetService），
+                    // 等日志出现 characters=ZHIJI Complete 后再 t:autoslay，开局时 needLoaded 为空即可在 10s 内进房。
+                    try
+                    {
+                        var pmT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Assets.PreloadManager", false) : null;
+                        var asT2 = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Assets.AssetSets", false) : null;
+                        if (pmT == null || asT2 == null) { ZLog.W("t:preloadzhiji: types not found"); }
+                        else
+                        {
+                            var gp = pmT.GetMethod("GetRunAssetPaths", BindingFlags.NonPublic | BindingFlags.Static);
+                            var las = pmT.GetMethod("LoadAssetSets", BindingFlags.NonPublic | BindingFlags.Static);
+                            var runSetP = asT2.GetProperty("RunSet", BindingFlags.Public | BindingFlags.Static);
+                            var commonP = asT2.GetProperty("CommonAssets", BindingFlags.Public | BindingFlags.Static);
+                            if (gp == null || las == null || runSetP == null || commonP == null)
+                                ZLog.W("t:preloadzhiji: members missing gp=" + (gp != null) + " las=" + (las != null)
+                                    + " runSet=" + (runSetP != null) + " common=" + (commonP != null));
+                            else
+                            {
+                                var chArr = new CharacterModel[] { ModelDb.Character<Zhiji>() };
+                                var paths = gp.Invoke(null, new object[] { chArr, false }) as System.Collections.IEnumerable;
+                                var hs = new HashSet<string>();
+                                if (paths != null) foreach (var p in paths) { var sp = p as string; if (sp != null) hs.Add(sp); }
+                                runSetP.SetValue(null, hs);
+                                var common = commonP.GetValue(null) as System.Collections.Generic.IEnumerable<string>;
+                                var setArr = common != null
+                                    ? new System.Collections.Generic.IEnumerable<string>[] { common, hs }
+                                    : new System.Collections.Generic.IEnumerable<string>[] { hs };
+                                var taskObj = las.Invoke(null, new object[] { "characters=ZHIJI", setArr });
+                                ZLog.W("t:preloadzhiji started paths=" + hs.Count + " task=" + (taskObj != null));
+                            }
+                        }
+                    }
+                    catch (Exception ePL) { ZLog.W("t:preloadzhiji fail " + ePL.GetBaseException().Message); }
                 }
                 if (cmd && cmdText.StartsWith("t:"))
                 {

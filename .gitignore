@@ -15,3 +15,8 @@ refs/
 
 # 交接文档不公开
 HANDOVER.md
+
+# Python 工具缓存
+tools/__pycache__/
+__pycache__/
+*.pyc
