@@ -522,6 +522,11 @@ namespace Zhiji
         public const int RedFeastDone = 1 << 4;   // 第三层「红神余宴」已完成（3.3.80）
         public const int HatchRefused = 1 << 5;   // 第一层「孵化完成」被拒绝（3.3.97：允许本幕晚签「孵化·余温」）
         public const int HatchLateDone = 1 << 6;  // 「孵化·余温」已完成（晚签或熄火，3.3.97）
+        // 3.3.104（第五波 P2 #3）：区分“成功发放遗物”与“主动放弃”分支，供旧档安全迁移使用。
+        // 旧档没有这两位，迁移不会据此清位（避免重开当年已选的熄火/剖胸/关门）；只有“新位=1 且
+        // 遗物缺失”的损坏档才清位重领。仅在成功拿到 UnboundHeart / RedGodHeart 的分支置位。
+        public const int HatchLateSigned = 1 << 7;   // 「孵化·余温」成功晚签并发放 UnboundHeart
+        public const int RedHeartAccepted = 1 << 8;  // 「红神之心」成功领受并发放 RedGodHeart
 
         static string KeyOf(int flag) => "runflag_" + flag;
 

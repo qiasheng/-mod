@@ -64,16 +64,50 @@ namespace Zhiji
         // 若回调因遗物发放失败而不结算，页面上就没有按钮了（等于软锁，不能靠“玩家再点一次”）。
         // 失败路径用 SetEventState 把初始描述与新鲜选项放回去：StateChanged → NEventRoom.RefreshEventState
         // → 重新生成选项按钮，玩家可重试。
-        public static void RestoreOptions(MegaCrit.Sts2.Core.Models.EventModel ev, LocString desc, IReadOnlyList<EventOption> options)
+        // 3.3.104（第五波 P2 #5）：GetMethod("SetEventState") 在引擎未来新增重载时会抛
+        // AmbiguousMatchException，且 Invoke 失败时上层无法知道“选项没有恢复”（软锁）。
+        // 这里按精确签名缓存 MethodInfo（LocString + IEnumerable<EventOption>），并返回 bool。
+        static MethodInfo _setEventStateMi;
+        static MethodInfo SetEventStateMethod()
+        {
+            if (_setEventStateMi != null) return _setEventStateMi;
+            try
+            {
+                foreach (var m in typeof(EventModel).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+                {
+                    if (m.Name != "SetEventState") continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length != 2) continue;
+                    if (ps[0].ParameterType != typeof(LocString)) continue;
+                    if (!typeof(System.Collections.Generic.IEnumerable<EventOption>).IsAssignableFrom(ps[1].ParameterType)) continue;
+                    _setEventStateMi = m;
+                    break;
+                }
+            }
+            catch { }
+            return _setEventStateMi;
+        }
+
+        public static bool RestoreOptions(MegaCrit.Sts2.Core.Models.EventModel ev, LocString desc, IReadOnlyList<EventOption> options)
         {
             try
             {
-                if (ev == null) return;
-                var m = typeof(EventModel).GetMethod("SetEventState", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { desc, options });
-                else ZLog.W("restore options: SetEventState not found");
+                if (ev == null) return false;
+                var m = SetEventStateMethod();
+                if (m == null) { ZLog.W("restore options: SetEventState(2-arg) not found"); return false; }
+                m.Invoke(ev, new object[] { desc, options });
+                return true;
             }
-            catch (Exception e) { ZLog.W("restore options fail " + e.GetBaseException().Message); }
+            catch (Exception e) { ZLog.W("restore options fail " + e.GetBaseException().Message); return false; }
+        }
+
+        // 失败路径统一入口：恢复初始页+新鲜选项供重试；若连选项都恢复不了（反射失配/引擎异常），
+        // 直接 ForceFinish，避免事件无按钮软锁。reward 未发放，Finish 文案用初始页（无奖励结算）。
+        public static void RestoreOrFinish(MegaCrit.Sts2.Core.Models.EventModel ev, string fallbackKey, LocString desc, IReadOnlyList<EventOption> options)
+        {
+            if (RestoreOptions(ev, desc, options)) return;
+            ZLog.W("restore options failed -> force finish key=" + fallbackKey);
+            ForceFinish(ev, fallbackKey);
         }
     }
 
@@ -110,22 +144,41 @@ namespace Zhiji
             catch { return false; }
         }
 
-        public static async Task<bool> Obtain<T>(Player pl, string tag, string failKey) where T : RelicModel
+        // 3.3.104（第五波 P2 #2）：事件里原本是 fire-and-forget 的 9 处 Obtain 统一走这里。
+        // 旧行为对 CrimsonCradle/Stigmata/VileCrown/AfterimageChime/BleedBoard/GoldenShroud/三纹章
+        // 允许重复获取（如初始档已带两枚 CRIMSON_CRADLE），因此新增 allowDuplicate：未置位时
+        // Has<T> 早退，置位时用 before/after 计数判断是否真的入包，不改变旧的可重复语义。
+        public static int Count<T>(Player pl) where T : RelicModel
         {
+            int n = 0;
+            try
+            {
+                if (pl != null && pl.Relics != null)
+                    foreach (var r in pl.Relics) if (r is T) n++;
+            }
+            catch { }
+            return n;
+        }
+
+        public static async Task<bool> Obtain<T>(Player pl, string tag, string failKey, bool allowDuplicate = false) where T : RelicModel
+        {
+            int before = Count<T>(pl);
             try
             {
                 if (pl == null) return false;
-                if (Has<T>(pl)) { ZLog.W(tag + " obtain already has " + typeof(T).Name); return true; }
+                if (!allowDuplicate && before > 0) { ZLog.W(tag + " obtain already has " + typeof(T).Name); return true; }
                 if (InjectedFailure(failKey)) { ZLog.W(tag + " obtain injected fail key=" + failKey); return false; }
                 await MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<T>(pl);
-                bool ok = Has<T>(pl);
-                ZLog.W(tag + " obtain ok=" + ok);
+                int after = Count<T>(pl);
+                bool ok = allowDuplicate ? after > before : after > 0;
+                ZLog.W(tag + " obtain ok=" + ok + (allowDuplicate ? " count=" + after : ""));
                 return ok;
             }
             catch (Exception e)
             {
-                bool has = Has<T>(pl);
-                ZLog.W(tag + " obtain fail " + e.GetBaseException().Message + " has=" + has);
+                int after = Count<T>(pl);
+                bool has = allowDuplicate ? after > before : after > 0;
+                ZLog.W(tag + " obtain fail " + e.GetBaseException().Message + " has=" + has + (allowDuplicate ? " count=" + after : ""));
                 return has;
             }
         }
@@ -341,8 +394,14 @@ namespace Zhiji
                 var pl = PlayerOf(ev);
                 if (pl != null)
                 {
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<CrimsonCradle>(pl)
-                        .ContinueWith(x => ZLog.W("red cradle relic ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                    // 3.3.104（第五波 P2 #2）：await 确认入包后才给“下一战饥饿 +30”；失败恢复选项可重试。
+                    bool ok = await RelicGrant.Obtain<CrimsonCradle>(pl, "red cradle", "CRIMSON_CRADLE", true);
+                    if (!ok)
+                    {
+                        ZLog.W("red cradle lie aborted: relic obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "RED_CRADLE.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     ZhijiStore.QueueEventHunger(pl, 30);
                     ZLog.W("red cradle: lie, next combat hunger +30");
                 }
@@ -451,8 +510,14 @@ namespace Zhiji
                 var pl = PlayerOf(ev);
                 if (pl != null)
                 {
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<Stigmata>(pl)
-                        .ContinueWith(x => ZLog.W("red church relic ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                    // 3.3.104（P2 #2）：先确认遗物入包，再扣 10% 最大生命；失败不扣血、恢复选项。
+                    bool ok = await RelicGrant.Obtain<Stigmata>(pl, "red church", "STIGMATA", true);
+                    if (!ok)
+                    {
+                        ZLog.W("red church offer aborted: relic obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "RED_CHURCH.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     if (pl.Creature != null)
                     {
                         int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
@@ -653,14 +718,20 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
+                    // 3.3.104（P2 #2）：先 await 王冠入包，再扣 10% 最大生命；失败不扣血、恢复选项。
+                    bool ok = await RelicGrant.Obtain<VileCrown>(pl, "vile market", "VILE_CROWN", true);
+                    if (!ok)
+                    {
+                        ZLog.W("vile market pledge aborted: relic obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "VILE_MARKET.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     if (pl.Creature != null)
                     {
                         int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
                         pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
                         ZLog.W("vile market: pledge -maxhp " + loss);
                     }
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<VileCrown>(pl)
-                        .ContinueWith(x => ZLog.W("vile market crown ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
                 }
             }
             catch (Exception e) { ZLog.W("vile market pledge fail " + e.Message); }
@@ -765,9 +836,15 @@ namespace Zhiji
                     }
                     else if (pl.Gold >= ChimePrice)
                     {
+                        // 3.3.104（P2 #2）：先 await 铃入包，再扣金币；失败不扣金、恢复选项。
+                        bool ok = await RelicGrant.Obtain<AfterimageChime>(pl, "afterimage fork", "AFTERIMAGE_CHIME");
+                        if (!ok)
+                        {
+                            ZLog.W("afterimage fork buy aborted: relic obtain failed, restoring options for retry");
+                            EvGuard.RestoreOrFinish(ev, "AFTERIMAGE_FORK.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                            return;
+                        }
                         pl.Gold -= ChimePrice;
-                        _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<AfterimageChime>(pl)
-                            .ContinueWith(x => ZLog.W("afterimage fork chime ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) + " gold=" + pl.Gold));
                         ZLog.W("afterimage fork: bought chime gold=" + pl.Gold);
                     }
                     else
@@ -836,8 +913,14 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<BleedBoard>(pl)
-                        .ContinueWith(x => ZLog.W("blood gift board ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                    // 3.3.104（P2 #2）：await 确认入包；失败恢复选项可重试。
+                    bool ok = await RelicGrant.Obtain<BleedBoard>(pl, "blood gift", "BLEED_BOARD", true);
+                    if (!ok)
+                    {
+                        ZLog.W("blood gift sample aborted: relic obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "BLOOD_GIFT.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                 }
             }
             catch (Exception e) { ZLog.W("blood gift sample fail " + e.Message); }
@@ -852,13 +935,23 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    if (pl.Creature != null)
+                    // 3.3.104（P2 #2）：先 await 寿衣入包，成功后再扣 15% 最大生命与置状态；失败不扣血。
+                    bool ok = await RelicGrant.Obtain<GoldenShroud>(pl, "blood gift", "GOLDEN_SHROUD", true);
+                    if (!ok)
                     {
-                        int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.15);
-                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                        ZLog.W("blood gift wear aborted: relic obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "BLOOD_GIFT.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
                     }
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<GoldenShroud>(pl)
-                        .ContinueWith(x => ZLog.W("blood gift shroud ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                    try
+                    {
+                        if (pl.Creature != null)
+                        {
+                            int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.15);
+                            pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                        }
+                    }
+                    catch (Exception eHp) { ZLog.W("blood gift wear maxhp fail " + eHp.GetBaseException().Message); }
                     try { var stS = ZhijiStore.Of(pl); stS.GoldShroud = true; stS.Form = ZhijiForm.Normal; } catch { }
                 }
             }
@@ -1019,9 +1112,15 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
+                    // 3.3.104（P2 #2）：先 await 纹章入包，成功后再 PayHp；失败不扣血、恢复选项。
+                    bool ok = await RelicGrant.Obtain<WarSigil>(pl, "war council war", "WAR_SIGIL", true);
+                    if (!ok)
+                    {
+                        ZLog.W("war council war aborted: sigil obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "WAR_COUNCIL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     PayHp(pl, 0.05);
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<WarSigil>(pl)
-                        .ContinueWith(x => ZLog.W("war council war sigil ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
                 }
             }
             catch (Exception e) { ZLog.W("war council war fail " + e.Message); }
@@ -1036,9 +1135,14 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
+                    bool ok = await RelicGrant.Obtain<GuardSigil>(pl, "war council guard", "GUARD_SIGIL", true);
+                    if (!ok)
+                    {
+                        ZLog.W("war council guard aborted: sigil obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "WAR_COUNCIL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     PayHp(pl, 0.05);
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<GuardSigil>(pl)
-                        .ContinueWith(x => ZLog.W("war council guard sigil ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
                 }
             }
             catch (Exception e) { ZLog.W("war council guard fail " + e.Message); }
@@ -1053,9 +1157,14 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
+                    bool ok = await RelicGrant.Obtain<BalanceSigil>(pl, "war council balance", "BALANCE_SIGIL", true);
+                    if (!ok)
+                    {
+                        ZLog.W("war council balance aborted: sigil obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "WAR_COUNCIL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     PayHp(pl, 0.05);
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<BalanceSigil>(pl)
-                        .ContinueWith(x => ZLog.W("war council balance sigil ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
                 }
             }
             catch (Exception e) { ZLog.W("war council balance fail " + e.Message); }
@@ -1201,7 +1310,7 @@ namespace Zhiji
                     if (!haveHeart)
                     {
                         ZLog.W("hatch accept aborted: heart obtain failed, restoring options for retry");
-                        EvGuard.RestoreOptions(ev, InitialDescription(), BuildOptions(ev));
+                        EvGuard.RestoreOrFinish(ev, "HATCH.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
                     // 全牌组附魔「失控」
@@ -1326,7 +1435,7 @@ namespace Zhiji
                     if (!haveHeart)
                     {
                         ZLog.W("hatchlate accept aborted: heart obtain failed, restoring options for retry");
-                        EvGuard.RestoreOptions(ev, InitialDescription(), BuildOptions(ev));
+                        EvGuard.RestoreOrFinish(ev, "HATCH_LATE.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
                     int ench = EnchantDeck(pl, "hatchlate");
@@ -1343,6 +1452,8 @@ namespace Zhiji
                     }
                     catch (Exception eGs) { ZLog.W("hatchlate grant summon fail " + eGs.Message); }
                     try { ZhijiRun.Set(pl, ZhijiRun.HatchLateDone); } catch { }
+                    // 3.3.104（第五波 P2 #3）：仅“成功晚签并拿到失控之心”的分支置位；熄火不置位。
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateSigned); } catch { }
                     ZLog.W("hatchlate accepted: enchanted " + ench + " cards maxhp -" + lost + " max=" + (pl.Creature != null ? pl.Creature.MaxHp : -1));
                 }
             }
@@ -1418,6 +1529,7 @@ namespace Zhiji
 
         static async Task Accept(EventModel ev)
         {
+            bool obtained = false;
             try
             {
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
@@ -1428,19 +1540,44 @@ namespace Zhiji
                     if (!haveHeart)
                     {
                         ZLog.W("red heart accept aborted: obtain failed, restoring options for retry");
-                        EvGuard.RestoreOptions(ev, InitialDescription(), BuildOptions(ev));
+                        EvGuard.RestoreOrFinish(ev, "RED_HEART.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
-                    if (pl.Creature != null)
+                    obtained = true;
+                    // 3.3.104（第五波 P2 #5）：SetMaxHpInternal 等抛错时不能让外层 catch 直接 Finish 而
+                    // 不置 Consume（否则红心可再触发并再扣 10% 最大生命）。这里局部兜住，成功获物后
+                    // 无论扣血是否成功都 Consume + 置 RedHeartAccepted，再 Finish。
+                    try
                     {
-                        int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
-                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                        if (pl.Creature != null)
+                        {
+                            int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
+                            pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                        }
                     }
+                    catch (Exception eHp) { ZLog.W("red heart maxhp fail " + eHp.GetBaseException().Message); }
                     ZLog.W("red heart accepted");
+                    Consume(pl);
+                    // 3.3.104（P2 #3）：只在“成功领受并拿到红神之心”的分支置位；剖胸/关门不置位。
+                    try { ZhijiRun.Set(pl, ZhijiRun.RedHeartAccepted); } catch { }
                 }
-                Consume(pl);
+                else Consume(pl);
             }
-            catch (Exception e) { ZLog.W("red heart accept fail " + e.Message); }
+            catch (Exception e)
+            {
+                ZLog.W("red heart accept fail " + e.Message);
+                // 成功获物后的意外异常：仍置完成位与 RedHeartAccepted，避免同一局再触发再扣 10%。
+                if (obtained)
+                {
+                    try
+                    {
+                        var pl2 = RedCradleEvent.PlayerOfPublic(ev);
+                        Consume(pl2);
+                        if (pl2 != null) ZhijiRun.Set(pl2, ZhijiRun.RedHeartAccepted);
+                    }
+                    catch { }
+                }
+            }
             Finish(ev, "RED_HEART.pages.ACCEPT.description");
             await Task.CompletedTask;
         }

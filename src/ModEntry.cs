@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.103");
+            ZLog.W("entry build 3.3.104");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -5660,6 +5660,47 @@ namespace Zhiji
                     var okW = ShowVictoryScreen("debug");
                     ZLog.W("t:winrun ok=" + okW);
                 }
+                // 3.3.104（第五波 P2 #2/#3）：事件 Obtain / 旧档迁移的测试探针。
+                // 输出原始 run flags、两位新位（HatchLateSigned/RedHeartAccepted）、关键遗物与 hp/gold，
+                // 以及正常流程下红心/晚签是否可再触发（旧档无新位应为不可重领）。
+                if (cmd && cmdText == "t:runflags")
+                {
+                    try
+                    {
+                        var plF = DebugPlayer();
+                        if (plF == null) ZLog.W("t:runflags no player");
+                        else
+                        {
+                            int rawF = -1;
+                            try { if (plF.Relics != null) foreach (var rF in plF.Relics) if (rF is FleshStilts sF) { rawF = sF.ZhijiRunFlags; break; } } catch { }
+                            bool hasUF = false, hasRGF = false;
+                            try { if (plF.Relics != null) foreach (var rF in plF.Relics) { if (rF is UnboundHeart) hasUF = true; if (rF is RedGodHeart) hasRGF = true; } } catch { }
+                            bool stDoneF = false;
+                            try { var stF = ZhijiStore.Of(plF); stDoneF = stF != null && stF.RedHeartDone; } catch { }
+                            int actF = -1;
+                            try { actF = plF.RunState.CurrentActIndex; } catch { }
+                            bool lateEligibleF = HatchLateEvent.Eligible(actF, hasUF,
+                                ZhijiRun.Has(plF, ZhijiRun.HatchSeen), ZhijiRun.Has(plF, ZhijiRun.HatchRefused), ZhijiRun.Has(plF, ZhijiRun.HatchLateDone));
+                            bool redEligibleF = hasUF && !hasRGF && actF == 1
+                                && ZhijiRun.Has(plF, ZhijiRun.HatchSeen) && !stDoneF && !ZhijiRun.Has(plF, ZhijiRun.RedHeartDone);
+                            ZLog.W("t:runflags raw=" + rawF
+                                + " seen=" + ZhijiRun.Has(plF, ZhijiRun.HatchSeen)
+                                + " redheart=" + ZhijiRun.Has(plF, ZhijiRun.RedHeartDone)
+                                + " vassal=" + ZhijiRun.Has(plF, ZhijiRun.VassalGrown)
+                                + " diner=" + ZhijiRun.Has(plF, ZhijiRun.DinerSeen)
+                                + " redfeast=" + ZhijiRun.Has(plF, ZhijiRun.RedFeastDone)
+                                + " refused=" + ZhijiRun.Has(plF, ZhijiRun.HatchRefused)
+                                + " late=" + ZhijiRun.Has(plF, ZhijiRun.HatchLateDone)
+                                + " lateSigned=" + ZhijiRun.Has(plF, ZhijiRun.HatchLateSigned)
+                                + " redAccepted=" + ZhijiRun.Has(plF, ZhijiRun.RedHeartAccepted)
+                                + " hasUnboundHeart=" + hasUF + " hasRedGodHeart=" + hasRGF
+                                + " lateEligible=" + lateEligibleF + " redHeartEligible=" + redEligibleF
+                                + " gold=" + plF.Gold + " hp=" + (plF.Creature != null ? plF.Creature.CurrentHp + "/" + plF.Creature.MaxHp : "?")
+                                + " act=" + actF);
+                        }
+                    }
+                    catch (Exception eF) { ZLog.W("t:runflags fail " + eF.GetBaseException().Message); }
+                }
                 if (cmd && cmdText == "t:evallowed")
                 {
                     // 列出当前 act 下允许出现的事件（含我们的宿主 DenseVegetation/SunkenTreasury 是否在内）
@@ -5930,7 +5971,7 @@ namespace Zhiji
         static void MigrateLegacyRun(MegaCrit.Sts2.Core.Runs.RunState state)
         {
             if (state == null || state.Players == null) return;
-            int nCards = 0, nBags = 0, nDup = 0, nBackfill = 0;
+            int nCards = 0, nBags = 0, nDup = 0, nBackfill = 0, nLateRepair = 0, nHeartRepair = 0;
             FleshStilts flesh = null;
             try { flesh = MegaCrit.Sts2.Core.Models.ModelDb.Relic<FleshStilts>(); } catch { }
             foreach (var pl in state.Players)
@@ -6027,6 +6068,36 @@ namespace Zhiji
                     }
                 }
                 catch (Exception eDup) { ZLog.W("legacy migrate dup relic fail " + eDup.GetBaseException().Message); }
+                // 3.3.104（第五波 P2 #3 安全版）：只修“新位=1 但遗物缺失”的损坏档。
+                // 旧档没有 HatchLateSigned / RedHeartAccepted，不自动清位重领（HatchLateDone 也由
+                // 熄火置位、RedHeartDone 也由剖胸/关门置位，直接清位会重开当年主动放弃的分支）。
+                try
+                {
+                    bool hasHeart = false;
+                    if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { hasHeart = true; break; }
+                    if (!hasHeart && ZhijiRun.Has(pl, ZhijiRun.HatchLateSigned) && ZhijiRun.Has(pl, ZhijiRun.HatchLateDone))
+                    {
+                        ZhijiRun.Clear(pl, ZhijiRun.HatchLateDone);
+                        ZhijiRun.Clear(pl, ZhijiRun.HatchLateSigned);
+                        nLateRepair++;
+                        ZLog.W("legacy migrate: repaired damaged HatchLate (signed=True heart=False) -> late/signed cleared");
+                    }
+                }
+                catch (Exception eLr) { ZLog.W("legacy migrate late repair fail " + eLr.GetBaseException().Message); }
+                try
+                {
+                    bool hasRG = false;
+                    if (pl.Relics != null) foreach (var r in pl.Relics) if (r is RedGodHeart) { hasRG = true; break; }
+                    if (!hasRG && ZhijiRun.Has(pl, ZhijiRun.RedHeartAccepted) && ZhijiRun.Has(pl, ZhijiRun.RedHeartDone))
+                    {
+                        ZhijiRun.Clear(pl, ZhijiRun.RedHeartDone);
+                        ZhijiRun.Clear(pl, ZhijiRun.RedHeartAccepted);
+                        try { var stR = ZhijiStore.Of(pl); if (stR != null) stR.RedHeartDone = false; } catch { }
+                        nHeartRepair++;
+                        ZLog.W("legacy migrate: repaired damaged RedHeart (accepted=True hasRG=False) -> RedHeartDone/Accepted cleared");
+                    }
+                }
+                catch (Exception eHr) { ZLog.W("legacy migrate heart repair fail " + eHr.GetBaseException().Message); }
                 // 3.3.100（第四波 P2 #3）：3.3.97 之前的旧档没有 HatchRefused 位。已见过孵化、
                 // 但没有失控之心、也没有完成晚签的旧档，补上 HatchRefused，让本幕下一个事件仍能
                 // 出现「孵化·余温」补救（否则 24 张召唤/失控牌与后续红神事件在旧档上永久不可达）。
@@ -6047,7 +6118,8 @@ namespace Zhiji
                 }
                 catch (Exception eBf) { ZLog.W("legacy migrate backfill fail " + eBf.GetBaseException().Message); }
             }
-            ZLog.W("legacy migrate done cards=" + nCards + " bags=" + nBags + " dupRelics=" + nDup + " backfill=" + nBackfill);
+            ZLog.W("legacy migrate done cards=" + nCards + " bags=" + nBags + " dupRelics=" + nDup + " backfill=" + nBackfill
+                + " lateRepair=" + nLateRepair + " heartRepair=" + nHeartRepair);
         }
 
         static string LegacyCardTarget(ModelId id)
