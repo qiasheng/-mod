@@ -26,7 +26,7 @@
 #   evsig       （3.3.106 第六波 P2 #3）t:evsig：SetEventFinished/SetEventState 精确唯一（matches=1）。
 #
 # 用法（仓库根）：
-#   tools/v2-wave5.sh [--base r35reg-profile] [--prefix w5] [--only harvest,failobtain,ui,rare,events,oldsave,stage,diner,dinerfail,failrestore,evsig]
+#   tools/v2-wave5.sh [--base r35reg-profile] [--prefix w5] [--only harvest,failobtain,ui,rare,events,oldsave,stage,extraturn,failmaxhp,prehold,diner,dinerfail,failrestore,evsig]
 #                     [--evidence DIR] [--keep]
 #   GPU 环境：ZHIJI_TESTENV=/home/firefly/zhiji-testenv-gpu tools/v2-wave5.sh
 #
@@ -38,7 +38,7 @@ ROOT="${ZHIJI_ROOT:-/home/firefly/zhiji-project}"
 TESTENV="${ZHIJI_TESTENV:-/home/firefly/zhiji-testenv}"
 BASE="r35reg-profile"
 PREFIX="w5"
-ONLY="harvest,failobtain,ui,rare,events,oldsave,stage,diner,dinerfail,failrestore,evsig"
+ONLY="harvest,failobtain,ui,rare,events,oldsave,stage,extraturn,failmaxhp,prehold,diner,dinerfail,failrestore,evsig"
 EVIDENCE=""
 KEEP=0
 
@@ -172,6 +172,7 @@ clean_profile() { # [extra oldsave args...] 只保留 FleshStilts（与 wave7/wa
         --remove-relic MEAT_ON_THE_BONE "$@" >> "$REPORT" 2>&1
 }
 php_of() { printf '%s\n' "$1" | grep -oE "php=[0-9]+/" | head -n 1 | cut -d= -f2 | cut -d/ -f1; }
+count_relic() { printf '%s\n' "$2" | grep -oF "$1" | wc -l | tr -d ' '; }
 
 scenario_harvest() {
     local spec=("guard:Guard:g" "balance:Balance:b" "war:War:w")
@@ -753,6 +754,142 @@ scenario_stage() {
     stop_sess "$label"
 }
 
+
+scenario_extraturn() {
+    local label="extraturn" line php0 php1 php2
+    S="${PREFIX}xt"; P="${PREFIX}-extraturn-profile"
+    record "== $label session=$S profile=$P (额外回合同 TurnNumber 的回合末守卫)"
+    if ! clean_profile; then fail "$label newprofile"; return; fi
+    start_sess "$label" || { stop_sess "$label"; return; }
+    case_cmd "$label continue" "press:continue" "room entered: CombatRoom" 180 || { stop_sess "$label"; return; }
+    settle_turn "$label"
+    case_cmd "$label force" "t:forcedodge:on" "t:forcedodge force=True never=False" 30 || { stop_sess "$label"; return; }
+    case_cmd "$label relic" "relic:crimson_stage" "debug relic CRIMSON_STAGE ok=True" 30 || { stop_sess "$label"; return; }
+    sleep 1
+    case_cmd "$label evolve" "evolve" "debug evolve form=RedGod " 30 || { stop_sess "$label"; return; }
+    # 先压到 100 HP，避免满血上限把 stage/regen 的净差吃掉，便于区分“额外回合末是否真的结算”。
+    case_cmd "$label setph" "setph:100" "debug setph -> 100" 30 || { stop_sess "$label"; return; }
+    case_cmd "$label vile" "vile:10" "debug vile \+10 now=10" 30 || { stop_sess "$label"; return; }
+    case_cmd "$label state0" "state" "state form=RedGod " 30 || { stop_sess "$label"; return; }
+    line=$(last_line "$CASE_OUT"); php0=$(php_of "$line")
+    case_cmd "$label endturn1" "endturn" "vile thing: extra turn triggered \\(1/2\\)" 90 || { stop_sess "$label"; return; }
+    sleep 3
+    case_cmd "$label state1" "state" "state form=RedGod " 30 || { stop_sess "$label"; return; }
+    line=$(last_line "$CASE_OUT"); php1=$(php_of "$line")
+    # 正常回合末 stage -4 后进入额外回合：额外回合开始 red god +3/stilts +1 → 回到 100；
+    # 若正常回合末被跳过则是 104。
+    check_eq "$label normal end + extra start net 0" "$php1" "$php0"
+    case_cmd "$label endturn2" "endturn" "turn start sync" 90 || { stop_sess "$label"; return; }
+    sleep 2
+    case_cmd "$label state2" "state" "state form=" 30 || { stop_sess "$label"; return; }
+    line=$(last_line "$CASE_OUT"); php2=$(php_of "$line")
+    # 额外回合末（TurnNumber 已递增）stage -4，下一正常回合开始 +4 → 100；若额外回合末被跳过则 104。
+    check_eq "$label extra end stage -4 + next start net 0" "$php2" "$php0"
+    if grep -qF 'endturn cleanup skipped duplicate turn=' "$(glog)" 2>/dev/null; then pass "$label duplicate skip still present"; else fail "$label duplicate skip still present"; fi
+    stop_sess "$label"
+}
+
+scenario_failmaxhp() {
+    local label line preHp preMax postHp postMax
+    label="failmaxhp-heart"; S="${PREFIX}fmh"; P="${PREFIX}-fmh-profile"
+    record "== $label session=$S profile=$P (flags=1 + UNBOUND_HEART, t:failmaxhp)"
+    if new_profile --flags 1 --add-relic UNBOUND_HEART; then
+        start_sess "$label" || { stop_sess "$label"; true; }
+        case_cmd "$label continue" "press:continue" "room entered: CombatRoom" 180
+        case_cmd "$label pre" "t:runflags" "t:runflags raw=" 30
+        line=$(last_line "$CASE_OUT"); preHp=$(rf_field "$line" hp)
+        case_cmd "$label redheart" "redheart" "red heart room ok=True" 90
+        sleep 2
+        case_cmd "$label inject" "t:failmaxhp" "t:failmaxhp armed" 30
+        case_cmd "$label accept" "press:接过心脏" "red heart maxhp fail" 60
+        sleep 1
+        if grep -qF 'red heart accepted' "$(glog)" 2>/dev/null; then pass "$label accepted after local catch"; else fail "$label accepted after local catch"; fi
+        case_cmd "$label event" "t:event" "t:event host=DenseVegetation title=红神之心 options=0 .*finished=True" 30
+        case_cmd "$label post" "t:runflags" "t:runflags raw=" 30
+        line=$(last_line "$CASE_OUT"); postHp=$(rf_field "$line" hp)
+        check_eq "$label maxhp unchanged (injection)" "$postHp" "$preHp"
+        check_re "$label redheart=True" "$line" ' redheart=True '
+        check_re "$label redAccepted=True" "$line" ' redAccepted=True '
+        check_re "$label hasRedGodHeart=True" "$line" ' hasRedGodHeart=True '
+        stop_sess "$label"
+    else fail "$label newprofile"; fi
+    label="failmaxhp-wear"; S="${PREFIX}fmw"; P="${PREFIX}-fmw-profile"
+    record "== $label session=$S profile=$P (flags=65, t:failmaxhp)"
+    if new_profile --flags 65; then
+        start_sess "$label" || { stop_sess "$label"; true; }
+        case_cmd "$label continue" "press:continue" "room entered: CombatRoom" 180
+        case_cmd "$label gift" "gift" "gift room ok=True" 90
+        sleep 2
+        case_cmd "$label event" "t:event" "t:event host=SunkenStatue title=血之馈赠 options=3 " 60
+        case_cmd "$label pre" "t:runflags" "t:runflags raw=" 30
+        line=$(last_line "$CASE_OUT"); preHp=$(rf_field "$line" hp)
+        case_cmd "$label inject" "t:failmaxhp" "t:failmaxhp armed" 30
+        case_cmd "$label wear" "press:披上寿衣" "blood gift wear maxhp fail" 60
+        sleep 1
+        if grep -qF 'blood gift wear maxhp fail' "$(glog)" 2>/dev/null; then pass "$label maxhp fail log"; else fail "$label maxhp fail log"; fi
+        case_cmd "$label event finished" "t:event" "t:event host=SunkenStatue title=血之馈赠 options=0 .*finished=True" 30
+        case_cmd "$label post" "t:runflags" "t:runflags raw=" 30
+        line=$(last_line "$CASE_OUT"); postHp=$(rf_field "$line" hp)
+        check_eq "$label maxhp unchanged after catch" "$postHp" "$preHp"
+        check_re "$label goldShroud=True" "$line" ' goldShroud=True'
+        case_cmd "$label relics" "relics" "relics: " 30
+        check_has "$label shroud granted" "$(last_line "$CASE_OUT")" "GOLDEN_SHROUD"
+        stop_sess "$label"
+    else fail "$label newprofile"; fi
+}
+
+scenario_prehold() {
+    local sites=(
+        "diner|diner|WoodCarvings|阴暗饭馆|2|坐下吃饭|GOLDEN_SHROUD|diner obtain ok=True count=2|none"
+        "redchurch|church|DollRoom|红神教会|4|献上鲜血|STIGMATA|red church obtain ok=True count=2|maxhp10"
+        "vilemarket|market|SlipperyBridge|卑贱交易所|3|用血换王冠|VILE_CROWN|vile market obtain ok=True count=2|maxhp10"
+        "giftsample|gift|SunkenStatue|血之馈赠|3|抽取血样|BLEED_BOARD|blood gift obtain ok=True count=2|none"
+        "giftwear|gift|SunkenStatue|血之馈赠|3|披上寿衣|GOLDEN_SHROUD|blood gift obtain ok=True count=2|maxhp15"
+        "councilwar|council|RanwidTheElder|战备会议|4|签战纹章|WAR_SIGIL|war council war obtain ok=True count=2|maxhp5"
+        "councilguard|council|RanwidTheElder|战备会议|4|签守纹章|GUARD_SIGIL|war council guard obtain ok=True count=2|maxhp5"
+        "councilbalance|council|RanwidTheElder|战备会议|4|签均纹章|BALANCE_SIGIL|war council balance obtain ok=True count=2|maxhp5"
+    )
+    local spec key cmd host title opts option relic okPat fee label line preHp preMax postHp postMax loss n openPat
+    local filter="${PREHOLD_FILTER:-}"
+    for spec in "${sites[@]}"; do
+        IFS='|' read -r key cmd host title opts option relic okPat fee <<< "$spec"
+        if [ -n "$filter" ] && [ "$key" != "$filter" ]; then continue; fi
+        S="${PREFIX}ph$key"; P="${PREFIX}-ph-$key-profile"; label="prehold-$key"
+        record "== $label session=$S profile=$P (--add-relic $relic)"
+        if ! new_profile --flags 65 --add-relic "$relic"; then fail "$label newprofile"; continue; fi
+        start_sess "$label" || { stop_sess "$label"; continue; }
+        case_cmd "$label continue" "press:continue" "room entered: CombatRoom" 180 || { stop_sess "$label"; continue; }
+        if [ "$key" = "diner" ]; then openPat="debug diner opened ok=True"; else openPat="$cmd room ok=True"; fi
+        case_cmd "$label open" "$cmd" "$openPat" 90 || { stop_sess "$label"; continue; }
+        sleep 2
+        case_cmd "$label event" "t:event" "t:event host=$host title=$title options=$opts " 60 || { stop_sess "$label"; continue; }
+        case_cmd "$label pre" "t:runflags" "t:runflags raw=" 30
+        line=$(last_line "$CASE_OUT"); preHp=$(rf_field "$line" hp); preMax=$(hp_max "$preHp")
+        case_cmd "$label choose" "press:$option" "$okPat" 60 || { stop_sess "$label"; continue; }
+        sleep 1
+        if [ "$key" = "diner" ]; then
+            case_cmd "$label shop" "t:event" "t:event host=$host title=$title options=2 .*finished=False" 30
+        else
+            case_cmd "$label finished" "t:event" "t:event host=$host title=$title options=0 .*finished=True" 30
+        fi
+        case_cmd "$label post" "t:runflags" "t:runflags raw=" 30
+        line=$(last_line "$CASE_OUT"); postHp=$(rf_field "$line" hp); postMax=$(hp_max "$postHp")
+        case "$fee" in
+            none) check_eq "$label fee none maxhp" "$postMax" "$preMax" ;;
+            maxhp*)
+                local pct; pct=${fee#maxhp}
+                loss=$(ceil_pct "$preMax" "$pct")
+                check_eq "$label fee $fee maxhp" "$postMax" "$((preMax - loss))"
+                ;;
+        esac
+        case_cmd "$label relics" "relics" "relics: " 30
+        n=$(count_relic "$relic" "$(last_line "$CASE_OUT")")
+        if [ "$n" -ge 2 ]; then pass "$label duplicate granted ($relic x$n)"; else fail "$label duplicate granted ($relic x$n, expect>=2)"; fi
+        stop_sess "$label"
+    done
+}
+
+
 scenario_diner() {
     local label="diner" line preGold
     S="${PREFIX}diner"; P="${PREFIX}-diner-profile"
@@ -837,6 +974,7 @@ scenario_evsig() {
     case_cmd "$label sig" "t:evsig" "t:evsig " 30
     line=$(last_line "$CASE_OUT")
     check_has "$label precise unique signatures" "$line" "finish=SetEventFinished/1 finishMatches=1 state=SetEventState/2 stateMatches=1"
+    check_has "$label overload probe" "$line" "overload=ok"
     stop_sess "$label"
 }
 
@@ -850,6 +988,9 @@ if want rare; then scenario_rare; fi
 if want events; then scenario_events; fi
 if want oldsave; then scenario_oldsave; fi
 if want stage; then scenario_stage; fi
+if want extraturn; then scenario_extraturn; fi
+if want failmaxhp; then scenario_failmaxhp; fi
+if want prehold; then scenario_prehold; fi
 if want diner; then scenario_diner; fi
 if want dinerfail; then scenario_dinerfail; fi
 if want failrestore; then scenario_failrestore; fi

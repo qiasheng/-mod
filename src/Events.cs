@@ -22,20 +22,51 @@ namespace Zhiji
         // 引擎未来新增重载时 GetMethod 会 AmbiguousMatchException；所有事件 Finish/ForceFinish
         // 共用这里（各事件类的 Finish 只剩一行委托），失败日志 evguard finish fail。
         static MethodInfo _setEventFinishedMi;
-        static MethodInfo SetEventFinishedMethod()
+        // 3.3.110（B4）：把“精确签名选择”抽成可对任意类型探测的纯函数；
+        // 真实 EventModel 走同一入口，t:evsig 的 overload 探针用带额外重载的合成类型验证
+        // “多一个重载不会误选/不失配”（旧 GetMethod("SetEventFinished") 会 AmbiguousMatchException）。
+        public static MethodInfo ResolveSetEventFinished(Type t)
         {
-            if (_setEventFinishedMi != null) return _setEventFinishedMi;
             try
             {
-                foreach (var m in typeof(MegaCrit.Sts2.Core.Models.EventModel).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+                if (t == null) return null;
+                foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
                 {
                     if (m.Name != "SetEventFinished") continue;
                     var ps = m.GetParameters();
-                    if (ps.Length == 1 && ps[0].ParameterType == typeof(LocString)) { _setEventFinishedMi = m; break; }
+                    if (ps.Length == 1 && ps[0].ParameterType == typeof(LocString)) return m;
                 }
             }
             catch { }
+            return null;
+        }
+
+        static MethodInfo SetEventFinishedMethod()
+        {
+            if (_setEventFinishedMi != null) return _setEventFinishedMi;
+            _setEventFinishedMi = ResolveSetEventFinished(typeof(MegaCrit.Sts2.Core.Models.EventModel));
             return _setEventFinishedMi;
+        }
+
+        sealed class OverloadProbeMulti
+        {
+            public void SetEventFinished(LocString a) { }
+            public void SetEventFinished(LocString a, int extra) { }
+        }
+        sealed class OverloadProbeIntOnly { public void SetEventFinished(int a) { } }
+        sealed class OverloadProbeStringOnly { public void SetEventFinished(string a) { } }
+
+        public static string OverloadProbe()
+        {
+            bool ok = ResolveSetEventFinished(typeof(OverloadProbeMulti)) != null
+                && ResolveSetEventFinished(typeof(OverloadProbeIntOnly)) == null
+                && ResolveSetEventFinished(typeof(OverloadProbeStringOnly)) == null;
+            // 反证：同一合成类型上旧的 GetMethod("SetEventFinished") 会因重载抛
+            // AmbiguousMatchException；只有精确签名选择能同时处理“多一个重载”与误配。
+            bool legacyThrows = false;
+            try { typeof(OverloadProbeMulti).GetMethod("SetEventFinished"); }
+            catch (AmbiguousMatchException) { legacyThrows = true; }
+            return ok && legacyThrows ? "ok" : "bad";
         }
 
         public static void Finish(MegaCrit.Sts2.Core.Models.EventModel ev, string key)
@@ -73,7 +104,8 @@ namespace Zhiji
             return "finish=" + (SetEventFinishedMethod() != null ? "SetEventFinished/1" : "-")
                 + " finishMatches=" + nf
                 + " state=" + (SetEventStateMethod() != null ? "SetEventState/2" : "-")
-                + " stateMatches=" + ns;
+                + " stateMatches=" + ns
+                + " overload=" + OverloadProbe();
         }
 
         public static Func<Task> Wrap(MegaCrit.Sts2.Core.Models.EventModel ev, string fallbackKey, string tag, Func<Task> body)
@@ -156,6 +188,17 @@ namespace Zhiji
         // 3.3.106（第六波 P2 #5 测试台）：注入一次 RestoreOptions 失败，验证 RestoreOrFinish 会回退
         // ForceFinish（不留下无按钮的软锁页）。仅 t:failrestore 使用。
         public static bool DebugFailRestore;
+
+        // 3.3.110（B2 测试台）：注入一次 SetMaxHpInternal 抛错，验证红心/寿衣的局部 catch
+        // 不会让外层 catch 跳过 Consume/置状态，也不会重复扣最大生命。仅 t:failmaxhp 使用。
+        public static bool DebugFailMaxHp;
+
+        public static void InjectMaxHpFail()
+        {
+            if (!DebugFailMaxHp) return;
+            DebugFailMaxHp = false;
+            throw new InvalidOperationException("injected maxhp fail");
+        }
 
         // 失败路径统一入口：恢复初始页+新鲜选项供重试；若连选项都恢复不了（反射失配/引擎异常），
         // 直接 ForceFinish，避免事件无按钮软锁。reward 未发放，Finish 文案用初始页（无奖励结算）。
@@ -987,6 +1030,7 @@ namespace Zhiji
                     }
                     try
                     {
+                        EvGuard.InjectMaxHpFail();
                         if (pl.Creature != null)
                         {
                             int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.15);
@@ -1567,6 +1611,7 @@ namespace Zhiji
                     // 无论扣血是否成功都 Consume + 置 RedHeartAccepted，再 Finish。
                     try
                     {
+                        EvGuard.InjectMaxHpFail();
                         if (pl.Creature != null)
                         {
                             int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);

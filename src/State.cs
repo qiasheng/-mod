@@ -38,6 +38,37 @@ namespace Zhiji
         public static int ContractUnlocked = 1;  // 已解锁最高等级 1..5
         static bool _loaded;
 
+        // 3.3.110（QA a53w10）：从多余字段/空白/负号中读取有符号整数；旧实现只攒 '0'..'9'
+        // 会跳过 '-'，把 "contractLevel":-3 误读成 3。缺键/非数字仍返回 false（保持旧默认）。
+        static bool TryReadSignedInt(string txt, string key, out int val)
+        {
+            val = 0;
+            try
+            {
+                int idx = txt.IndexOf(key);
+                if (idx < 0) return false;
+                int colon = txt.IndexOf(':', idx);
+                if (colon < 0) return false;
+                int i = colon + 1;
+                while (i < txt.Length && (txt[i] == ' ' || txt[i] == '\t' || txt[i] == '\n' || txt[i] == '\r')) i++;
+                int sign = 1;
+                if (i < txt.Length && txt[i] == '-') { sign = -1; i++; }
+                else if (i < txt.Length && txt[i] == '+') { i++; }
+                var sb = new System.Text.StringBuilder();
+                for (; i < txt.Length; i++)
+                {
+                    char ch = txt[i];
+                    if (ch >= '0' && ch <= '9') sb.Append(ch);
+                    else break;
+                }
+                int v;
+                if (sb.Length == 0 || !int.TryParse(sb.ToString(), out v)) return false;
+                val = sign * v;
+                return true;
+            }
+            catch { return false; }
+        }
+
         /// <summary>三态：0=关（完全跳过），1=开（原速），2=2x（两倍速）。</summary>
         public static int AnimMode
         {
@@ -123,40 +154,10 @@ namespace Zhiji
                     }
                 }
                 // 3.3.109：饥约选择/解锁（缺省 0 / 1；越界一律钳制，不崩）。
-                int iCL = txt.IndexOf("contractLevel");
-                if (iCL >= 0)
-                {
-                    int colonCL = txt.IndexOf(':', iCL);
-                    if (colonCL > 0)
-                    {
-                        var sbCL = new System.Text.StringBuilder();
-                        for (int i = colonCL + 1; i < txt.Length; i++)
-                        {
-                            char ch = txt[i];
-                            if (ch >= '0' && ch <= '9') sbCL.Append(ch);
-                            else if (sbCL.Length > 0) break;
-                        }
-                        int vCL;
-                        if (int.TryParse(sbCL.ToString(), out vCL)) ContractLevel = vCL;
-                    }
-                }
-                int iCU = txt.IndexOf("contractUnlocked");
-                if (iCU >= 0)
-                {
-                    int colonCU = txt.IndexOf(':', iCU);
-                    if (colonCU > 0)
-                    {
-                        var sbCU = new System.Text.StringBuilder();
-                        for (int i = colonCU + 1; i < txt.Length; i++)
-                        {
-                            char ch = txt[i];
-                            if (ch >= '0' && ch <= '9') sbCU.Append(ch);
-                            else if (sbCU.Length > 0) break;
-                        }
-                        int vCU;
-                        if (int.TryParse(sbCU.ToString(), out vCU)) ContractUnlocked = vCU;
-                    }
-                }
+                int vCL;
+                if (TryReadSignedInt(txt, "contractLevel", out vCL)) ContractLevel = vCL;
+                int vCU;
+                if (TryReadSignedInt(txt, "contractUnlocked", out vCU)) ContractUnlocked = vCU;
                 if (ContractUnlocked < 1) ContractUnlocked = 1;
                 if (ContractUnlocked > 5) ContractUnlocked = 5;
                 if (ContractLevel < 0) ContractLevel = 0;

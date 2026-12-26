@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.109");
+            ZLog.W("entry build 3.3.110");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -5843,9 +5843,9 @@ namespace Zhiji
                                 + " lateSigned=" + ZhijiRun.Has(plF, ZhijiRun.HatchLateSigned)
                                 + " redAccepted=" + ZhijiRun.Has(plF, ZhijiRun.RedHeartAccepted)
                                 + " hasUnboundHeart=" + hasUF + " hasRedGodHeart=" + hasRGF
-                                + " lateEligible=" + lateEligibleF + " redHeartEligible=" + redEligibleF
-                                + " gold=" + plF.Gold + " hp=" + (plF.Creature != null ? plF.Creature.CurrentHp + "/" + plF.Creature.MaxHp : "?")
-                                + " act=" + actF);
+                                        + " lateEligible=" + lateEligibleF + " redHeartEligible=" + redEligibleF
+                                        + " gold=" + plF.Gold + " hp=" + (plF.Creature != null ? plF.Creature.CurrentHp + "/" + plF.Creature.MaxHp : "?")
+                                        + " act=" + actF + " goldShroud=" + ZhijiStore.Of(plF).GoldShroud);
                         }
                     }
                     catch (Exception eF) { ZLog.W("t:runflags fail " + eF.GetBaseException().Message); }
@@ -5863,6 +5863,17 @@ namespace Zhiji
                 {
                     try { EvGuard.DebugFailRestore = true; ZLog.W("t:failrestore armed"); }
                     catch (Exception eFr) { ZLog.W("t:failrestore fail " + eFr.GetBaseException().Message); }
+                }
+                // 3.3.110（B2 测试台）：下一次 SetMaxHpInternal 抛错，验证红心/血之馈赠-WEAR 的
+                // 局部 catch（获物已成功→仍置 Consume/状态、不重复扣最大生命、正常 Finish）。
+                if (cmd && (cmdText == "t:failmaxhp" || cmdText == "t:failmaxhp:off"))
+                {
+                    try
+                    {
+                        EvGuard.DebugFailMaxHp = cmdText != "t:failmaxhp:off";
+                        ZLog.W("t:failmaxhp " + (EvGuard.DebugFailMaxHp ? "armed" : "off"));
+                    }
+                    catch (Exception eFm) { ZLog.W("t:failmaxhp fail " + eFm.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "t:evallowed")
                 {
@@ -9896,7 +9907,19 @@ namespace Zhiji
                 // 统一按 PlayerCombatState.TurnNumber 守卫，每回合只生效一次（不改数值/文案）。
                 int guardTurn = -1;
                 try { guardTurn = pcs.TurnNumber; } catch { }
-                if (guardTurn >= 0 && st.EndTurnGuardTurn == guardTurn)
+                // 3.3.110（B1）：实测污浊额外回合 TurnNumber 会 +1（额外回合开始有 red god regen/
+                // relic heal，随后 skip=2）；为防未来/其它路径出现“同 TurnNumber 的玩家侧再次清理”，
+                // 仍按 CurrentSide 判定：EndOfTurnCleanup 的两次调用分别是玩家回合末 FlushPlayerHand
+                // （CurrentSide=Player）与敌方回合末 EndEnemyTurnInternal（CurrentSide=Enemy），
+                // 只有非玩家侧的同回合重入才跳过。
+                bool playerEnd = false; // 读不到 CurrentSide 时退回 3.3.106 的保守语义（跳过同回合重入）
+                try
+                {
+                    var csSide = pl.Creature != null ? pl.Creature.CombatState : null;
+                    if (csSide != null) playerEnd = csSide.CurrentSide == MegaCrit.Sts2.Core.Combat.CombatSide.Player;
+                }
+                catch { }
+                if (guardTurn >= 0 && st.EndTurnGuardTurn == guardTurn && !playerEnd)
                 {
                     ZLog.W("endturn cleanup skipped duplicate turn=" + guardTurn);
                     return;
