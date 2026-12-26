@@ -9,14 +9,16 @@
 - **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
 - **遗物图标互审（3.3.64 起）**：`RELICART` 行——对每个 `RelicModel` 调用运行时 `CharPatches.RelicIconKey`，检查映射 key 的本地小图是否存在、是否有 `_big` 大图（没有 `_big` 时详情页回退小图）；`missing` 是真正缺图。
 - **药水（3.3.90 起）**：`POTION` 行——`Build("potions")` 的 title/description 齐全、描述 `{占位符}` ⊆ `DynamicVars.Keys`、`ZhijiPotion.IconName` 对应本地 `potion_*.png` 存在、`ZhijiPotionPool` 类型存在、标题不重复；当前 `POTION potions=4 missingTitle=0 missingDesc=0 missingVar=0 iconsMissing=0 poolType=True rarities=Common:2,Rare:1,Uncommon:1`（池成员/选项/随机生成由 V2 `t:potion` 验证）。
-- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 27 个的 Loc 描述缺失；`potions` 表由 POTION 段单列。当前 `LOC entries=228 inline=0 notes=99 tips=129 keywords=16 tipsBad=0`。
+- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 27 个的 Loc 描述缺失；`potions` 表由 POTION 段单列。当前 `LOC entries=228 inline=0 notes=100 tips=134 keywords=16 tipsBad=0`。
 - **ID 冲突（3.3.66 起；3.3.90 加药水）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel`/`PotionModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 106 卡/31 遗物/27 能力/4 药水比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322 potions=69），`conflicts=0` 为通过。
-- **Harmony 钩子参数名漂移（3.3.92 起；红队 P1）**：`HOOKS` 行——扫描 `src/ModEntry.cs` 里所有 `TryPatch*`
+- **Harmony 钩子参数名漂移（3.3.92 起；红队 P1；3.3.96 O-79 收尾）**：`HOOKS` 行——扫描 `src/ModEntry.cs` 里所有 `TryPatch*`
   注册（含 `cm` 局部变量与 `DinerEvent.Hijacked` 等事件常量解析），反射目标方法与 `ZhijiPatcher` 里的钩子方法，
   要求钩子的每个非特殊参数（不以 `__`/`___` 开头）都能在目标方法（或任一重载）的参数名中找到；当前
-  `HOOKS regs=106 resolved=106 hooks=106 failed=0 skipped=0`。v0.115.0 的 `SelectCharacter` 删掉
-  `characterModel` 参数后旧钩子正是因此静默失效。仅覆盖 `TryPatch*` 辅助注册；直接 `harmony.Patch(...)`
-  的内联注册仍由启动日志 `patch fail`、`t:hooks` 与 V3 验证兜底。
+  `HOOKS regs=106 resolved=106 hooks=106 failed=0 skipped=0 inline=9 contracts=2 uncounted=0`。v0.115.0 的 `SelectCharacter` 删掉
+  `characterModel` 参数后旧钩子正是因此静默失效。
+  - `inline=`：`PatchCounted(` 调用点数（3.3.96 起内联/动态 `harmony.Patch` 统一入口；运行时每个实际 patch 计入启动 `hooks ok/fail`，3.3.96 实测 9 个调用点 → 13 个实际 patch）。
+  - `contracts=`：反射契约数（`EventModel.SetEventFinished(LocString)`、`SetEventState(LocString, IEnumerable<EventOption>)`；运行时 `CheckReflectionContracts` 同口径，计入 `hooks`）。
+  - `uncounted=`：用大括号匹配提取 `TryPatch*`/`TryAddFinalizer`/`PatchCounted` 方法体，任何出现在这些 helper 之外的裸 `harmony.Patch(` 都会让 V1 失败（并在 `failed=` 里给出 `uncounted:harmony.Patch@lineN`）。3.3.96 起如新增补丁请走 `TryPatch*` 或 `PatchCounted`。
 - 输出 `AUDIT` / `NOVARS` / `NOTUPGRADABLE` / `UPNOOP` / `UPNOTEXT` / `ART` / `RELICART` / `POTION` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `HOOKS` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/`upNoop`/`upTextMissing`/重名/ID 冲突/钩子漂移时为 1。
 - **离线运行注意（3.3.69）**：本工具无 Godot 引擎，`Zhiji.ZLog.W` 内部的 `Godot.GD.Print` 会原生段错误；`Main` 开头已置 `Zhiji.ZLog.Muted = true`（`ZLog` 的测试开关，游戏内默认 false），因此可安全调用 `OnUpgrade` 的降费日志分支。
 
