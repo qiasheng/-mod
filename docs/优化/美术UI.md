@@ -1388,3 +1388,11 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
   - `harvest.description`（C10）：`本次失去生命/3、/1、/4`；每次额外 2 点自助餐（永久累积）；击杀 +7；失控之心不回落；`greedy_search`/`unbound_roar` C4/C5 文案。
 - **V3 实拍（真实渲染 GPU，1920×1080，`--fps 30`）**：`evidence/r43a-3.3.98-carry-stand/01-crimson-altar-feed-text.png`（猩红祭坛两项新文案完整显示）、`02-red-cradle-lie-text.png`（红神摇篮“下一场战斗开始时饥饿+30”）、`03-hunger-theater-act-text.png`（饥饿剧场“下一场战斗开始时饥饿+15”）；文字均在选项框内，无裁切/无 HUD 遮挡。`harvest.description` 由 V1 LOC 与 V2 `desc_harvest` 覆盖（未另拍悬停）。
 - **仍开放/下一轮**：非动画候选按 §43 顺序接入（P1-2 初始防御/蓄势 → P2-1 药水图标+Outline → P2-2 zhiji_bg 去水印/scrim；先备份、不入 git、GPU 单会话截图，接入后 V1 `ART files`/`RELICART noBig=0` + V2 启动/初始牌/药水验证）；**P1-1 变身帧永久禁止**；P1-4 跳过提示暂停（用户后续仍只允许改非动画）；UX ①②③⑤（HUD 遮挡、长公式移入 HoverTip、防御/技能前冲、设置可发现性）待做。
+
+## 45. 第 41 轮（3.3.99）：纯代码/文案批次（未改美术资源；仅 `HarvestHit` 缩放脉冲钳制 + 收获卡面公式）
+
+- **未改任何美术资源**：`pkg/zhiji/art` 仍 310 个文件；未新增/覆盖/删除/备份任何卡图、遗物图、药水图、背景；未接入 §43 候选；`pkg/zhiji/art/transform*` **未触碰**（遵守开大动画本体/时长/裁切/来源永久禁止）；美术目录未入 git。
+- **UI 代码改动（1 处）**：`src/Visuals.cs` `HarvestHit(int idx, …)` 的 `SetZoomPulse(0.75f - idx*0.1f)` → `Math.Max(0f, 0.75f - idx*0.1f)`。原因：均形态【收获】改为 4 轮后多敌时 `idx` 可到 15（旧 3 轮也到 11），`pulse` 在 shader `mix(col, red, pulse*…)` 中为负会反向推色/发暗；钳到 0 后 1~5 段既有观感不变，不改任何资源/时长/裁切/帧。`HarvestStart/HarvestEnd`、`SlashBand`、zoom 曲线等未改。
+- **玩家可见文本改动（非美术）**：`cards.harvest.description` 均形态行改为「均：全体4轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 本次失去生命/4 + 攻防计数之和，回复4生命。」；V1 `LOC tips` 135→136（描述出现「攻防计数」→ 收获现在显示【攻防计数】悬停词条）。奖励池/统计的玩家侧文本无改动。
+- **V3 实拍（真实渲染 GPU 1920×1080，`--fps 30`）**：`evidence/r52me2-3.3.99-multienemy/shots/C-balance-harvest-aoe.png`（SILMES_WEAK 3 敌，均形态 4 轮收获后场景，3 敌各掉 104 血、12 次 hit fx 正常）；同目录 `A-slimes-weak.png`/`A-slimes-retort-chime.png`/`B-exos-bulwark.png`/`B-exos-group-dodge.png` 为多敌 A/B 既有截图。本轮没有新增悬停/卡面截图；`desc_harvest` 由 V1 LOC 与 V2 断言覆盖。
+- **仍开放/下一轮**：非动画美术候选按 §43 顺序接入（P1-2 初始防御/蓄势 → P2-1 药水图标+Outline → P2-2 zhiji_bg 去水印/scrim；先备份、不入 git、GPU 单会话截图；**P1-1 变身帧/开大动画永久禁止**；P1-4 跳过提示暂停）；UX ①②③⑤（HUD 遮挡、长公式、防御/技能前冲、设置可发现性）待做。
