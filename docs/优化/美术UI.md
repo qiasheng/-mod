@@ -1348,6 +1348,10 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 > `/home/firefly/zhiji-art-review/candidates/README.md`、`report/hashes.tsv`、`preview/`。候选均从本地自有素材派生，
 > 未引入外部素材；**本轮未改动任何 `pkg/zhiji/art/` 文件**（art 仍 310 个，无新增/覆盖/备份），候选仅登记待接入。
 
+> **⚠ 2026-12-26 14:45 用户指令：变身动画参考《三国杀》曹髦开大动画，请勿改动本体。**
+> **P1-1 变身帧候选与 P1-4 跳过提示叠加均作废/暂停；不得修改 `transform/`、`transform_back/` 帧内容、裁切、黑边、时长、
+> 速度或换源；仅保留现有开/关/2 倍速与跳过功能。** 已核验 art/transform* 未被修改（mtime 2026-10-27）。
+
 ### 43.1 文档更正：noBig 旧说明已过时
 
 - 本文 §… 中“8 件 noBig 遗物（O-34）/`RELICART noBig=8`”是 3.3.72 前后的历史状态；3.3.74 已补齐 8 张 `_big`，**当前
@@ -1359,7 +1363,7 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 | 项 | 候选位置 | 计划动作（应用时） | 风险/注意 | 验证（需 GPU 或软件环境） |
 |---|---|---|---|---|
-| **P1-1 变身帧 16:9 黑带** | `candidates/transform/`、`candidates/transform_back/`（各 217 帧，1280×720 满幅） | 先备份 `pkg/zhiji/art/transform*` 到 `/home/firefly/zhiji-art-backup/<日期>/art/`，再整目录覆盖；**不改代码/帧数/时长/预取** | 候选取 y34–545 画带居中裁 910×512 放大满幅，会放大并裁掉左右部分构图；`transform_back` 与 `transform[216-i]` 原本逐字节相同 | 实机首次变身（1x≈2.4s）截图看顶/底满幅无黑带；2x/关；16:10 仍拉伸（`IgnoreSize/Scale`，属 UI） |
+| ~~**P1-1 变身帧 16:9 黑带**~~ **禁止接入（用户指令）** | ~~`candidates/transform/`、`candidates/transform_back/`~~ 作废 | **不要备份/覆盖 `pkg/zhiji/art/transform*`；不改动画本体** | 用户：动画参考《三国杀》曹髦开大动画，禁止瞎改；已核验当前 art/transform* 未变（mtime 2026-10-27） | 仅验证既有开/关/2x 与跳过功能未被破坏；不验证裁切候选 |
 | **P1-2 初始「防御/蓄势」同图占位** | `candidates/brace.png`、`zhiji_defend.png`、`zhiji_defend_up.png` | 备份后复制 3 文件入 `pkg/zhiji/art/`（按名取图，无需改代码）；升级图保持同主体金色版 | ⚠ **不要重跑** `tools/art/make-basic-art.sh`（会覆盖 `zhiji_defend`）；`make-up-art.sh --force` 会重造 `_up`（默认安全） | `give:ZHIJI_DEFEND`/`give:ZHIJI_BRACE` 看手牌/牌库/奖励与升级图；`t:anim` 不适用（非变身） |
 | **P2-1 药水图标 + Outline** | `candidates/potion_<id>.png`（4）、`potion_<id>_big.png`（4 备用）、`potion_<id>_outline.png`（4） | 12 文件入 art；小图无需改代码；如需 Outline，在 `ModEntry.cs` 药水图标前缀旁加 `PotionOutlinePrefix`（`PotionModel.get_Outline` → `Art.Get(IconName+"_outline")`），**不加 LargeImage** | `LargeImage` 无调用方；**不要重跑** `tools/art/make-potion-art.sh` | `t:potiongive` 四瓶顶栏 60px、tooltip、PotionLab 池色描边、无 `potion icon missing`；启动 hooks fail=0 |
 | **P2-2 `zhiji_bg` 水印/左侧压暗** | `candidates/zhiji_bg.png`（去水印）、`zhiji_bg_scrim.png`（另加左侧渐变压暗） | 二选一备份后覆盖 `pkg/zhiji/art/zhiji_bg.png`；`ApplySelectBg` KeepAspectCovered，无代码改动 | 水印当前在 1920×1080 裁切外，但 16:10/21:9/改锚点可能暴露；选“scrim”需确认左侧标题可读且不压立绘 | 选人页 1920×1080、1920×1200、2560×1080 截图无水印、标题可读（配合 UX P2-4） |
@@ -1369,5 +1373,5 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 先备份被覆盖文件到仓库外 `/home/firefly/zhiji-art-backup/<YYYYMMDD>/art/`（保留原相对路径），并在本节记录备份路径与被覆盖文件 sha256。
 - 美术资源**不入 git**；只记录来源、许可（自制/本地素材派生）、修改范围与候选 sha256（`/home/firefly/zhiji-art-review/report/hashes.tsv`）。
-- 建议先做 **P1-2（3 文件、零代码、风险最低）** 与 **P1-1（需实拍确认裁切构图）**；做完后跑 V1（`ART files` 数量/`RELICART noBig=0`）、V2 启动 + `t:anim`/`give:ZHIJI_DEFEND`/`t:potiongive` 与真实鼠标/截图；GPU 单会话、结束 stop，若 GPU 被占用用软件环境回退并注明。
+- 建议只做 **P1-2（3 文件、零代码、风险最低）** 与 P2-1/P2-2；**P1-1 变身帧禁止接入**。做完后跑 V1（`ART files` 数量/`RELICART noBig=0`）、V2 启动 + 初始牌/药水验证；**不要用 `t:anim` 做改动验收**（只用于确认既有开关/跳过未坏）；GPU 单会话、结束 stop，若 GPU 被占用用软件环境回退并注明。
 - 本轮（第 39 轮第二批）因 A-P0/B-P1 的并行 WIP（3.3.98，未提交）占用同一 `src/` 与 GPU 会话（`r44reg`），**未应用任何候选**，仅登记；下一轮在 GPU 空闲且工作树该批提交后按上表接入。
