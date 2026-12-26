@@ -17,8 +17,9 @@
 #   event1  1 级薄餐：同事件 gold=90（120×0.75 逐次向下取整）。
 #   unlock  通关 1 级 → contract unlocked=2（只一次；prefs 落盘 contractUnlocked=2）。
 #   lose    失败结算（OnEnded(false)）不解锁（run=2 unlocked=2 保持）。
-#   unbound 失控之心（永久红神）：3 级慢宴不作用于失控流正常牌组抽牌（仍 5 张、无 reddraw done）；
-#            敌人 +4%/级仍生效（lv3 新战斗 3 行）、形态保持 RedGod；记录设计 §3.4 #6 与 §2.3 一致后的行为。
+#   unbound 失控之心（永久红神）：3 级慢宴不作用于失控流正常牌组抽牌（正常 5 张；settle 时可能 4..5 张，
+#            无 reddraw done/无 turn draw intercepted）；敌人 +4%/级仍生效（lv3 新战斗 3 行）、形态保持 RedGod；
+#            记录设计 §3.4 #6 与 §2.3 一致后的行为。
 #
 # 用法（仓库根）：
 #   tools/v2-wave9.sh [--base r35reg-profile] [--prefix w9]
@@ -551,9 +552,13 @@ scenario_unbound() {
     case_cmd "$label hand" "t:hand" "t:hand" 30
     line=$(grep -E 't:hand' "$(glog)" | tail -n 1); record "  $line"
     n=$(printf '%s\n' "$line" | grep -oE '[A-Z0-9_]+\([0-9]+\)' | wc -l)
-    check_eq "$label unbound hand 5 (normal draw; slow banquet not applied)" "$n" "5"
+    # 失控自动出牌/抽牌动画可能使 settle 时手牌为 4（agent-53 实测 4 张 → 5.37s 后补到 5）；关键断言是无 reddraw/无拦截。
+    if [ "$n" -ge 4 ] && [ "$n" -le 5 ]; then pass "$label unbound normal draw hand=$n (4..5; auto-play settle; slow banquet not applied)"
+    else fail "$label unbound hand=$n (want 4..5)"; fi
     n=$(count_re "$label" 'reddraw done:')
     check_eq "$label unbound no reddraw log" "$n" "0"
+    n=$(count_re "$label" 'turn draw intercepted')
+    check_eq "$label unbound no turn draw intercepted" "$n" "0"
     case_cmd "$label state1" "state" "state form=RedGod" 30
     line=$(grep -E ' state form=' "$(glog)" | tail -n 1)
     check_has "$label unbound still RedGod" "$line" " form=RedGod "

@@ -209,7 +209,14 @@ namespace Zhiji
                     + (old != want ? " changed-from=" + old : " unchanged") + (clamped ? " clamped-to-unlocked=" + maxLv : ""));
                 try { CharPatches.RefreshAnimToggle(); } catch { }
                 // 3.3.112：source=="jmc" 但被钳到已解锁时也要回写 Jmc，避免下拉仍显示未解锁的高等级（P2-2）。
-                if (source != "jmc" || clamped) PushContractToJmc();
+                // 注意：从 Jmc 下拉回调里同步 SetValue 会被 Jmc 重入保护拒绝（实测 ok=False，下拉仍显示未解锁项），
+                // 因此 clamped 的回写延迟到下一帧（CallDeferred）；非 jmc 来源仍同步回写。
+                if (source != "jmc") PushContractToJmc();
+                else if (clamped)
+                {
+                    try { Godot.Callable.From((System.Action)PushContractToJmc).CallDeferred(); }
+                    catch { }
+                }
             }
             catch (Exception e) { ZLog.W("apply contract fail " + e.Message); }
         }
