@@ -1485,3 +1485,10 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **Jmc 第三项（GPU 1080p）**：设置 → Mod Settings 页（`settings bridge state: … contractKey=吱咿 Zhiji.zhiji_contract_level contractInstalled=True`；`t:anim:status` 同步输出）；第三行在「角色动态」下方（可能需下滚一屏），V3 截图（zhs 模组设置页）`evidence/c56vjmc-3.3.109-gpu/jmc-02-mod-settings.png` / `jmc-03-mod-settings-scrolled.png`：变身演出=开、角色动态=完整、**饥约=关**（`吱咿 Zhiji v3.3.109`）；GPU 1080p 主菜单无存档四按钮真实位置为 单人 757/多人 807/设置 857/退出 907；与 Jmc 1.10.0 注册不依赖（`ContractInstalled` 独立于旧 `Installed`）。
 - **旧档/回退**：`--no-loader`（无 Jmc）下选人页第三开关照常工作（`ApplyContract` 直接写 prefs + 刷新），Jmc 桥 `contractInstalled=False`；`t:contract` 仍可用。
 - **验证**：`docs/优化/审计.md` §1.58；证据 `evidence/c56v-3.3.109-gpu-final2/`、`evidence/c56s16-3.3.109-16x10/`（16:10 选人页截图/开关日志）；V1 `ORPHANLOC` 0（新增 Loc 无孤键）。**未做**：16:10 真新局/出战（软件 env 指针钳制；agent-53 独立 QA 的 1920×1080 真新局不覆盖 16:10）；Jmc 第三项下拉实际点选改值（V3 只截图默认值 + 开关/`t:contract` 覆盖读写）。
+
+## 55. 第 51 轮（3.3.110）：无美术/动画资源改动（残余硬化 + prefs 修复 + 长局观察）
+
+- **本 worker 未改任何美术资源或动画**：art 仍为 3.3.108 的 324 文件（entries=327/pngs=323）；`transform*`/开大动画本体/时长/裁切/来源未触碰；未入 git。
+- 3.3.108 的 24 个本地美术覆盖（P2-3 升级图 14 + P2-4 近黑底 10）保留，未回退；3.3.109 饥约 UI/第三开关由 agent-51 覆盖。
+- 本版仅 `State.cs` prefs 解析、`Events.cs` 测试台/注入、`ModEntry.cs` 回合末侧判定/`t:failmaxhp`/`t:runflags` 尾字段、`tools/v2-wave5.sh` 场景；无 UI 布局/贴图/动画变化，未重拍 V3。
+- 下一轮：3.3.111 若只改 BLOOD_RAGE 数值/工具，无美术；UX ②③⑤/美术 P2-5 仍无候选；开大动画禁改保持。
