@@ -77,7 +77,9 @@ case "${1:-}" in
     start)
         need_profile
         mkdir -p "$TESTENV/runs"
-        "$TESTENV/bin/start.sh" --session "$SESSION" \
+        # 3.3.105：主菜单等待秒数可由 V2_START_WAIT 覆盖（默认 120，与原行为一致）；
+        # 主机高负载时 GPU 启动可能 >120s，wave7 等脚本用 240s 避免“超时但容器仍在”的级联失败。
+        "$TESTENV/bin/start.sh" --session "$SESSION" --wait "${V2_START_WAIT:-120}" \
             --mod "$ROOT/pkg/zhiji" --save-dir "$PROFILE"
         ;;
     cmd)
