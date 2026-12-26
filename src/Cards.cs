@@ -1121,8 +1121,8 @@ namespace Zhiji
             if (hpCost > 0)
             {
                 ZhijiPatcher.BypassStand = true;
-                Owner.Creature.LoseHpInternal(hpCost);
-                ZhijiPatcher.BypassStand = false;
+                try { Owner.Creature.LoseHpInternal(hpCost); }
+                finally { ZhijiPatcher.BypassStand = false; }
             }
             int dmg = ScaleDamage((int)(DV("Damage", 12) * m) + bonus + hpCost / 3, play.Target);
             ZLog.W("harvest hp cost=" + hpCost);
@@ -1211,7 +1211,11 @@ namespace Zhiji
             try { Visuals.HarvestEnd(); } catch { }
             await ZhijiPatcher.WaitSec(0.35f);
             }
-            if (play.Target != null && play.Target.CurrentHp <= 0) { St.Feast += 5; OnKillBonus(play.Target); }
+            // 3.3.100（第四波 P1 #1）：守/均形态的 AoE 循环已经对每个死亡敌人（含主目标）结算过
+            // +5 自助餐与 OnKillBonus；这里再按 play.Target 结算一次会让主目标击杀奖励翻倍
+            // （实机守/均形态的 play.Target 并不为 null，r52new balance 日志有 targeting Bygone Effigy）。
+            // 只有战形态的单体五段没有 AoE 循环，需要在这里结算。
+            if (formU == RedForm.War && play.Target != null && play.Target.CurrentHp <= 0) { St.Feast += 5; OnKillBonus(play.Target); }
             try { await MegaCrit.Sts2.Core.Commands.CardCmd.Exhaust(ctx, this, false, false); ZLog.W("harvest exhausted"); } catch (Exception ex) { ZLog.W("harvest exhaust fail " + ex.Message); }
             Sync(ctx);
         }

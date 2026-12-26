@@ -166,7 +166,7 @@ case "${1:-}" in
         run_case poolsizes  "poolsizes"  "poolsizes cards="  30
         # 3.3.98（第三批 B-P1 #1/#2）：两处 Harmony 走 PatchCounted，动态发现命中数入 fail；
         # 运行时实际 inline 从 13 → 15（原 9 调用点展开为 13 + 地图标记 + 主菜单 = 15）。
-        run_case hooks      "t:hooks"    "t:hooks ok=125 fail=0 inline=15 contracts=2$" 30
+        run_case hooks      "t:hooks"    "t:hooks ok=126 fail=0 inline=15 contracts=2$" 30
         # 3.3.93（第 36 轮，用户反馈）：变身演出三态「开/2x/关」——默认开；关=完全跳过；
         # JmcModLib 设置项应注册成功（无加载器时由选人页开关/t:anim 回退，另见手工会话）。
         run_case settings   "t:anim:status" "t:anim mode=[0-2] animOn=(True|False) speed=[12] bridge=JmcModLib registered=True key=吱咿 Zhiji\.zhiji_anim_mode" 30
@@ -192,7 +192,9 @@ case "${1:-}" in
         run_case fx_full_attack "t:fx:attack" "anim attack motion=full secs=0\.55 lunge=True" 30
         # 3.3.99（A-P1 #7）：非 DOT 玩家在「奖励缺 DOT」时才会掷 12% 兜底（旧实现几乎永不触发），
         # 且注入后有 1 张稀有上限不变式（maxBefore/maxAfter=1）；dotLists/dotEligible/dotFallback 直接观测。
-        run_case rare       "t:rare:200" "t:rare rolls=200 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=[0-9]+ rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL," 90
+        # 3.3.100（第四波 P2 #4）：自然 12% DOT 兜底必须真正掷中（400 次下期望 ~14 次，漏掷概率 <1e-6），
+        # 不再像旧断言 dotFallback=[0-9]+ 那样允许“12% 分支永不触发”也 PASS。
+        run_case rare       "t:rare:400" "t:rare rolls=400 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL," 120
         # 3.3.95（红队 P1 #9）：FilterThroughEpochs 输出（奖励池 95 = 106 - 9 红神 - 2 特殊；无 null；三档齐全）
         run_case poolreward "t:rare:20"  "pool reward filter in=106 out=95 skippedNull=0 redGod=9 special=2 rarities=ok" 90
         # 3.3.99（A-P1 #7）：t:rbforce 强制 12% DOT 兜底命中——缺 DOT 的奖励全部被注入 DOT（dotLists=500），
@@ -202,6 +204,10 @@ case "${1:-}" in
         run_case rbforce_off "t:rbforce:off" "t:rbforce on=False" 30
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
+        # 3.3.100（第四波 P2 #3）：旧档迁移会给「HatchSeen=1、无失控之心、未晚签」的旧档补 HatchRefused；
+        # 本回归的基础档正是这种旧档。先清掉补位，避免本幕后续事件被「孵化·余温」劫持；
+        # 补位本身由 r53hl 旧档样本验证（`backfill=1`），晚签/熄火流程由后面的 hatchlate_* 用例重新构造。
+        run_case hatchlate_reset0 "t:hatchlate:reset" "t:hatchlate reset seen=True refused=False late=False" 30
         # 3.3.95（红队 P1 #5）：基础牌【打击】【防御】只计攻防、不发空放奖励（旧实现不调用 CountUse）。
         # 固定回归档（r35reg 系）进入战斗时 atk=0 def=0 pulse=0 block=0 energy=3；打 1 张打击 1 张防御后
         # 应为 atk=1 def=1 block=5（仅防御牌面 5 点，没有空放 +5 格挡/+1 搏动）、pulse=0、energy=1。
@@ -351,7 +357,7 @@ case "${1:-}" in
         run_case tips_seep "tips:BLEED_SEEP" "tips BLEED_SEEP cards=1 withTips=1 entries=1 .*\[tip title=流血 text=" 30
         # 3.3.90（第 33 轮，O-72）：自有药水池 4 瓶——Loc/图标/池成员/选项/随机生成/游戏内标题；
         # 行为（发放+真实使用）在独立 V2 会话里覆盖，避免改变固定回归中的战斗状态。
-        run_case potion    "t:potion" "t:potion count=4 pool=4/4 loc=8/8 icons=4/4 options=4/4 gameTitle=4/4 poolIsZhiji=True roll=300/300 seen=4/4 err=0 rarities=Common:2,Rare:1,Uncommon:1" 60
+        run_case potion    "t:potion" "t:potion count=4 pool=4/4 loc=8/8 icons=4/4 outlines=4/4 options=4/4 gameTitle=4/4 poolIsZhiji=True roll=300/300 seen=4/4 err=0 rarities=Common:2,Rare:1,Uncommon:1" 60
         # 3.3.90：药水描述 {Pulse}/{Bleed}/... 必须由游戏 SmartFormat 代入（r34b 实测 tooltip 显示字面量
         # {Pulse}：LocTextPrefix 直接返回原文绕过了格式化；已对 potions 表放行原生 GetFormattedText）。
         run_case potionfmt "t:potion" "t:potion detail PULSE_DEW vars=\[Pulse\] text=\[获得 7 点【搏动】。\]" 60
@@ -418,6 +424,9 @@ case "${1:-}" in
         run_case hatchlate_done  "t:hatchlate" "t:hatchlate title=孵化·余温 .*late=True act=0 heart=True force=False" 30
         run_case hatchlate_deck  "deck" "deck\(15\): .*(FEAST_CALL|MULTIPLY_GUEST|SACRIFICE_GUEST)" 30
         run_case hatchlate_page2 "t:event" "t:event host=ShrineOfTheWarlord .*finished=True desc=你把手按回底座" 30
+        # 3.3.100（第四波 P2 #4）：此时已持有失控之心（HatchLate 晚签）——500 次奖励的失控定向注入应覆盖
+        # 全部 24 张 _summonOnlyCards（unboundMissing 为空），不再只靠 r52q 手工会话。
+        run_case rare_unbound "t:rare:500" "t:rare rolls=500 .*maxBefore=1 maxAfter=1 unbound=True gated=0 redgod=0 dot=False .*unboundPool=24 unboundInjected=500 unboundDistinct=24 unboundMissing=\[\]" 150
         # 注：晚签后 Act2 红神之心照常出现，由独立 V2 会话（干净 profile，= 无调试红神之心）验证：
         # t:act:1 + t:evm:RoundTeaParty -> event room ready host=RoundTeaParty force=True / title=红神之心 options=3；
         # 固定回归档在 relic_redheart 用例后已持 RED_GOD_HEART（人为状态），ShouldForceRedGodHeart 会跳过，故此处不重复。

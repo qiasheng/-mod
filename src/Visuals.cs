@@ -408,6 +408,10 @@ namespace Zhiji
                     + " map=" + mapVis
                     + " blocking=" + (sbB.Length > 0 ? sbB.ToString() : "-")
                     + " statLayer=" + (_statLayer != null && GodotObject.IsInstanceValid(_statLayer) && _statLayer.Visible)
+                    + " ostyLayer=" + (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer) && _ostyLayer.Visible)
+                    + " ostyParent=" + (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer) && _ostyLayer.GetParent() != null ? _ostyLayer.GetParent().Name.ToString() : "-")
+                    + " hudYield=" + _hudYielded
+                    + " tips=" + HoverTipRectsSummary()
                     + " thought=" + (_thoughtLabel != null && GodotObject.IsInstanceValid(_thoughtLabel) && _thoughtLabel.Visible)
                     + " thoughtText=" + thoughtText
                     + " toast=" + toastInfo;
@@ -543,6 +547,11 @@ namespace Zhiji
         static Godot.TextureRect _ostySkin;
         static Godot.ColorRect _ostyBg, _ostyFill;
         static Label _ostyHp;
+        // 3.3.100（O-71 / UX ①）：osty 独立挂到 NGame 默认画布（HoverTipsContainer 之前），
+        // 这样它在战斗场景之上、原生提示框之下；HUD 留在 CanvasLayer(5)，提示框压到 HUD 时临时让位。
+        static Godot.Control _ostyLayer;
+        static Godot.Node _hoverTipsNode;
+        static bool _hudYielded;
 
         static void EnsureStatPanel()
         {
@@ -584,7 +593,7 @@ namespace Zhiji
                     _ostySkin.StretchMode = Godot.TextureRect.StretchModeEnum.Scale;
                     _ostySkin.ExpandMode = Godot.TextureRect.ExpandModeEnum.IgnoreSize;
                     _ostySkin.Visible = false;
-                    _statLayer.AddChild(_ostySkin);
+                    AddOstyChild(_ostySkin);
                 }
                 catch { }
                 try
@@ -616,6 +625,161 @@ namespace Zhiji
 
         static bool _ostyHidden;
 
+        // 3.3.100（第四波 P1 #5 / O-71）：原生 hover tips 挂在 NGame 根节点下的 HoverTipsContainer
+        // （默认画布，位于 RootSceneContainer 之后）。HUD 的 CanvasLayer(5) 画在它之上，所以旧实现把
+        // 血肉/眷属立绘与血条放在 statLayer 时会压住提示框（QA o71-02：悬停【逃离】5 条 tips 被血肉遮住）。
+        // 现在 osty 节点挂到 NGame 根节点下、插在 HoverTipsContainer 之前：高于战斗场景、低于提示框。
+        static Godot.Node HoverTipsNode(SceneTree tree)
+        {
+            try
+            {
+                if (_hoverTipsNode != null && GodotObject.IsInstanceValid(_hoverTipsNode)) return _hoverTipsNode;
+                _hoverTipsNode = tree != null && tree.Root != null ? tree.Root.FindChild("HoverTipsContainer", true, false) : null;
+                return _hoverTipsNode;
+            }
+            catch { return null; }
+        }
+
+        static void EnsureOstyLayer()
+        {
+            try
+            {
+                if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) return;
+                var tree = Engine.GetMainLoop() as SceneTree;
+                if (tree == null) return;
+                var hover = HoverTipsNode(tree);
+                if (hover == null) return;
+                var parent = hover.GetParent();
+                if (parent == null) return;
+                var layer = new Godot.Control();
+                layer.Name = "ZhijiOstyLayer";
+                layer.MouseFilter = Godot.Control.MouseFilterEnum.Ignore;
+                layer.Position = new Vector2(0, 0);
+                layer.Size = new Vector2(1920, 1080);
+                layer.ClipContents = false;
+                parent.AddChild(layer);
+                try { parent.MoveChild(layer, hover.GetIndex()); } catch { }
+                _ostyLayer = layer;
+                ZLog.W("osty layer ready parent=" + (parent.Name != null ? parent.Name.ToString() : "?")
+                    + " before=" + (hover.Name != null ? hover.Name.ToString() : "?"));
+            }
+            catch (Exception e) { ZLog.W("osty layer fail " + e.Message); }
+        }
+
+        static void AddOstyChild(Godot.Node n)
+        {
+            try
+            {
+                if (n == null) return;
+                EnsureOstyLayer();
+                if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.AddChild(n);
+                else if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.AddChild(n);
+                else if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.AddChild(n);
+            }
+            catch { }
+        }
+
+        // 3.3.100（UX ①）：HUD 固定在 (18,150) 起的三行区域，与顶栏遗物/状态提示框重叠。
+        // 提示框（HoverTipsContainer 的可见子节点）压到 HUD 区域时 HUD 暂时让位，离开后 0.25s 内恢复；
+        // 不再出现“提示框正文与饥饿/搏动/替身文字叠在一起”的读不清状态。
+        static bool HoverTipCoversHud()
+        {
+            try
+            {
+                var tree = Engine.GetMainLoop() as SceneTree;
+                if (tree == null) return false;
+                var hover = HoverTipsNode(tree);
+                if (hover == null) return false;
+                int cc = hover.GetChildCount();
+                if (cc <= 0) return false;
+                // HUD 实际占位约 x 0..780、y 140..330（最多 4 行：形态/自助餐/卑贱/心声）。
+                var hudRect = new Rect2(0, 140, 780, 190);
+                for (int i = 0; i < cc; i++)
+                {
+                    var c = hover.GetChild(i);
+                    if (c == null) continue;
+                    if (TipNodeHitsHud(c, 0, hudRect)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        // NHoverTipSet 自身 Size 常为 0，真正可见的框在它的 text/card 容器子节点上；
+        // 所以递归检查可见 Control 的 GlobalRect（深度 ≤3），而不是只看 set 根节点。
+        static bool TipNodeHitsHud(Godot.Node n, int depth, Rect2 hudRect)
+        {
+            if (n == null || depth > 4) return false;
+            try
+            {
+                if (n is Control c)
+                {
+                    if (!c.IsVisibleInTree()) return false;
+                    // 只看真正的提示框条目（HoverTip / card_hover_tip 的子控件），跳过会包住整片空白区的
+                    // 容器：NHoverTipSet 根、VFlowContainer（本轮实测 428,211,722x869 覆盖 HUD 但其中
+                    // 实际条目从 y=250 起、左上条目从 y=372 起）、NHoverTipCardContainer。
+                    string tn = n.GetType().Name;
+                    bool container = tn == "NHoverTipSet" || tn == "VFlowContainer" || tn == "NHoverTipCardContainer";
+                    if (!container)
+                    {
+                        var r = c.GetGlobalRect();
+                        if (r.Size.X > 1 && r.Size.Y > 1 && r.Intersects(hudRect)) return true;
+                    }
+                }
+                int cc = n.GetChildCount();
+                for (int j = 0; j < cc; j++)
+                {
+                    var ch = n.GetChild(j);
+                    if (ch != null && TipNodeHitsHud(ch, depth + 1, hudRect)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        // 诊断（t:uistate / hud yield 变化时写日志）：列出当前可见提示框的 GlobalRect，
+        // 便于在无头会话里判断“HUD 让位”是提示框真的压到 HUD，还是检测到了零尺寸/装饰节点。
+        static string HoverTipRectsSummary()
+        {
+            try
+            {
+                var tree = Engine.GetMainLoop() as SceneTree;
+                if (tree == null) return "-";
+                var hover = HoverTipsNode(tree);
+                if (hover == null) return "-";
+                var sb = new System.Text.StringBuilder();
+                int cc = hover.GetChildCount();
+                for (int i = 0; i < cc && sb.Length < 500; i++)
+                {
+                    var c = hover.GetChild(i);
+                    if (c != null) AppendTipRects(c, 0, sb);
+                }
+                return sb.Length > 0 ? sb.ToString() : "-";
+            }
+            catch { return "-"; }
+        }
+
+        static void AppendTipRects(Godot.Node n, int depth, System.Text.StringBuilder sb)
+        {
+            if (n == null || depth > 2) return;
+            try
+            {
+                if (n is Control c && c.IsVisibleInTree())
+                {
+                    var r = c.GetGlobalRect();
+                    if (r.Size.X > 1 && r.Size.Y > 1)
+                    {
+                        var nm = n.Name != null ? n.Name.ToString() : "?";
+                        sb.Append(nm).Append(':').Append((int)r.Position.X).Append(',').Append((int)r.Position.Y)
+                            .Append(',').Append((int)r.Size.X).Append('x').Append((int)r.Size.Y).Append(';');
+                    }
+                }
+                int cc = n.GetChildCount();
+                for (int j = 0; j < cc; j++) AppendTipRects(n.GetChild(j), depth + 1, sb);
+            }
+            catch { }
+        }
+
         static void EnsureOstyBar()
         {
             try
@@ -623,13 +787,13 @@ namespace Zhiji
                 if (_statLayer == null || !GodotObject.IsInstanceValid(_statLayer)) return;
                 if (_ostyBg != null && GodotObject.IsInstanceValid(_ostyBg) && _ostyFill != null && GodotObject.IsInstanceValid(_ostyFill) && _ostyHp != null && GodotObject.IsInstanceValid(_ostyHp)) return;
                 _ostyBg = new Godot.ColorRect(); _ostyBg.Color = new Color(0f, 0f, 0f, 0.75f); _ostyBg.MouseFilter = Control.MouseFilterEnum.Ignore;
-                _statLayer.AddChild(_ostyBg);
+                AddOstyChild(_ostyBg);
                 _ostyFill = new Godot.ColorRect(); _ostyFill.Color = new Color(0.85f, 0.15f, 0.15f, 1f); _ostyFill.MouseFilter = Control.MouseFilterEnum.Ignore;
-                _statLayer.AddChild(_ostyFill);
+                AddOstyChild(_ostyFill);
                 _ostyHp = new Label(); _ostyHp.MouseFilter = Control.MouseFilterEnum.Ignore;
                 var ls = new LabelSettings(); ls.FontSize = 17; ls.FontColor = new Color(1f, 0.85f, 0.85f, 1f); ls.OutlineSize = 5; ls.OutlineColor = new Color(0f, 0f, 0f, 0.9f);
                 _ostyHp.LabelSettings = ls;
-                _statLayer.AddChild(_ostyHp);
+                AddOstyChild(_ostyHp);
             }
             catch { }
         }
@@ -646,7 +810,7 @@ namespace Zhiji
                     _ostySkin.StretchMode = Godot.TextureRect.StretchModeEnum.Scale;
                     _ostySkin.ExpandMode = Godot.TextureRect.ExpandModeEnum.IgnoreSize;
                     _ostySkin.Visible = false;
-                    _statLayer.AddChild(_ostySkin);
+                    AddOstyChild(_ostySkin);
                 }
                 bool inCombat = false;
                 try { inCombat = MegaCrit.Sts2.Core.Combat.CombatManager.Instance != null && MegaCrit.Sts2.Core.Combat.CombatManager.Instance.DebugOnlyGetState() != null; } catch { }
@@ -672,11 +836,24 @@ namespace Zhiji
                     if (dead)
                     {
                         if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = false;
+                        if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = false;
+                        try
+                        {
+                            if (_ostySkin != null && GodotObject.IsInstanceValid(_ostySkin)) _ostySkin.Visible = false;
+                            if (_ostyBg != null && GodotObject.IsInstanceValid(_ostyBg)) _ostyBg.Visible = false;
+                            if (_ostyFill != null && GodotObject.IsInstanceValid(_ostyFill)) _ostyFill.Visible = false;
+                            if (_ostyHp != null && GodotObject.IsInstanceValid(_ostyHp)) _ostyHp.Visible = false;
+                        }
+                        catch { }
                         if (_fxLayer != null && GodotObject.IsInstanceValid(_fxLayer)) _fxLayer.Visible = false;
                         if (_zoomLayer != null && GodotObject.IsInstanceValid(_zoomLayer)) _zoomLayer.Visible = false;
                         return;
                     }
-                    else if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = true;
+                    else if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer))
+                    {
+                        _statLayer.Visible = true;
+                        try { if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = true; } catch { }
+                    }
                 }
                 catch { }
                 // 保险：战斗中途装/换 mod 时，引擎的玩家立绘可能没被隐藏，会和自绘层叠在一起
@@ -1207,7 +1384,14 @@ namespace Zhiji
                     _lastStatText = textS;
                 }
                 _statLabel.Text = _lastStatText;
-                _statLabel.Visible = true;
+                // 3.3.100（UX ①）：提示框压到 HUD 区域时让位，避免与顶栏遗物/状态提示框叠字。
+                bool hudYield = HoverTipCoversHud();
+                if (hudYield != _hudYielded)
+                {
+                    _hudYielded = hudYield;
+                    ZLog.W("hud yield=" + hudYield + " (hover tip over hud) tips=" + HoverTipRectsSummary());
+                }
+                _statLabel.Visible = !hudYield;
                 // 3.3.83：地图上的心声改由 UpdateMapThought 按 NMapScreen 可见性负责（旧实现在这里
                 // 以 `!inCombatNow` 分支显示，但 SyncStatPanel 在非战斗/非战斗房早已提前 return，
                 // 而 0.7s 的 UpdateMapThought 又只认 CurrentRoom==MapRoom，导致常规地图上从不出现）。
@@ -1862,6 +2046,7 @@ namespace Zhiji
                 bool blocked = FindVisibleUi(tree.Root, 0);
                 if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.Visible = !blocked;
                 if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = !blocked;
+                if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = !blocked;
             }
             catch { }
         }
@@ -1905,14 +2090,17 @@ namespace Zhiji
                 {
                     _overlay = new AnimatedSprite2D();
                     _overlay.Name = "ZhijiOverlay";
-                    _layer.AddChild(_overlay);
+                    // 3.3.100（O-71 扩展）：玩家自绘立绘同样挂到 NGame 默认画布（HoverTipsContainer 之前），
+                    // 否则它和旧 osty 一样会盖住提示框（红神大立绘 + 悬停左侧卡牌时 QA/本轮截图可见）。
+                    AddOstyChild(_overlay);
                 }
                 var vp = tree.Root.GetVisibleRect().Size;
                 var frames = Frames(red ? RedP("idle") : KidPrefix("kid_idle"));
                 if (frames == null || frames.GetFrameCount("default") == 0) { ZLog.W("overlay: no frames"); return; }
                 _overlay.SpriteFrames = frames;
                 PlaceOverlay(vp, red);
-                _overlay.ZIndex = 5;
+                // 同一默认画布内 z_index 高于 HoverTipsContainer(0) 会把提示框重新压下去；保持 0。
+                _overlay.ZIndex = 0;
                 _overlay.Visible = true;
                 _overlayWanted = true;
                 _overlay.Play("default");

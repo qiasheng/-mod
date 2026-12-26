@@ -59,6 +59,76 @@ namespace Zhiji
                 }
             };
         }
+
+        // 3.3.100（第四波 P1 #2）：事件选项点击后，引擎的 NEventRoom 会先 ClearOptions；
+        // 若回调因遗物发放失败而不结算，页面上就没有按钮了（等于软锁，不能靠“玩家再点一次”）。
+        // 失败路径用 SetEventState 把初始描述与新鲜选项放回去：StateChanged → NEventRoom.RefreshEventState
+        // → 重新生成选项按钮，玩家可重试。
+        public static void RestoreOptions(MegaCrit.Sts2.Core.Models.EventModel ev, LocString desc, IReadOnlyList<EventOption> options)
+        {
+            try
+            {
+                if (ev == null) return;
+                var m = typeof(EventModel).GetMethod("SetEventState", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (m != null) m.Invoke(ev, new object[] { desc, options });
+                else ZLog.W("restore options: SetEventState not found");
+            }
+            catch (Exception e) { ZLog.W("restore options fail " + e.GetBaseException().Message); }
+        }
+    }
+
+    // 3.3.100（第四波 P1 #2）：事件遗物发放统一 await + 校验 + 可重试。
+    // 旧实现在 Hatch / HatchLate / RedGodHeart 里 fire-and-forget 调用 RelicCmd.Obtain 后立刻置完成位
+    // 并结算；一旦 Obtain 抛异常或没有真正入包，玩家会永久失去失控之心/红神之心：24 张召唤/失控牌、
+    // 第二层红神之心、第三层红神余宴都不可达。现在只有确认遗物已在 pl.Relics 里，才置位/结算；
+    // 失败时事件保持打开（EvGuard 记 option returned without finish），玩家可再点一次重试。
+    // DebugFailNext 仅测试注入用：t:failobtain:<ID> / t:failobtain off。
+    public static class RelicGrant
+    {
+        public static string DebugFailNext;
+
+        public static bool Has<T>(Player pl) where T : RelicModel
+        {
+            try
+            {
+                if (pl != null && pl.Relics != null)
+                    foreach (var r in pl.Relics) if (r is T) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        static bool InjectedFailure(string key)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(DebugFailNext)) return false;
+                if (DebugFailNext != "ALL" && !string.Equals(DebugFailNext, key, StringComparison.OrdinalIgnoreCase)) return false;
+                DebugFailNext = null;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static async Task<bool> Obtain<T>(Player pl, string tag, string failKey) where T : RelicModel
+        {
+            try
+            {
+                if (pl == null) return false;
+                if (Has<T>(pl)) { ZLog.W(tag + " obtain already has " + typeof(T).Name); return true; }
+                if (InjectedFailure(failKey)) { ZLog.W(tag + " obtain injected fail key=" + failKey); return false; }
+                await MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<T>(pl);
+                bool ok = Has<T>(pl);
+                ZLog.W(tag + " obtain ok=" + ok);
+                return ok;
+            }
+            catch (Exception e)
+            {
+                bool has = Has<T>(pl);
+                ZLog.W(tag + " obtain fail " + e.GetBaseException().Message + " has=" + has);
+                return has;
+            }
+        }
     }
 
     /// 阴暗饭馆：借用第一层一个原生事件的外观/场景，替换标题、描述与选项。
@@ -1110,12 +1180,15 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    bool already = false;
-                    try { if (pl.Relics != null) foreach (var rH in pl.Relics) if (rH is UnboundHeart) { already = true; break; } } catch { }
-                    if (!already)
+                    // 3.3.100（第四波 P1 #2）：先确认失控之心真正入包，再结算附魔/赠牌/完成位。
+                    // 失败（异常或注入）时不置 HatchSeen、不 Finish，事件保持打开可重试。
+                    bool haveHeart = RelicGrant.Has<UnboundHeart>(pl);
+                    if (!haveHeart) haveHeart = await RelicGrant.Obtain<UnboundHeart>(pl, "hatch", "UNBOUND_HEART");
+                    if (!haveHeart)
                     {
-                        _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<UnboundHeart>(pl)
-                            .ContinueWith(x => ZLog.W("hatch heart ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                        ZLog.W("hatch accept aborted: heart obtain failed, restoring options for retry");
+                        EvGuard.RestoreOptions(ev, InitialDescription(), BuildOptions(ev));
+                        return;
                     }
                     // 全牌组附魔「失控」
                     int n = 0;
@@ -1228,12 +1301,15 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    bool already = false;
-                    try { if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { already = true; break; } } catch { }
-                    if (!already)
+                    // 3.3.100（第四波 P1 #2）：先确认失控之心入包，再附魔/扣最大生命/发召唤牌/置完成位。
+                    // 失败则不置 HatchLateDone、不 Finish，事件保持打开可重试。
+                    bool haveHeart = RelicGrant.Has<UnboundHeart>(pl);
+                    if (!haveHeart) haveHeart = await RelicGrant.Obtain<UnboundHeart>(pl, "hatchlate", "UNBOUND_HEART");
+                    if (!haveHeart)
                     {
-                        _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<UnboundHeart>(pl)
-                            .ContinueWith(x => ZLog.W("hatchlate heart ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                        ZLog.W("hatchlate accept aborted: heart obtain failed, restoring options for retry");
+                        EvGuard.RestoreOptions(ev, InitialDescription(), BuildOptions(ev));
+                        return;
                     }
                     int ench = EnchantDeck(pl, "hatchlate");
                     int lost = 0;
@@ -1327,8 +1403,14 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<RedGodHeart>(pl)
-                        .ContinueWith(x => ZLog.W("red heart obtain ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                    // 3.3.100（第四波 P1 #2）：红神之心入包失败不扣最大生命、不置 RedHeartDone、不 Finish。
+                    bool haveHeart = await RelicGrant.Obtain<RedGodHeart>(pl, "red heart", "RED_GOD_HEART");
+                    if (!haveHeart)
+                    {
+                        ZLog.W("red heart accept aborted: obtain failed, restoring options for retry");
+                        EvGuard.RestoreOptions(ev, InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
                     if (pl.Creature != null)
                     {
                         int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);

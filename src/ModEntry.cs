@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.99");
+            ZLog.W("entry build 3.3.100");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1148,6 +1148,10 @@ namespace Zhiji
             // 3.3.90（第 33 轮）：自有药水图标——原版药水图标走 pck 里的 potion_atlas 图集（按 Id.Entry 查 .tres），
             // 新药水没有该资源；在 get_Image 处重定向到本地 art（Art.Get ≤128px PNG，界面按 60×60 等比缩放）。
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PotionModel", "get_Image", "PotionImagePrefix");
+            // 3.3.100（第 42 轮，QA PotionLab 续测）：原生药水有 potion_outline_atlas 描边（PotionLab 按池色着色、
+            // 顶栏/商店描边）。自建药水没有该图集资源，PotionModel.Outline 恒为 null；重定向 get_Outline 到
+            // art/potion_<id>_outline.png（art-applier 提供的 128px 白色剪影），缺失时回退原生（null）。
+            TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PotionModel", "get_Outline", "PotionOutlinePrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_Icon", "RelicIconPrefix");
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Relics.NRelic", "Create", "NRelicCreatePostfix");
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Cards.NCard", "UpdatePortrait", "NCardPortraitPostfix");
@@ -3101,7 +3105,7 @@ namespace Zhiji
                             // 3.3.90（第 33 轮）：自有药水池（4 瓶）——Loc/图标/池成员/选项/随机生成/游戏内标题全覆盖
                             try
                             {
-                                int nPo = 0, locPo = 0, iconPo = 0, poolPo = 0, optPo = 0, gtPo = 0;
+                                int nPo = 0, locPo = 0, iconPo = 0, outlinePo = 0, poolPo = 0, optPo = 0, gtPo = 0;
                                 var rarPo = new SortedDictionary<string, int>();
                                 var idsPo = new List<string>();
                                 var listPo = new List<MegaCrit.Sts2.Core.Models.PotionModel>();
@@ -3126,6 +3130,10 @@ namespace Zhiji
                                     bool iconOk = false;
                                     try { iconOk = pPo.Image != null; } catch { }
                                     if (iconOk) iconPo++;
+                                    // 3.3.100：药水池描边（PotionOutlinePrefix → art/potion_<id>_outline.png）
+                                    bool outlineOk = false;
+                                    try { outlineOk = pPo.Outline != null; } catch { }
+                                    if (outlineOk) outlinePo++;
                                     bool inPool = false;
                                     try
                                     {
@@ -3185,7 +3193,7 @@ namespace Zhiji
                                 bool poolIsZhiji = false;
                                 try { poolIsZhiji = plT != null && plT.Character != null && plT.Character.PotionPool is ZhijiPotionPool; } catch { }
                                 ZLog.W("t:potion count=" + nPo + " pool=" + poolPo + "/" + nPo + " loc=" + locPo + "/" + (nPo * 2)
-                                    + " icons=" + iconPo + "/" + nPo + " options=" + optPo + "/" + nPo + " gameTitle=" + gtPo + "/" + nPo
+                                    + " icons=" + iconPo + "/" + nPo + " outlines=" + outlinePo + "/" + nPo + " options=" + optPo + "/" + nPo + " gameTitle=" + gtPo + "/" + nPo
                                     + " poolIsZhiji=" + poolIsZhiji + " roll=" + rollOk + "/300 seen=" + rollSeen + "/" + nPo + " err=" + rollErr
                                     + " rarities=" + rarStr + " ids=" + string.Join(",", idsPo));
                             }
@@ -3808,6 +3816,27 @@ namespace Zhiji
                             // 用于确定性验证「缺 DOT 的奖励注入一张 DOT」与「已有稀有则不再注入稀有」。
                             _rbForceDotFallback = !which.EndsWith(":off");
                             ZLog.W("t:rbforce on=" + _rbForceDotFallback);
+                        }
+                        else if (which.StartsWith("failobtain"))
+                        {
+                            // 3.3.100（第四波 P1 #2）：测试注入——下一次指定事件遗物 Obtain 失败一次
+                            // （t:failobtain:UNBOUND_HEART / t:failobtain:RED_GOD_HEART / t:failobtain:ALL / t:failobtain:off）。
+                            // 用于验证 Hatch/HatchLate/RedGodHeart 失败时不置完成位、事件保持打开、可重试。
+                            try
+                            {
+                                string fa = which.Length > 11 && which[10] == ':' ? which.Substring(11).Trim() : "";
+                                if (fa.Length == 0 || fa.Equals("off", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    RelicGrant.DebugFailNext = null;
+                                    ZLog.W("t:failobtain off");
+                                }
+                                else
+                                {
+                                    RelicGrant.DebugFailNext = fa.ToUpperInvariant();
+                                    ZLog.W("t:failobtain key=" + RelicGrant.DebugFailNext);
+                                }
+                            }
+                            catch (Exception eFo) { ZLog.W("t:failobtain fail " + eFo.GetBaseException().Message); }
                         }
                         else if (which.StartsWith("rare"))
                         {
@@ -5876,7 +5905,7 @@ namespace Zhiji
         static void MigrateLegacyRun(MegaCrit.Sts2.Core.Runs.RunState state)
         {
             if (state == null || state.Players == null) return;
-            int nCards = 0, nBags = 0, nDup = 0;
+            int nCards = 0, nBags = 0, nDup = 0, nBackfill = 0;
             FleshStilts flesh = null;
             try { flesh = MegaCrit.Sts2.Core.Models.ModelDb.Relic<FleshStilts>(); } catch { }
             foreach (var pl in state.Players)
@@ -5973,8 +6002,27 @@ namespace Zhiji
                     }
                 }
                 catch (Exception eDup) { ZLog.W("legacy migrate dup relic fail " + eDup.GetBaseException().Message); }
+                // 3.3.100（第四波 P2 #3）：3.3.97 之前的旧档没有 HatchRefused 位。已见过孵化、
+                // 但没有失控之心、也没有完成晚签的旧档，补上 HatchRefused，让本幕下一个事件仍能
+                // 出现「孵化·余温」补救（否则 24 张召唤/失控牌与后续红神事件在旧档上永久不可达）。
+                // 已经进入第二幕及以后的旧档仍受「晚签限首幕」限制（不跨幕补签，记录在旧档兼容边界）。
+                try
+                {
+                    bool seen = ZhijiRun.Has(pl, ZhijiRun.HatchSeen);
+                    bool refused = ZhijiRun.Has(pl, ZhijiRun.HatchRefused);
+                    bool late = ZhijiRun.Has(pl, ZhijiRun.HatchLateDone);
+                    bool hasHeart = false;
+                    if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { hasHeart = true; break; }
+                    if (seen && !hasHeart && !late && !refused)
+                    {
+                        ZhijiRun.Set(pl, ZhijiRun.HatchRefused);
+                        nBackfill++;
+                        ZLog.W("legacy migrate: backfilled HatchRefused (seen=True heart=False late=False refused=False)");
+                    }
+                }
+                catch (Exception eBf) { ZLog.W("legacy migrate backfill fail " + eBf.GetBaseException().Message); }
             }
-            ZLog.W("legacy migrate done cards=" + nCards + " bags=" + nBags + " dupRelics=" + nDup);
+            ZLog.W("legacy migrate done cards=" + nCards + " bags=" + nBags + " dupRelics=" + nDup + " backfill=" + nBackfill);
         }
 
         static string LegacyCardTarget(ModelId id)
@@ -6939,6 +6987,31 @@ namespace Zhiji
             catch { return true; }
         }
         static readonly HashSet<string> _potionIconWarned = new HashSet<string>();
+
+        // 3.3.100（第 42 轮）：药水池描边——原版 PotionModel.Outline 读 potion_outline_atlas，自建药水无该资源。
+        // get_Outline 前缀返回 art/potion_<id>_outline.png（128px 白色剪影，PotionLab 会用池色染色）。
+        public static bool PotionOutlinePrefix(MegaCrit.Sts2.Core.Models.PotionModel __instance, ref Godot.Texture2D __result)
+        {
+            try
+            {
+                var zp = __instance as ZhijiPotion;
+                if (zp == null) return true;
+                var tex = Art.Get(zp.IconName + "_outline");
+                if (tex == null)
+                {
+                    if (!_potionOutlineWarned.Contains(zp.IconName))
+                    {
+                        _potionOutlineWarned.Add(zp.IconName);
+                        ZLog.W("potion outline missing " + zp.IconName + "_outline (fallback null)");
+                    }
+                    return true;
+                }
+                __result = tex;
+                return false;
+            }
+            catch { return true; }
+        }
+        static readonly HashSet<string> _potionOutlineWarned = new HashSet<string>();
 
         static long _lastRunTick;
         public static void NRunProcessPostfix()
