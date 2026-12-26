@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.113");
+            ZLog.W("entry build 3.3.114");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -6248,6 +6248,8 @@ namespace Zhiji
         // 3.3.89：旧档迁移（新局与读档都会触发 RunStarted；新局没有旧 ID，全部为 0 操作）。
         // ① 旧档牌组：3.3.86 前的铁甲基础牌 → 自有 ZHIJI_STRIKE/ZHIJI_DEFEND；
         //    3.3.61 更名前的 CARD.BRACE（当时吱咿的 Brace 也用这个 ID）→ ZHIJI_BRACE。
+        //    3.3.114（O-80）：v0.115 起 CARD.BRACE 也是原版卡，只有同一牌组快照仍含旧铁甲基础牌
+        //    （旧吱咿档指纹）时才迁移；否则保留原版 Brace，避免误改奖励/商店拿到的原版卡。
         //    通过 SerializableCard 重新构造，保留升级等级、附魔与 FloorAddedToDeck；不迁移其它旧铁甲牌
         //    （旧档已拥有的那 22 张牌仍可使用，避免无依据地换牌）。
         // ② 抓取袋：3.3.86 前 FleshStilts 是 Rare，会留在播放器/共享 RelicGrabBag 中被再次抽出；清掉。
@@ -6276,12 +6278,33 @@ namespace Zhiji
                     if (pl.Deck != null)
                     {
                         var snap = new System.Collections.Generic.List<CardModel>();
-                        foreach (var c in pl.Deck.Cards) if (c != null) snap.Add(c);
+                        bool hasLegacyStrike = false, hasLegacyDefend = false;
+                        foreach (var c in pl.Deck.Cards)
+                        {
+                            if (c == null) continue;
+                            snap.Add(c);
+                            try
+                            {
+                                if (c.Id != null && c.Id.Category == "CARD" && LegacyDeckRules.IsLegacyBasic(c.Id.Entry))
+                                {
+                                    if (c.Id.Entry == LegacyDeckRules.IroncladStrike) hasLegacyStrike = true;
+                                    else hasLegacyDefend = true;
+                                }
+                            }
+                            catch { }
+                        }
+                        bool legacyFingerprint = LegacyDeckRules.HasLegacyFingerprint(hasLegacyStrike, hasLegacyDefend);
                         foreach (var old in snap)
                         {
                             if (old == null) continue;
-                            string target = LegacyCardTarget(old.Id);
-                            if (target == null) continue;
+                            string target = LegacyCardTarget(old.Id, legacyFingerprint);
+                            if (target == null)
+                            {
+                                if (old.Id != null && old.Id.Category == "CARD" && old.Id.Entry == LegacyDeckRules.LegacyBrace
+                                    && !legacyFingerprint)
+                                    ZLog.W("legacy migrate: kept CARD.BRACE as vanilla (no legacy basic fingerprint)");
+                                continue;
+                            }
                             int at = -1;
                             var cards = pl.Deck.Cards;
                             for (int i = 0; i < cards.Count; i++) if (object.ReferenceEquals(cards[i], old)) { at = i; break; }
@@ -6406,16 +6429,10 @@ namespace Zhiji
                 + " lateRepair=" + nLateRepair + " heartRepair=" + nHeartRepair);
         }
 
-        static string LegacyCardTarget(ModelId id)
+        static string LegacyCardTarget(ModelId id, bool legacyFingerprint)
         {
             if (id == null || id.Category != "CARD") return null;
-            switch (id.Entry)
-            {
-                case "STRIKE_IRONCLAD": return "ZHIJI_STRIKE";
-                case "DEFEND_IRONCLAD": return "ZHIJI_DEFEND";
-                case "BRACE": return "ZHIJI_BRACE";
-                default: return null;
-            }
+            return LegacyDeckRules.TargetOf(id.Entry, legacyFingerprint);
         }
 
         public static void CharMaxAscensionPostfix(object __instance, ref int __result)

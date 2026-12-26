@@ -400,6 +400,9 @@ class Program
         // ---- 饥约 0–5 级（3.3.109）：常量/纯函数/存档字段/hooks/Events 调用点 ----
         ContractAudit(errors);
 
+        // ---- 旧档迁移规则（3.3.114，O-80）：BRACE 仅在旧铁甲基础牌指纹存在时迁移 ----
+        LegacyAudit(errors);
+
         // ---- 卡池/遗物池结构审计（3.3.95，红队 P1 #9）----
         PoolAudit(cardTypes, errors);
 
@@ -647,6 +650,35 @@ class Program
             if (!ok) errors.Add("contract-audit");
         }
         catch (Exception e) { Console.WriteLine("CONTRACT fail " + e.GetBaseException().Message); errors.Add("contract-audit-fail"); }
+    }
+
+    // 3.3.114（O-80）：旧档 CARD.BRACE 选择器纯函数校验。
+    // v0.115 起原版也有 CARD.BRACE；只有同一牌组快照还含 STRIKE_IRONCLAD/DEFEND_IRONCLAD
+    // （3.3.86 前吱咿初始牌组）时才迁成 ZHIJI_BRACE，否则保留原版卡。
+    static void LegacyAudit(List<string> errors)
+    {
+        try
+        {
+            string strike = Zhiji.LegacyDeckRules.TargetOf("STRIKE_IRONCLAD", false);
+            string defend = Zhiji.LegacyDeckRules.TargetOf("DEFEND_IRONCLAD", false);
+            string braceOld = Zhiji.LegacyDeckRules.TargetOf("BRACE", true);
+            string braceNew = Zhiji.LegacyDeckRules.TargetOf("BRACE", false);
+            string other = Zhiji.LegacyDeckRules.TargetOf("ZHIJI_BRACE", true);
+            string fp = Zhiji.LegacyDeckRules.IsLegacyBasic("STRIKE_IRONCLAD") + ":"
+                + Zhiji.LegacyDeckRules.IsLegacyBasic("DEFEND_IRONCLAD") + ":"
+                + Zhiji.LegacyDeckRules.IsLegacyBasic("BRACE") + ":"
+                + Zhiji.LegacyDeckRules.HasLegacyFingerprint(false, false) + ":"
+                + Zhiji.LegacyDeckRules.HasLegacyFingerprint(true, false) + ":"
+                + Zhiji.LegacyDeckRules.HasLegacyFingerprint(false, true);
+            bool ok = strike == "ZHIJI_STRIKE" && defend == "ZHIJI_DEFEND"
+                && braceOld == "ZHIJI_BRACE" && braceNew == null && other == null
+                && fp == "True:True:False:False:True:True";
+            Console.WriteLine("LEGACY strike=" + strike + " defend=" + defend
+                + " braceOld=" + braceOld + " braceNew=" + (braceNew ?? "-")
+                + " other=" + (other ?? "-") + " fingerprint=" + fp + " ok=" + ok);
+            if (!ok) errors.Add("legacy-audit");
+        }
+        catch (Exception e) { Console.WriteLine("LEGACY fail " + e.GetBaseException().Message); errors.Add("legacy-audit-fail"); }
     }
 
     // 3.3.92（第 35 轮）：Harmony 钩子参数名漂移审计（V1）。
