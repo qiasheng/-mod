@@ -1412,3 +1412,13 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **药水池 Outline（代码 + 已有资源）**：`Install()` 增 `TryPatchPrefix(PotionModel, "get_Outline", "PotionOutlinePrefix")`；前缀返回 `Art.Get(IconName + "_outline")`，缺失回退 null + 一次警告；**不给 LargeImage 加死 hook**。`t:potion` 增 `outlines=N/4`；V2 r53reg `potion count=4 … icons=4/4 outlines=4/4 …`；V1 `POTION potions=4 …`、`HOOKS regs=107 hooks=107`。PotionLab 池色描边/顶栏 60px 实拍待补（art-applier 的 4 张 outline 已就位）。
 - **QA 实拍（3.3.100 WIP，dll `6bab3c56…`；`docs/优化/QA-中文UI与FTUE-20261226.md` 更新 §8 与 `/home/firefly/zhiji-qa-runner/QA报告-20261226.md` §8；证据 `/home/firefly/zhiji-qa-runner/evidence-art-3.3.100/`）**：① 选人背景新图 1080p/16:10 无水印、标题/简介/双开关可读；② 初始牌新图在牌库/手牌/悬停/升级预览可见（`art-11/12b/15/16/17/18/13/20b`）；`brace_up.png` 未接入、仍是旧金图（非缺失）；③ **PotionLab 池色描边已生效**（`art-02-potionlab-top.png`、`art-02-crop-common-row3.png`；`outlines=4/4`、无 `potion outline missing`、hooks 126）；④ 无贴图/缺资源/异常（仅既有启动噪声）。QA 快照为 WIP；最终 dll `61a2d5b4…` 相对 WIP 只差 O-71/UX① 的 `Visuals` 改动，未另拍美术截图。
 - **未做/下一轮**：PotionLab + 药水顶栏在最终 dll 上复拍（WIP 已 PASS）；O-71/UX① 16:10/`zhs` 复测；UX ②③⑤（长公式、防御/技能前冲、设置可发现）；P2-3/4/5 美术（升级图复用/近全黑卡图/遗物圆底）无候选未做；**`transform*`/开大动画本体永久禁止**。
+
+## 47. 第 44 轮（3.3.102）：O-71/UX① 层级收敛与 HUD 让位几何（无新美术资源）
+
+- **本 worker 未改任何美术资源**：`pkg/zhiji/art` 仍 318 顶层文件（递归 921）；art-applier 的 16 个非动画文件见 `美术接入-非动画-20261226.md`；`transform*` 434 文件未触碰；未入 git。
+- **UI 代码（`src/Visuals.cs`，非贴图）**：
+  - `_ostyLayer`（血肉/血条 + 玩家立绘的默认画布节点）纳入 `HideAllSelfDrawn`：新增 `_selfDrawnHidden`，`HideAllSelfDrawn` 隐藏 `_ostyLayer` 与四子节点（`_overlay` 经 HideOverlay），`SyncUiOcclusion`/`UpdateOstySkin` 在抑制期间不再拉回，`ShowOverlay` 通过 `GameOverUp()` 后清除；解决 GameOver 界面 ≤0.7s 残影（审计第五波 P2 #4）。
+  - `HoverTipCoversHud`：HUD 判定矩形从 1080p 硬编码改为 `_statLabel.GetGlobalRect().Grow(8f)`（无效回退旧值）；只对顶栏来源提示（`NHoverTipSet._owner` 祖先含 TopBar/Relic/Potion/Ascension/Floor/Gold/Health/Portrait/Timer）让位，手牌/敌人提示不触发（审计第五波 P2 #6）。
+  - `t:uistate` 增 `ostySkinParent=`、`overlayParent=`、`selfDrawnHidden=`；`v2-wave5` ui 门禁断言父子层级=ZhijiOstyLayer。
+- **V3 实拍（`evidence/r54v-3.3.102-selfdrawn/`，GPU 1920×1080，最终 dll）**：`01-victory-selfdrawn-hidden.png`（`t:winrun` 推 `NGameOverScreen`，`self-drawn hidden (game over) n=2`，`selfDrawnHidden=True statLayer=False ostyLayer=False`）；`excerpt-victory.txt`、`defeat/excerpt-defeat.txt`（`hurt:300` 败北 `n=0`，`selfDrawnHidden=True`）。O-71 的 1080p 旧证据见 `r53ui5-3.3.100-o71/`（3.3.100）；**16:10 HUD 实拍由 qa-runner 用 3.3.102 冻结快照补**（代码已不依赖 1080p 常量；本 worker 未拍 16:10）。
+- **未做/下一轮**：3.3.102 16:10/`zhs` 的 O-71/UX① 实拍；美术 P2-3/4/5（升级图复用/近全黑卡图/遗物圆底，无候选）；UX ②③⑤（长公式、防御/技能前冲、设置可发现）；**`transform*`/开大动画本体/帧/裁切/时长/来源永久禁止**。
