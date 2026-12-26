@@ -1172,3 +1172,39 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 真实鼠标纯手动出牌/拖拽、事件内卡牌选择器、真实长局 5+ 条 tips 同屏遮挡/字号、中文/原生英文混排偏好（O-71/O-60/O-77）；
 - 21:9/窄屏（O-64，GPU 环境固定 1920×1080，不提供 4K/21:9）；能量色/卡框/SFX（O-75，本轮仍未做）。
 - GPU 环境 README 的串行/低干扰/回退约定继续适用；本轮所有 GPU 会话已 stop，无残留容器。
+
+
+## 39. 第 35 轮（3.3.92）：选人页背景/「变身演出」开关恢复 + Hatch 拒绝文案（无美术文件改动）
+
+### 39.1 美术资源（本地，未改动）
+
+- **未新增/覆盖/删除 `pkg/zhiji/art` 任何文件**（本轮前后均 310 个；无备份、无生成脚本改动）；无美术入 git。
+- 选人页背景复用既有 `pkg/zhiji/art/zhiji_bg.png`（1920×1080）；本轮 UI 变化仅来自钩子/生命周期修复与文案，不涉及 `Visuals.cs`、`Art.cs`、卡面/图标/字体/布局代码（只改 `CharPatches.cs` 选人页逻辑）。
+- Hatch 选项新文案是 `events` Loc 文本（`HATCH.options.REFUSE.description`），无贴图改动。
+
+### 39.2 修复前（3.3.91 构建，`evidence/r36pre-3.3.91-charselect/`，1920×1080，GPU）
+
+| 文件 | 内容 |
+|---|---|
+| `pre-charselect.png` | 进入选人页（默认铁甲） |
+| `pre-zhiji-selected.png` / `pre-zhiji-selected2.png` | 点击吱咿后出现「Ascensions Unlocked!」弹窗（新档）；关闭弹窗后「吱咿 132/132」已选中，但背景仍是铁甲 `char_select_bg`（红底持剑图），画面无「变身演出」开关 |
+| `before-log-excerpt.txt` | `zhiji_log.txt` 第 10 行 `patch fail ... NCharacterSelectScreen.SelectCharacter Parameter "characterModel" not found`；没有 `SCREEN select`/`select bg`/`anim toggle` 日志 |
+
+### 39.3 修复后（3.3.92，`evidence/r36a-3.3.92-charselect/`，1920×1080，GPU，真实鼠标 `input.sh`）
+
+| 文件 | 操作 | 结果 |
+|---|---|---|
+| `after-zhiji-selected.png` | 选人页点击吱咿按钮（1317,951） | 背景换为 `zhiji_bg`（吱咿与红神立绘），左侧出现**唯一**「变身演出：开」按钮（60,640，240×52）；日志 `SCREEN select ZHIJI`、`anim toggle created (root layer)`、`select bg created/applied` |
+| `after-toggle-click.png` + `zhiji_prefs.json` | 真实鼠标点击开关（180,666） | 日志 `anim toggle clicked animOn=False`；`zhiji_prefs.json` = `{"animOn":false,"animSpeed":1}` |
+| `after-ironclad-selected.png` | 点击铁甲按钮（600,951） | 恢复铁甲背景；日志 `SCREEN select IRONCLAD`、`anim toggle hidden`；画面无开关 |
+| `after-zhiji-again-prefoff.png` | 再次点击吱咿 | 背景再次 `select bg applied`；开关文案为「变身演出：关」（prefs 记住上次选择） |
+| `after-escape2.png` | 按 ESC 离开选人页 | 日志 `anim toggle hidden`；到达存档选择页（「Choose a save profile to play!」），无残留开关 |
+| `after-charselect-default.png` / `after-mainmenu.png` / `after-escape-mainmenu.png` | 进入选人页前/主菜单对照 | 默认 Ironclad 选中，无吱咿背景/开关 |
+
+- 修复前/后对照结论：背景覆盖、单开关、真实鼠标切换 prefs、切到原版角色隐藏、ESC 离开选人页隐藏均通过；旧 3.3.29 在背景容器内创建的重复开关已删除（3.3.30 起 Root 层统一开关）。
+- 说明：`after-escape-mainmenu.png` 截于 ESC 动画期间（画面仍是选人页），真正离开后的画面见 `after-escape2.png`；日志 `anim toggle hidden` 发生在 ESC 后约 3s（由 `OnSubmenuClosed` 钩子触发）。
+
+### 39.4 仍开放
+
+- 选人页开关为 Root 层绝对坐标 `(60,640)`；16:10/窄屏（O-64）与 `zh_CN` 界面未复测（红队 P1 #6）。
+- 角色选择/转场 SFX 仍为 ironclad、卡框材质仍 `card_frame_red`、能量色仍 `ironclad`（O-75）；Hatch 新文案未另拍事件页截图（沿用既有事件页 UI 路径）。
