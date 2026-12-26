@@ -504,11 +504,14 @@ class Program
     // "Parameter \"characterModel\" not found" → 整个选人页钩子静默失效（背景覆盖 / 变身演出开关不生效），
     // 而编译、V1 其余检查与 V2 回归都发现不了。这里扫描 src/ModEntry.cs 里的 TryPatch* 注册，
     // 反射目标方法与钩子方法的参数名：钩子的每个非特殊参数（不以 __ / ___ 开头）都必须能在目标
-    // 方法（或任一重载）中找到，否则记为失败（退出码 1）。仅覆盖 TryPatch* 辅助注册；直接
-    // harmony.Patch(...) 的内联注册仍由启动日志的 "patch fail" 与 V3 验证兜底。
+    // 方法（或任一重载）中找到，否则记为失败（退出码 1）。
+    // 3.3.96（O-79）：内联/动态补丁统一由 PatchCounted 注册并计入运行时 hooks；这里统计其调用点，
+    // 并拒绝计数 helper 之外的裸 harmony.Patch(...)（防止再次出现静默失效的未计数补丁）。
+    // 同时校验 EvGuard 的反射契约 EventModel.SetEventFinished / SetEventState 精确签名。
     static void HookAudit(List<string> errors)
     {
         int regs = 0, resolved = 0, checkedHooks = 0, failed = 0, skipped = 0;
+        int inlineSites = 0, contracts = 0, contractFail = 0, uncounted = 0;
         var fails = new List<string>();
         try
         {
@@ -581,7 +584,55 @@ class Program
                 }
                 if (!ok) { failed++; fails.Add("param:" + typeName + "." + methodName + " <- " + hookName + " missing=" + missing); }
             }
-            Console.WriteLine($"HOOKS regs={regs} resolved={resolved} hooks={checkedHooks} failed={failed} skipped={skipped}"
+            // 3.3.96（O-79）：内联补丁点 + 裸 harmony.Patch 守卫。
+            inlineSites = Regex.Matches(modEntry, @"(?<!void\s)\bPatchCounted\s*\(").Count;
+            if (inlineSites == 0) fails.Add("inline:no PatchCounted call sites");
+            var countedHelpers = new HashSet<string> { "TryPatch", "TryPatchPrefix", "TryPatchPrefixEx", "TryPatchPostfixRef",
+                "TryPatchPostfixTwo", "TryPatchExact", "TryPatchVoidPrefix", "TryAddFinalizer", "PatchCounted" };
+            var spans = new List<Tuple<string, int, int>>();
+            foreach (Match m in Regex.Matches(modEntry, @"static\s+void\s+(\w+)\s*\([^)]*\)\s*\{"))
+            {
+                if (!countedHelpers.Contains(m.Groups[1].Value)) continue;
+                int open = m.Index + m.Length - 1, depth = 0, i = open;
+                for (; i < modEntry.Length; i++)
+                {
+                    if (modEntry[i] == '{') depth++;
+                    else if (modEntry[i] == '}') { depth--; if (depth == 0) break; }
+                }
+                spans.Add(Tuple.Create(m.Groups[1].Value, open, i));
+            }
+            foreach (Match m in Regex.Matches(modEntry, @"\bharmony\.Patch\s*\("))
+            {
+                bool inside = false;
+                foreach (var sp in spans) if (m.Index >= sp.Item2 && m.Index <= sp.Item3) { inside = true; break; }
+                if (inside) continue;
+                uncounted++;
+                int line = modEntry.Substring(0, m.Index).Count(ch => ch == '\n') + 1;
+                fails.Add("uncounted:harmony.Patch@line" + line);
+            }
+            if (uncounted > 0) failed += uncounted;
+            // 3.3.96（O-79）：EvGuard 反射契约（与运行时 CheckReflectionContracts 同一口径）。
+            var evT = gameAsm.GetType("MegaCrit.Sts2.Core.Models.EventModel", false);
+            foreach (var spec in new[] {
+                new KeyValuePair<string, string[]>("SetEventFinished", new[] { "LocString" }),
+                new KeyValuePair<string, string[]>("SetEventState", new[] { "LocString", "IEnumerable`1" }) })
+            {
+                bool found = false;
+                if (evT != null)
+                {
+                    foreach (var m in evT.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        if (m.Name != spec.Key) continue;
+                        var ps = m.GetParameters();
+                        if (ps.Length != spec.Value.Length) continue;
+                        bool sigOk = true;
+                        for (int i = 0; i < ps.Length; i++) if (ps[i].ParameterType.Name != spec.Value[i]) { sigOk = false; break; }
+                        if (sigOk) { found = true; break; }
+                    }
+                }
+                if (found) contracts++; else { contractFail++; fails.Add("contract:" + spec.Key); failed++; }
+            }
+            Console.WriteLine($"HOOKS regs={regs} resolved={resolved} hooks={checkedHooks} failed={failed} skipped={skipped} inline={inlineSites} contracts={contracts} uncounted={uncounted}"
                 + (fails.Count > 0 ? " [" + string.Join(";", fails) + "]" : ""));
             errors.AddRange(fails.Select(x => "hook:" + x));
         }

@@ -164,7 +164,7 @@ case "${1:-}" in
             fi
         }
         run_case poolsizes  "poolsizes"  "poolsizes cards="  30
-        run_case hooks      "t:hooks"    "t:hooks ok=[0-9]+ fail=0" 30
+        run_case hooks      "t:hooks"    "t:hooks ok=[0-9]+ fail=0 inline=[1-9][0-9]* contracts=2" 30
         # 3.3.93（第 36 轮，用户反馈）：变身演出三态「开/2x/关」——默认开；关=完全跳过；
         # JmcModLib 设置项应注册成功（无加载器时由选人页开关/t:anim 回退，另见手工会话）。
         run_case settings   "t:anim:status" "t:anim mode=[0-2] animOn=(True|False) speed=[12] bridge=JmcModLib registered=True key=吱咿 Zhiji\.zhiji_anim_mode" 30

@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.95");
+            ZLog.W("entry build 3.3.96");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -780,6 +780,9 @@ namespace Zhiji
         // 调试命令 t:hooks 可查；防止游戏 API 变更后某条钩子静默失效而回归仍全绿。
         static int _hookOk;
         static int _hookFail;
+        // 3.3.96（O-79）：内联/动态 harmony.Patch 与反射契约的计数（计入 _hookOk，另列展示）。
+        static int _inlineOk;
+        static int _contractOk;
         static readonly System.Collections.Generic.List<string> _hookFailNames = new System.Collections.Generic.List<string>();
 
         static void HookOk() { _hookOk++; }
@@ -788,6 +791,11 @@ namespace Zhiji
         {
             _hookFail++;
             try { _hookFailNames.Add(typeName + "." + methodName + " <- " + hookName + " : " + why); } catch { }
+        }
+
+        static System.Reflection.MethodInfo HookMethod(string hookName)
+        {
+            try { return typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static); } catch { return null; }
         }
 
         static int CostOf(MegaCrit.Sts2.Core.Models.CardModel c)
@@ -864,6 +872,8 @@ namespace Zhiji
             _done = true;
             _hookOk = 0;
             _hookFail = 0;
+            _inlineOk = 0;
+            _contractOk = 0;
             _hookFailNames.Clear();
             var harmony = new Harmony("zhiji");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "SetUpNewSingleplayer", "RunSetUpPostfix");
@@ -909,23 +919,18 @@ namespace Zhiji
             try
             {
                 var gbT = GameAsm() != null ? GameAsm().GetType("MegaCrit.Sts2.Core.Commands.CreatureCmd", false) : null;
-                if (gbT != null)
+                if (gbT == null) { HookFail("MegaCrit.Sts2.Core.Commands.CreatureCmd", "GainBlock", "GainBlockPrefix", "no type"); }
+                else
                 {
-                    System.Reflection.MethodInfo pick = null;
-                    foreach (var m in gbT.GetMethods(BindingFlags.Public | BindingFlags.Static))
-                    {
-                        if (m.Name != "GainBlock") continue;
-                        if (m.GetParameters().Length == 5) { pick = m; break; }
-                    }
-                    var gbHook2 = typeof(ZhijiPatcher).GetMethod("GainBlockPrefix", BindingFlags.Public | BindingFlags.Static);
+                    var gbHook2 = HookMethod("GainBlockPrefix");
                     foreach (var mm in gbT.GetMethods(BindingFlags.Public | BindingFlags.Static))
                     {
                         if (mm.Name != "GainBlock") continue;
-                        try { harmony.Patch(mm, prefix: new HarmonyMethod(gbHook2)); ZLog.W("patched GainBlock(" + mm.GetParameters().Length + ")"); } catch (Exception eG2) { ZLog.W("patch GainBlock fail " + eG2.Message); }
+                        PatchCounted(harmony, "CreatureCmd.GainBlock/" + mm.GetParameters().Length, mm, prefix: gbHook2);
                     }
                 }
             }
-            catch (Exception eGB) { ZLog.W("GainBlock patch fail " + eGB.Message); }
+            catch (Exception eGB) { HookFail("MegaCrit.Sts2.Core.Commands.CreatureCmd", "GainBlock", "GainBlockPrefix", eGB.GetBaseException().Message); ZLog.W("GainBlock patch fail " + eGB.Message); }
             TryPatchExact(harmony, "MegaCrit.Sts2.Core.Combat.CombatManager", "EndCombatInternal", 0, "CombatEndPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.CardModel", "OnPlayWrapper", "CardPlayPrefix");
             try
@@ -969,13 +974,10 @@ namespace Zhiji
                 }
                 if (cfPick != null)
                 {
-                    var hook = typeof(ZhijiPatcher).GetMethod("RewardBiasPostfix", BindingFlags.Public | BindingFlags.Static);
-                    harmony.Patch(cfPick, postfix: new HarmonyMethod(hook));
-                    var hookPool = typeof(ZhijiPatcher).GetMethod("RewardPoolPrefix", BindingFlags.Public | BindingFlags.Static);
-                    harmony.Patch(cfPick, prefix: new HarmonyMethod(hookPool));
-                    ZLog.W("patched reward bias (Player,int,options)");
+                    PatchCounted(harmony, "CardFactory.CreateForReward(Player,int,CardType)", cfPick,
+                        prefix: HookMethod("RewardPoolPrefix"), postfix: HookMethod("RewardBiasPostfix"));
                 }
-                else ZLog.W("reward bias: method not found");
+                else { HookFail("MegaCrit.Sts2.Core.Factories.CardFactory", "CreateForReward", "RewardBiasPostfix", "no method"); ZLog.W("reward bias: method not found"); }
             }
             catch (Exception eRB) { ZLog.W("reward bias hook fail " + eRB.Message); }
             try
@@ -1001,11 +1003,9 @@ namespace Zhiji
                 var ovM = ovT != null ? ovT.GetMethod("Push", BindingFlags.Public | BindingFlags.Instance) : null;
                 if (ovM != null)
                 {
-                    var hPost = typeof(ZhijiPatcher).GetMethod("OverlayPushPostfix", BindingFlags.Public | BindingFlags.Static);
-                    harmony.Patch(ovM, postfix: new HarmonyMethod(hPost));
-                    ZLog.W("patched overlay stack push");
+                    PatchCounted(harmony, "NOverlayStack.Push", ovM, postfix: HookMethod("OverlayPushPostfix"));
                 }
-                else ZLog.W("overlay stack push not found");
+                else { HookFail("MegaCrit.Sts2.Core.Nodes.Screens.Overlays.NOverlayStack", "Push", "OverlayPushPostfix", "no method"); ZLog.W("overlay stack push not found"); }
             }
             catch (Exception eOV) { ZLog.W("overlay push patch fail " + eOV.Message); }
             try { TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom", "_Ready", "EventRoomReadyPostfix"); } catch (Exception eRH2) { ZLog.W("event ready patch fail " + eRH2.Message); }
@@ -1028,8 +1028,9 @@ namespace Zhiji
                                 var mi = t.GetMethod(m, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
                                 if (mi == null) continue;
                                 var hookN = m == "get_Title" ? "DinerTitlePrefix" : "DinerDescPrefix";
-                                var hm = typeof(ZhijiPatcher).GetMethod(hookN, BindingFlags.Public | BindingFlags.Static);
-                                if (hm != null) { harmony.Patch(mi, prefix: new HarmonyMethod(hm)); nEv++; }
+                                var hm = HookMethod(hookN);
+                                if (hm == null) { HookFail(t.FullName, m, hookN, "no hook method"); continue; }
+                                PatchCounted(harmony, "EventTitle:" + t.Name + "." + m, mi, prefix: hm); nEv++;
                             }
                         }
                         catch { }
@@ -1064,13 +1065,14 @@ namespace Zhiji
                         var ps = m.GetParameters();
                         if (ps.Length == 2 && ps[0].ParameterType.Name == "PileType") { pickDesc = m; break; }
                     }
-                    var dHookAll = typeof(ZhijiPatcher).GetMethod("CardDescPostfix", BindingFlags.Public | BindingFlags.Static);
+                    var dHookAll = HookMethod("CardDescPostfix");
                     int descN = 0;
                     foreach (var m in cmT2.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
                     {
                         if (m.Name != "GetDescriptionForPile" && m.Name != "GetDescriptionForUpgradePreview") continue;
                         if (m.ReturnType != typeof(string)) continue;
-                        try { harmony.Patch(m, postfix: new HarmonyMethod(dHookAll)); descN++; } catch (Exception eDp) { ZLog.W("desc patch fail " + m.Name + " " + eDp.Message); }
+                        PatchCounted(harmony, "CardModel." + m.Name + "/" + m.GetParameters().Length, m, postfix: dHookAll);
+                        descN++;
                     }
                     ZLog.W("patched card desc overloads=" + descN);
                 }
@@ -1082,9 +1084,9 @@ namespace Zhiji
                 var createM = necT != null ? necT.GetMethod("Create", BindingFlags.Public | BindingFlags.Static) : null;
                 if (createM != null)
                 {
-                    harmony.Patch(createM, postfix: new HarmonyMethod(typeof(ZhijiPatcher).GetMethod("EnergyOrbPostfix", BindingFlags.Public | BindingFlags.Static)));
-                    ZLog.W("patched energy orb create");
+                    PatchCounted(harmony, "NEnergyCounter.Create", createM, postfix: HookMethod("EnergyOrbPostfix"));
                 }
+                else { HookFail("MegaCrit.Sts2.Core.Nodes.Combat.NEnergyCounter", "Create", "EnergyOrbPostfix", "no method"); }
             }
             catch (Exception eEO) { ZLog.W("energy orb patch fail " + eEO.Message); }
             try
@@ -1094,10 +1096,9 @@ namespace Zhiji
                 var gE = pE != null ? pE.GetGetMethod(true) : null;
                 if (gE != null)
                 {
-                    harmony.Patch(gE, postfix: new HarmonyMethod(typeof(ZhijiPatcher).GetMethod("CardEnergyIconPostfix", BindingFlags.Public | BindingFlags.Static)));
-                    ZLog.W("patched card energy icon");
+                    PatchCounted(harmony, "CardModel.get_EnergyIcon", gE, postfix: HookMethod("CardEnergyIconPostfix"));
                 }
-                else ZLog.W("energy icon getter not found");
+                else { HookFail("MegaCrit.Sts2.Core.Models.CardModel", "get_EnergyIcon", "CardEnergyIconPostfix", "no getter"); ZLog.W("energy icon getter not found"); }
             }
             catch (Exception eEI) { ZLog.W("energy icon patch fail " + eEI.Message); }
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.CardModel", "TryManualPlay", "ManualPlayPrefix");
@@ -1146,17 +1147,16 @@ namespace Zhiji
                         if (m.Name != "Add") continue;
                         var ps = m.GetParameters();
                         if (ps.Length >= 2 && ps[0].ParameterType.Name == "CardModel" && ps[0].Name == "card" && ps[1].ParameterType.Name == "PileType")
-                        { harmony.Patch(m, prefix: new HarmonyMethod(pre)); n++; }
+                        { PatchCounted(harmony, "CardPileCmd.Add/" + ps.Length, m, prefix: pre); n++; }
                     }
                     ZLog.W("pile add patched: " + n);
                     var pileT = GameAsm().GetType("MegaCrit.Sts2.Core.Entities.Cards.CardPile", false);
                     var aiM = pileT != null ? pileT.GetMethod("AddInternal", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) : null;
                     if (aiM != null)
                     {
-                        var postAi = typeof(ZhijiPatcher).GetMethod(nameof(PileAddInternalPostfix), BindingFlags.Public | BindingFlags.Static);
-                        harmony.Patch(aiM, postfix: new HarmonyMethod(postAi));
-                        ZLog.W("AddInternal postfix ok");
+                        PatchCounted(harmony, "CardPile.AddInternal", aiM, postfix: typeof(ZhijiPatcher).GetMethod(nameof(PileAddInternalPostfix), BindingFlags.Public | BindingFlags.Static));
                     }
+                    else { HookFail("MegaCrit.Sts2.Core.Entities.Cards.CardPile", "AddInternal", "PileAddInternalPostfix", "no method"); }
                 }
             }
             catch (Exception ep) { ZLog.W("pile patch fail " + ep.Message); }
@@ -1172,7 +1172,8 @@ namespace Zhiji
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_PackedIconPath", "RelicPackedPathPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_PackedIconOutlinePath", "RelicPackedOutlinePrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Localization.LocString", "GetRawText", "LocRawPrefix");
-            ZLog.W("patched all hooks ok=" + _hookOk + " fail=" + _hookFail
+            CheckReflectionContracts();
+            ZLog.W("patched all hooks ok=" + _hookOk + " fail=" + _hookFail + " inline=" + _inlineOk + " contracts=" + _contractOk
                 + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
             // 3.3.93：玩家偏好「变身演出（开/2x/关）」——先读盘，再尝试注册到 JmcModLib 设置界面。
             // 纯反射、无硬依赖；失败只写日志，选人页开关与 t:anim 仍可用（回退入口）。
@@ -1295,6 +1296,66 @@ namespace Zhiji
                 HookOk();
             }
             catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
+        }
+
+        // 3.3.96（O-79）：内联/动态补丁（重载循环、动态发现、同方法 prefix+postfix）统一入口。
+        // 每一次真实的 harmony.Patch 都计入 hooks ok/fail；V1 HookAudit 会拒绝 helper 之外的裸
+        // harmony.Patch 调用，避免以后再出现“注册失败却全绿”的静默失效。
+        static void PatchCounted(Harmony harmony, string label, System.Reflection.MethodBase target,
+            System.Reflection.MethodInfo prefix = null, System.Reflection.MethodInfo postfix = null,
+            System.Reflection.MethodInfo finalizer = null)
+        {
+            try
+            {
+                if (target == null) { HookFail("inline", label, "inline", "no target"); ZLog.W("inline patch skip (no target) " + label); return; }
+                if (prefix == null && postfix == null && finalizer == null) { HookFail("inline", label, "inline", "no hook method"); ZLog.W("inline patch skip (no hook) " + label); return; }
+                harmony.Patch(target,
+                    prefix: prefix != null ? new HarmonyMethod(prefix) : null,
+                    postfix: postfix != null ? new HarmonyMethod(postfix) : null,
+                    finalizer: finalizer != null ? new HarmonyMethod(finalizer) : null);
+                _inlineOk++;
+                HookOk();
+                ZLog.W("inline-patched " + label);
+            }
+            catch (Exception e) { HookFail("inline", label, "inline", e.GetBaseException().Message); ZLog.W("inline patch fail " + label + " " + e.GetBaseException().Message); }
+        }
+
+        // 3.3.96（O-79）：反射契约（EvGuard 等）与 Harmony 补丁一样会在游戏改签名后静默失效。
+        // 启动时校验精确参数类型，成功/失败计入 hooks；V1 HOOKS 的 contracts 段做同样的离线校验。
+        static bool ContractMethod(string owner, Type t, string methodName, params Type[] paramTypes)
+        {
+            try
+            {
+                if (t == null) { HookFail(owner, methodName, "contract", "no type"); ZLog.W("contract fail " + owner + "." + methodName + " (no type)"); return false; }
+                foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    if (m.Name != methodName) continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length != paramTypes.Length) continue;
+                    bool match = true;
+                    for (int i = 0; i < ps.Length; i++) { if (ps[i].ParameterType != paramTypes[i]) { match = false; break; } }
+                    if (!match) continue;
+                    _contractOk++;
+                    HookOk();
+                    ZLog.W("contract ok " + owner + "." + methodName + "/" + ps.Length);
+                    return true;
+                }
+                HookFail(owner, methodName, "contract", "no matching method");
+                ZLog.W("contract fail " + owner + "." + methodName + " (no matching method)");
+                return false;
+            }
+            catch (Exception e) { HookFail(owner, methodName, "contract", e.GetBaseException().Message); return false; }
+        }
+
+        static void CheckReflectionContracts()
+        {
+            // Events.cs 的 EvGuard / 各事件选项用反射调用 EventModel.SetEventFinished / SetEventState
+            //（v0.115.0 为 protected）；签名漂移会让事件选项页永不结算 → 卡死。
+            ContractMethod("EvGuard", typeof(MegaCrit.Sts2.Core.Models.EventModel), "SetEventFinished",
+                typeof(MegaCrit.Sts2.Core.Localization.LocString));
+            ContractMethod("EvGuard", typeof(MegaCrit.Sts2.Core.Models.EventModel), "SetEventState",
+                typeof(MegaCrit.Sts2.Core.Localization.LocString),
+                typeof(System.Collections.Generic.IEnumerable<MegaCrit.Sts2.Core.Events.EventOption>));
         }
 
 
@@ -1716,7 +1777,8 @@ namespace Zhiji
                 if (cmd && cmdText == "t:hooks")
                 {
                     // 3.3.92（红队 P1）：查询 TryPatch* 注册结果；启动日志也有 "patched all hooks ok=.. fail=.."。
-                    ZLog.W("t:hooks ok=" + _hookOk + " fail=" + _hookFail
+                    // 3.3.96（O-79）：总计含内联 patch 与反射契约，另列 inline=/contracts=。
+                    ZLog.W("t:hooks ok=" + _hookOk + " fail=" + _hookFail + " inline=" + _inlineOk + " contracts=" + _contractOk
                         + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
                 }
                 if (cmd && (cmdText == "next" || cmdText == "n"))
