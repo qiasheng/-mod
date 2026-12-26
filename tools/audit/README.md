@@ -111,3 +111,18 @@ CONTRACT names=[关/1 级 薄餐/2 级 饥肠/3 级 慢宴/4 级 血祭/5 级 �
 dotnet run --project tools/audit/zhiji_audit.csproj --no-build | grep CONTRACT
 # CONTRACT … ok=True
 ```
+
+## 旧档 `CARD.BRACE` 迁移规则审计（3.3.114 起）
+
+`LegacyAudit` 输出一行 `LEGACY`，校验 `Zhiji.LegacyDeckRules`（`src/LegacyDeck.cs`）：
+v0.115 起原版也有 `CARD.BRACE`，只有同一牌组快照还含 `STRIKE_IRONCLAD`/`DEFEND_IRONCLAD`
+（3.3.86 前吱咿初始牌指纹）时才迁成 `ZHIJI_BRACE`；否则保留原版卡。旧基础牌仍无条件迁为
+`ZHIJI_STRIKE`/`ZHIJI_DEFEND`。
+
+```text
+LEGACY strike=ZHIJI_STRIKE defend=ZHIJI_DEFEND braceOld=ZHIJI_BRACE braceNew=- other=- fingerprint=True:True:False:False:True:True ok=True
+```
+
+`braceOld` 为有旧档指纹时的结果；`braceNew` 为无指纹时应为 `-`（不迁移）；`fingerprint` 依次为
+`IsLegacyBasic(Strike)/IsLegacyBasic(Defend)/IsLegacyBasic(BRACE)/HasLegacyFingerprint(false,false)/(true,false)/(false,true)`。
+不通过时退出码为 1。

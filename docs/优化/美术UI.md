@@ -1515,3 +1515,8 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 3.3.113 只改 `Visuals.cs` 角色门控；不改立绘/贴图/动画帧/`transform*`/开大动画；不碰 O-71/结算/遗物详情/死亡贴图。
 - V3 截图（`evidence/r62nj-3.3.113/`：`01-charselect-ironclad.png`、`02-map-ironclad.png`、`04-combat-ironclad.png`）显示原版铁甲立绘、无吱咿 overlay；红测 `a54-nonzhiji-3.3.111/` 显示旧版错误（吱咿立绘替代铁甲）。
 - 3.3.112 的 HUD「饥约 N」/第三开关右移 `(60,768)→(140,768)` 由 agent-51 覆盖，本轮未改；3.3.108 的 24 张本地美术覆盖保留；开大动画禁改保持。
+
+## 59. 第 55 轮（2026-12-27，3.3.113 → 3.3.114）：无美术/动画/UI 改动（旧档 `CARD.BRACE` 指纹门控）
+
+- **本 worker 未改任何美术资源、动画或 UI 文件**：`pkg/zhiji/art` 仍 324 顶层文件（V1 `ART files=324 cards=106 baseOwn=106 upOwn=106`）；`transform*`/开大动画未触碰；未运行任何美术生成脚本；未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`/卡面/立绘/字体/布局。
+- 3.3.114 只改 `src/LegacyDeck.cs`（新纯规则类）、`src/ModEntry.cs`（旧档迁移）与 `tools/audit/Program.cs`（`LEGACY` V1）；无玩家可见 UI/数值变化。V2/V3 旧档测试待 12-28 08:00 额度重置后补（见审计 §1.63/交接 §68）。
