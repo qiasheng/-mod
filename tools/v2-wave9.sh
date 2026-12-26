@@ -297,7 +297,7 @@ scenario_c2() {
     record "  $line (expected loss=$exp = ceil($maxh*7%))"
     check_eq "$label 2级 famine loss=ceil(max*7%)" "$loss" "$exp"
     # 真·童年的终结：变身手牌仍 5（D1），2 级不触发血祭。
-    case_cmd "$label normal" "t:normal" "debug normal form=Normal" 30
+    case_cmd "$label normal" "normal" "debug normal form=Normal" 30
     case_cmd "$label war" "war" "granted CHILDHOOD_END" 30 || { stop_sess "$label"; return; }
     sleep 2
     case_cmd "$label playend" "play:CHILDHOOD_END" "cpldone CHILDHOOD_END" 90 || { stop_sess "$label"; return; }
@@ -413,7 +413,7 @@ scenario_c5() {
     case_cmd "$label redturn" "endturn" "reddraw done: before=[0-9]+ -> 4" 90 || { stop_sess "$label"; return; }
     sleep 3
     # 4 级血祭 + 5 级无归（回落 0 治疗、aoe 15）。
-    case_cmd "$label normal" "t:normal" "debug normal form=Normal" 30
+    case_cmd "$label normal" "normal" "debug normal form=Normal" 30
     case_cmd "$label setph" "setph:100" "debug setph -> 100" 30
     case_cmd "$label war" "war" "granted CHILDHOOD_END" 30 || { stop_sess "$label"; return; }
     sleep 2
