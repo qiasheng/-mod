@@ -948,7 +948,7 @@ namespace Zhiji
                 // 保险：战斗中途装/换 mod 时，引擎的玩家立绘可能没被隐藏，会和自绘层叠在一起
                 try
                 {
-                    if (pl != null && pl.Creature != null && HiddenCreature.Count == 0)
+                    if (pl != null && IsZhijiPlayer(pl) && pl.Creature != null && HiddenCreature.Count == 0)
                     {
                         var pn = pl.Creature.GetCreatureNode();
                         if (pn != null && GodotObject.IsInstanceValid(pn)) HidePlayerCreature(pl);
@@ -1815,6 +1815,13 @@ namespace Zhiji
             {
                 var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
                 var rs = rm != null ? rm.DebugOnlyGetState() : null;
+                // 3.3.113（P1）：原版角色（非 ZHIJI）不得显示吱咿立绘替身；每拍先按角色门控。
+                var player0 = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
+                if (player0 != null && !IsZhijiPlayer(player0))
+                {
+                    if (_overlayWanted) HideOverlay();
+                    return;
+                }
                 var room = rs != null ? rs.CurrentRoom : null;
                 string rt;
                 try { rt = room != null ? room.RoomType.ToString() : "<none>"; }
@@ -2199,6 +2206,15 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.113（P1）：所有 ShowOverlay 入口统一按当前角色门控（非 ZHIJI 不创建/不显示替身）。
+                var rmP = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                var rsP = rmP != null ? rmP.DebugOnlyGetState() : null;
+                var plP = rsP != null && rsP.Players != null && rsP.Players.Count > 0 ? rsP.Players[0] : null;
+                if (plP != null && !IsZhijiPlayer(plP))
+                {
+                    if (_overlayWanted) HideOverlay();
+                    return;
+                }
                 var tree = Engine.GetMainLoop() as SceneTree;
                 if (tree == null) return;
                 if (_layer == null || !GodotObject.IsInstanceValid(_layer))
@@ -2243,6 +2259,13 @@ namespace Zhiji
 
         static readonly List<CanvasItem> HiddenCreature = new List<CanvasItem>();
 
+        // 3.3.113（P1）：原版角色与吱咿自绘立绘/隐藏原版 Spine 共用同一角色门控。
+        static bool IsZhijiPlayer(MegaCrit.Sts2.Core.Entities.Players.Player player)
+        {
+            try { return player != null && player.Character != null && player.Character.Id.Entry == "ZHIJI"; }
+            catch { return false; }
+        }
+
         static void HideSpineRecursive(Node n, int depth)
         {
             if (n == null || depth > 4) return;
@@ -2270,6 +2293,7 @@ namespace Zhiji
             try
             {
                 if (player == null || player.Creature == null) return;
+                if (!IsZhijiPlayer(player)) return;
                 var node = player.Creature.GetCreatureNode();
                 if (node == null) { ZLog.W("no creature node yet"); return; }
                 HideSpineRecursive(node, 0);
