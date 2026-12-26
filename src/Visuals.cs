@@ -1451,7 +1451,7 @@ namespace Zhiji
                         + (z.Debt > 0 ? ("    自助餐透支 " + z.Debt + "（回合结束失去等量生命）") : "")
                         + "    闪避 " + dodgeP + "%";
                     if (animCode == 0) textS += "    变身演出 关";
-                    else if (animCode == 2) textS += "    变身演出 2x";
+                    else if (animCode == 2) textS += "    变身演出 2 倍速";
                     textS += MotionHudHint(motionCode);
                     if (vileHint.Length > 0) textS += "\n" + vileHint;
                     _lastStatSig = sig;

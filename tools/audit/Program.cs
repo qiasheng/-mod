@@ -432,7 +432,8 @@ class Program
     }
 
     // 3.3.93（第 36 轮）：变身演出设置静态审计（V1）。
-    // 三态「开 / 2x / 关」的映射必须自洽；ZhijiPrefs.AnimMode 必须能往返 0/1/2（旧 AnimOn/AnimSpeed 兼容字段
+    // 三态「开 / 2 倍速 / 关」的映射必须自洽（3.3.103 C14：玩家可见文案由 2x 统一为 2 倍速，ModeFromLabel 仍兼容 "2x"）；
+    // ZhijiPrefs.AnimMode 必须能往返 0/1/2（旧 AnimOn/AnimSpeed 兼容字段
     // 跟随派生）；且 mod 程序集不能编译期引用 JmcModLib（有它才走原生设置 UI，没有时回退选人页开关）。
     static void SettingsAudit(List<string> errors)
     {
@@ -454,7 +455,7 @@ class Program
             // 3.3.93：每局第一次变身/第一次回落放全屏，之后就地（回落旧实现每次全屏 7.2s）。
             string inplace = Zhiji.Visuals.ShouldPlayInPlace("transform", 0, 0) + "/" + Zhiji.Visuals.ShouldPlayInPlace("transform", 1, 0)
                 + "/" + Zhiji.Visuals.ShouldPlayInPlace("transform_back", 0, 0) + "/" + Zhiji.Visuals.ShouldPlayInPlace("transform_back", 0, 1);
-            bool ok = opts.Length == 3 && optsStr == "开/2x/关" && labels == "关/开/2x" && parse == "0/1/2" && round && noJmc
+            bool ok = opts.Length == 3 && optsStr == "开/2 倍速/关" && labels == "关/开/2 倍速" && parse == "0/1/2" && round && noJmc
                 && inplace == "False/True/False/True";
             Console.WriteLine($"SETTINGS options={optsStr} labels={labels} parse={parse} roundtrip={round} noJmcDep={noJmc} inplace={inplace} ok={ok}");
             if (!ok) errors.Add("settings-audit");

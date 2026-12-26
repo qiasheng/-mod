@@ -17,10 +17,11 @@ namespace Zhiji
         public const string MotionStorageKey = "zhiji_motion_mode";
         public const string GroupName = "吱咿 Zhiji";
         public const string DisplayName = "变身演出";
-        public const string Description = "变身与回落演出的播放方式：开=原速完整演出（每局首次全屏，其余就地），2x=两倍速，关=完全跳过。修改立即生效并存盘。";
+        public const string Description = "变身与回落演出的播放方式：开=原速完整演出（每局首次全屏，其余就地），2 倍速=两倍速播放，关=完全跳过。修改立即生效并存盘。";
         public const string MotionDisplayName = "角色动态";
         public const string MotionDescription = "战斗内攻击/防御/闪避/受击/待机/收割分镜/骰子/浮字的动态效果：完整=保持现状；精简=动作缩短到 0.20 秒并跳过冲刺与闪白、待机静止、收割只留短斩击、骰子短滚动；关闭=跳过动作与分镜（伤害、点数与浮字照常）。修改立即生效并存盘。";
-        public static readonly string[] Options = { "开", "2x", "关" };
+        // 3.3.103（C14）：玩家可见文案统一写「2 倍速」而不是「2x」；ModeFromLabel 仍兼容旧的 "2x" 配置值。
+        public static readonly string[] Options = { "开", "2 倍速", "关" };
         public static readonly string[] MotionOptions = { "完整", "精简", "关闭" };
 
         public static bool Installed { get; private set; }
@@ -33,14 +34,14 @@ namespace Zhiji
         public static string MotionRuntimeKey { get; private set; } = "";
         static bool _installing;   // 注册期间 JmcModLib 会把已存配置同步进 setter：此时不让旧配置覆盖本地 prefs
 
-        public static string LabelOf(int mode) { return mode >= 2 ? "2x" : (mode <= 0 ? "关" : "开"); }
+        public static string LabelOf(int mode) { return mode >= 2 ? "2 倍速" : (mode <= 0 ? "关" : "开"); }
 
         public static int ModeFromLabel(string label)
         {
             if (string.IsNullOrEmpty(label)) return ZhijiPrefs.AnimMode;
             var s = label.Trim().ToLowerInvariant();
             if (s == "关" || s == "off" || s == "0" || s == "false" || s == "none") return 0;
-            if (s == "2x" || s == "2" || s == "speed2" || s == "fast") return 2;
+            if (s == "2x" || s == "2 倍速" || s == "2倍速" || s == "两倍速" || s == "2" || s == "speed2" || s == "fast") return 2;
             return 1;
         }
 

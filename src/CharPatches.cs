@@ -247,7 +247,7 @@ namespace Zhiji
                 btn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
                 btn.Position = new Vector2(60, 640);
                 btn.Size = new Vector2(240, 52);
-                try { btn.TooltipText = "左键切换：开 → 2x → 关；也可在 设置 → 模组设置 中修改（立即生效）"; } catch { }
+                try { btn.TooltipText = "左键切换：开 → 2 倍速 → 关；也可在 设置 → 模组设置 中修改（立即生效）"; } catch { }
                 _animToggleLayer.AddChild(btn);
                 _animToggleBtn = btn;
                 var bRef = btn;

@@ -55,7 +55,8 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Common;
     }
 
-    /// 无尽餐盘：每次变身时自助餐 +6（成长性）
+    /// 无尽餐盘：每次变身时自助餐 +6，并保留至多 10 点替身（3.3.103 P2 #9 重做：旧版 +6 被同池同稀有度
+    /// 猩红面甲 +10 严格支配；现在改走“保留替身”这条独立轴，见 State.Evolve）
     public sealed class EndlessPlate : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Rare;
@@ -160,10 +161,11 @@ namespace Zhiji
         public override RelicRarity Rarity => RelicRarity.Common;
     }
 
-    /// 猩红圣痕：红神形态每回合开始 +1 自助餐（把变身强度拆到遗物）
+    /// 猩红圣痕：红神形态每回合开始 +1 自助餐（3.3.103 P2 #9：Rare→Uncommon，与 Rare 的战纹章 +2 分层，
+    /// 不再同池同稀有度被严格支配；事件来源照旧）
     public sealed class Stigmata : RelicModel
     {
-        public override RelicRarity Rarity => RelicRarity.Rare;
+        public override RelicRarity Rarity => RelicRarity.Uncommon;
     }
 
     /// 血契之钉：每场战斗第一次施加流血额外 +2

@@ -229,21 +229,26 @@ namespace Zhiji
         public void Evolve(Player p = null)
         {
             Form = ZhijiForm.RedGod;
+            // 3.3.103（P2 #9）：无尽餐盘重做——变身时保留至多 10 点替身（不转化也不清零），另 +6 自助餐。
+            // 旧版只有 +6，被同池同稀有度猩红面甲 +10 严格支配；保留替身走独立防御轴，不再可比。
+            bool plate = false;
+            try { plate = p != null && p.Relics != null && p.Relics.Any(r => r is EndlessPlate); } catch { }
+            int keepStand = plate ? System.Math.Min(10, Stand) : 0;
             // 变身强度拆分：只转化一半搏动与四分之一替身，其余强度靠遗物/事件补
-            Feast += Pulse / 2 + Stand / 4;
+            Feast += Pulse / 2 + (Stand - keepStand) / 4;
             // 遗物：变身赠餐（统一在这里结算，卡牌与调试路径一致）
             try
             {
                 if (p != null && p.Relics != null)
                 {
                     if (p.Relics.Any(r => r is FleshStilts)) { Feast += 8; ZLog.W("evolve relic stilts +8"); }
-                    if (p.Relics.Any(r => r is EndlessPlate)) { Feast += 6; ZLog.W("evolve relic plate +6"); }
+                    if (plate) { Feast += 6; ZLog.W("evolve relic plate +6 keepStand=" + keepStand); }
                     if (p.Relics.Any(r => r is CrimsonVisor)) { Feast += 10; ZLog.W("evolve relic visor +10"); }
                 }
             }
             catch { }
             Pulse = 0;
-            Stand = 0;
+            Stand = keepStand;
         }
     }
 

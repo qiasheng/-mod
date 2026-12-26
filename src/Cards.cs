@@ -505,7 +505,8 @@ namespace Zhiji
                     }
                     int curG = Owner.Osty != null ? (int)Owner.Osty.CurrentHp : -1;
                     ZLog.W("osty grow hp=" + grow + " (requested " + hp + ", cap " + cap + ") -> " + curG);
-                    ChargeOstySummonCost();
+                    // 3.3.103（C13 一致性）：血肉已在场时只是叠加最大生命，不再重复收 2 点召唤代价
+                    // （与喂食/巨化/加餐等直接成长路径一致）；代价只在真正召唤（不在场）时收取。
                     return curG;
                 }
                 await MegaCrit.Sts2.Core.Commands.OstyCmd.Summon(ctx, Owner, hp, this);
@@ -2883,10 +2884,12 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
     }
 
     /// 断肢：血肉自损抽牌
+    /// 3.3.103（P2 #10）：`min(4, 生命-1)` 恒留 1 点生命，旧实现“若因此死亡则额外抽 1”永远不可达（IsDead 恒假）；
+    /// 删掉该死句与对应实现（允许死亡会联动残渣/爆裂/失控复活，需 Exhaust 或每战一次，另批再议）。
     public sealed class Dismember : ZhijiCard
     {
         public Dismember() : base(0, CardType.Skill, CardRarity.Common, TargetType.Self) { }
-        // 3.3.57：此前 0 费无变量、升级完全不生效；升级抽牌 2→3（血肉死亡仍再 +1）
+        // 3.3.57：此前 0 费无变量、升级完全不生效；升级抽牌 2→3
         protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Draw", 2m) };
         protected override void OnCustomUpgrade()
         {
@@ -2900,7 +2903,6 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
             {
                 int cost = System.Math.Min(4, System.Math.Max(0, (int)Owner.Osty.CurrentHp - 1));
                 if (cost > 0) { try { Owner.Osty.LoseHpInternal(cost); } catch { } }
-                if (Owner.Osty.IsDead || Owner.Osty.CurrentHp <= 0) draw += 1;
             }
             try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.Draw(ctx, draw, Owner); } catch { }
             ZLog.W("dismember draw=" + draw);
@@ -3371,13 +3373,15 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         }
     }
 
-    /// 咀嚼：轻攻击并积攒搏动
+    /// 咀嚼：0 费轻攻击并积攒搏动
+    /// 3.3.103（P2 #10）：由 1 费 6 伤改为 0 费 4 伤 + 3 搏动——旧版同费同稀有度被初始牌驱力
+    /// （1 费 8 伤 + 5 搏动，爆击 +2、击杀回 2/3 血）严格支配；0 费后与收拾残局（0 费 5 挡 + 3 搏动）对称。
     public sealed class Chew : ZhijiCard
     {
-        public Chew() : base(1, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) { }
+        public Chew() : base(0, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) { }
         protected override IEnumerable<DynamicVar> CanonicalVars => new[]
         {
-            new DamageVar(6m, ValueProp.Move),
+            new DamageVar(4m, ValueProp.Move),
             new DynamicVar("Pulse", 3m)
         };
         protected override void OnCustomUpgrade()
@@ -3388,7 +3392,7 @@ protected override IEnumerable<DynamicVar> CanonicalVars => new[] { new BlockVar
         {
             CountUse(play);
             int v; float m = RollDice(out v);
-            await Hit(ctx, play, play.Target, ScaleDamage((int)(DV("Damage", 6) * m), play.Target), "vfx/vfx_attack_slash");
+            await Hit(ctx, play, play.Target, ScaleDamage((int)(DV("Damage", 4) * m), play.Target), "vfx/vfx_attack_slash");
             OnKillBonus(play.Target);
             St.AddPulse(DV("Pulse", Up ? 4 : 3));
             Sync(ctx);
