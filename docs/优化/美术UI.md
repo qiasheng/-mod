@@ -1373,5 +1373,5 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 先备份被覆盖文件到仓库外 `/home/firefly/zhiji-art-backup/<YYYYMMDD>/art/`（保留原相对路径），并在本节记录备份路径与被覆盖文件 sha256。
 - 美术资源**不入 git**；只记录来源、许可（自制/本地素材派生）、修改范围与候选 sha256（`/home/firefly/zhiji-art-review/report/hashes.tsv`）。
-- 建议只做 **P1-2（3 文件、零代码、风险最低）** 与 P2-1/P2-2；**P1-1 变身帧禁止接入**。做完后跑 V1（`ART files` 数量/`RELICART noBig=0`）、V2 启动 + 初始牌/药水验证；**不要用 `t:anim` 做改动验收**（只用于确认既有开关/跳过未坏）；GPU 单会话、结束 stop，若 GPU 被占用用软件环境回退并注明。
+- **所有美术候选（含 P1-2/P2-1/P2-2）在用户明确确认前不得自动接入**；**P1-1 变身帧永久禁止接入**。确认并接入后跑 V1（`ART files` 数量/`RELICART noBig=0`）、V2 启动 + 初始牌/药水验证；**不要用 `t:anim` 做改动验收**（只用于确认既有开关/跳过未坏）；GPU 单会话、结束 stop，若 GPU 被占用用软件环境回退并注明。
 - 本轮（第 39 轮第二批）因 A-P0/B-P1 的并行 WIP（3.3.98，未提交）占用同一 `src/` 与 GPU 会话（`r44reg`），**未应用任何候选**，仅登记；下一轮在 GPU 空闲且工作树该批提交后按上表接入。
