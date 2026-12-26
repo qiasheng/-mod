@@ -245,6 +245,15 @@ class Runner:
         if not (ok_cmd and ok_pre):
             return False
 
+        # 5b. 启动钩子契约（3.3.92，红队 P1）：TryPatch* 的 ok/fail 计数；任一失败说明游戏 API 漂移，
+        # 后面的自然跑团结果都不可信，直接失败退出（不再把 patch fail 排除出失败统计）。
+        ok_cmd_h, ln_h = self.send_cmd("t:hooks", "t:hooks ok=", 30)
+        ok_hooks = ok_cmd_h and (" fail=0" in ln_h)
+        self.check("hooks_clean", ok_hooks, ln_h[-200:])
+        if not ok_hooks:
+            self.log("hooks check failed; aborting natural run")
+            return False
+
         # 6. 启动 AutoSlayer（自定义种子）
         seed = self.a.seed
         pos = self.line_count(self.gamelog)
@@ -458,7 +467,8 @@ class Runner:
         lines.append(f"scan game.log: freed_NCard={glog.count('already been freed')} duplicate_card={glog.count('Tried to add duplicate card')} "
                      f"card_art_missing={glog.count('card art missing')} exception={len(re.findall(r'Exception', glog))}")
         bad_z = [ln for ln in zlog.splitlines() if re.search(r"fail|Exception|ERROR", ln) and "patch fail" not in ln]
-        lines.append(f"scan zhiji_log: failish={len(bad_z)} patch_fail={zlog.count('patch fail')}")
+        lines.append(f"scan zhiji_log: failish={len(bad_z)} patch_fail={zlog.count('patch fail')} "
+                     f"game_patch_fail={glog.count('patch fail')}")
         for ln in bad_z[:8]:
             lines.append("  " + ln[:200])
         # checks

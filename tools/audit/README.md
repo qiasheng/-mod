@@ -11,7 +11,13 @@
 - **药水（3.3.90 起）**：`POTION` 行——`Build("potions")` 的 title/description 齐全、描述 `{占位符}` ⊆ `DynamicVars.Keys`、`ZhijiPotion.IconName` 对应本地 `potion_*.png` 存在、`ZhijiPotionPool` 类型存在、标题不重复；当前 `POTION potions=4 missingTitle=0 missingDesc=0 missingVar=0 iconsMissing=0 poolType=True rarities=Common:2,Rare:1,Uncommon:1`（池成员/选项/随机生成由 V2 `t:potion` 验证）。
 - **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 27 个的 Loc 描述缺失；`potions` 表由 POTION 段单列。当前 `LOC entries=228 inline=0 notes=99 tips=129 keywords=16 tipsBad=0`。
 - **ID 冲突（3.3.66 起；3.3.90 加药水）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel`/`PotionModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 106 卡/31 遗物/27 能力/4 药水比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322 potions=69），`conflicts=0` 为通过。
-- 输出 `AUDIT` / `NOVARS` / `NOTUPGRADABLE` / `UPNOOP` / `UPNOTEXT` / `ART` / `RELICART` / `POTION` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/`upNoop`/`upTextMissing`/重名/ID 冲突时为 1。
+- **Harmony 钩子参数名漂移（3.3.92 起；红队 P1）**：`HOOKS` 行——扫描 `src/ModEntry.cs` 里所有 `TryPatch*`
+  注册（含 `cm` 局部变量与 `DinerEvent.Hijacked` 等事件常量解析），反射目标方法与 `ZhijiPatcher` 里的钩子方法，
+  要求钩子的每个非特殊参数（不以 `__`/`___` 开头）都能在目标方法（或任一重载）的参数名中找到；当前
+  `HOOKS regs=106 resolved=106 hooks=106 failed=0 skipped=0`。v0.115.0 的 `SelectCharacter` 删掉
+  `characterModel` 参数后旧钩子正是因此静默失效。仅覆盖 `TryPatch*` 辅助注册；直接 `harmony.Patch(...)`
+  的内联注册仍由启动日志 `patch fail`、`t:hooks` 与 V3 验证兜底。
+- 输出 `AUDIT` / `NOVARS` / `NOTUPGRADABLE` / `UPNOOP` / `UPNOTEXT` / `ART` / `RELICART` / `POTION` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `HOOKS` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/`upNoop`/`upTextMissing`/重名/ID 冲突/钩子漂移时为 1。
 - **离线运行注意（3.3.69）**：本工具无 Godot 引擎，`Zhiji.ZLog.W` 内部的 `Godot.GD.Print` 会原生段错误；`Main` 开头已置 `Zhiji.ZLog.Muted = true`（`ZLog` 的测试开关，游戏内默认 false），因此可安全调用 `OnUpgrade` 的降费日志分支。
 
 ## 前置
@@ -48,8 +54,8 @@ cd /home/firefly/zhiji-project
 
 ```bash
 python3 tools/audit/deadcode.py
-# DEADCODE publicHooks=147 dead=0
-# DEADCODE privateMethods=159 dead=0
+# DEADCODE publicHooks=148 dead=0
+# DEADCODE privateMethods=161 dead=0
 ```
 
 新增 Harmony 钩子后请同时跑本检查；确需保留但暂不注册的 API 不应以 `public static` 形式留在

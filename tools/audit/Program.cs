@@ -384,6 +384,9 @@ class Program
             + (idConflictList.Count > 0 ? " [" + string.Join(",", idConflictList) + "]" : ""));
         errors.AddRange(idConflictList.Select(x => "id-conflict:" + x));
 
+        // ---- Harmony 钩子参数名漂移审计（3.3.92）----
+        HookAudit(errors);
+
         // ---- 重名 ----
         var dup = cardTypes
             .Select(t => { var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t); cardsLoc.TryGetValue(c.Id.Entry.ToLowerInvariant() + ".title", out var title); return (id: c.Id.Entry, title); })
@@ -413,5 +416,99 @@ class Program
             catch { }
         }
         return set;
+    }
+
+    // 3.3.92（第 35 轮）：Harmony 钩子参数名漂移审计（V1）。
+    // 背景：v0.115.0 的 NCharacterSelectScreen.SelectCharacter 去掉了 characterModel 参数，
+    // mod 的 postfix 仍声明 (…, CharacterModel characterModel)，Harmony 启动时报
+    // "Parameter \"characterModel\" not found" → 整个选人页钩子静默失效（背景覆盖 / 变身演出开关不生效），
+    // 而编译、V1 其余检查与 V2 回归都发现不了。这里扫描 src/ModEntry.cs 里的 TryPatch* 注册，
+    // 反射目标方法与钩子方法的参数名：钩子的每个非特殊参数（不以 __ / ___ 开头）都必须能在目标
+    // 方法（或任一重载）中找到，否则记为失败（退出码 1）。仅覆盖 TryPatch* 辅助注册；直接
+    // harmony.Patch(...) 的内联注册仍由启动日志的 "patch fail" 与 V3 验证兜底。
+    static void HookAudit(List<string> errors)
+    {
+        int regs = 0, resolved = 0, checkedHooks = 0, failed = 0, skipped = 0;
+        var fails = new List<string>();
+        try
+        {
+            string root = Directory.GetCurrentDirectory();
+            string modEntryPath = Path.Combine(root, "src", "ModEntry.cs");
+            string eventsPath = Path.Combine(root, "src", "Events.cs");
+            if (!File.Exists(modEntryPath)) { Console.WriteLine("HOOKS skipped (src/ModEntry.cs not found)"); return; }
+            string modEntry = Regex.Replace(File.ReadAllText(modEntryPath), @"//[^\r\n]*", "");
+            string eventsSrc = File.Exists(eventsPath) ? Regex.Replace(File.ReadAllText(eventsPath), @"//[^\r\n]*", "") : "";
+            // 局部字符串变量（如 var cm = "MegaCrit.Sts2.Core.Models.CharacterModel";）
+            var varMap = new Dictionary<string, string>();
+            foreach (Match m in Regex.Matches(modEntry, @"\b(?:var|string)\s+(\w+)\s*=\s*""([^""]+)""\s*;"))
+                if (!varMap.ContainsKey(m.Groups[1].Value)) varMap[m.Groups[1].Value] = m.Groups[2].Value;
+            // 事件类里的 const string Hijacked* = "TypeName"（注册里写作 DinerEvent.Hijacked 等）
+            var constMap = new Dictionary<string, string>();
+            foreach (Match cm in Regex.Matches(eventsSrc, @"class\s+(\w+)[^{]*\{([\s\S]*?)^\s{4}\}", RegexOptions.Multiline))
+            {
+                string cls = cm.Groups[1].Value;
+                foreach (Match k in Regex.Matches(cm.Groups[2].Value, @"const\s+string\s+(\w+)\s*=\s*""([^""]+)"""))
+                    constMap[cls + "." + k.Groups[1].Value] = k.Groups[2].Value;
+            }
+            var gameAsm = typeof(ModelDb).Assembly;
+            var patcher = typeof(Zhiji.ZhijiPatcher);
+            var rx = new Regex(@"TryPatch\w*\(\s*harmony\s*,\s*(?:""([^""]+)""|([A-Za-z_][\w.]*))\s*,\s*""([^""]+)""\s*,\s*(?:(\d+)\s*,\s*)?""([^""]+)""");
+            foreach (Match m in rx.Matches(modEntry))
+            {
+                regs++;
+                string typeName = m.Groups[1].Success ? m.Groups[1].Value : null;
+                if (typeName == null)
+                {
+                    string expr = m.Groups[2].Value;
+                    if (expr.Contains("."))
+                    {
+                        string rc;
+                        if (constMap.TryGetValue(expr, out rc)) typeName = rc;
+                    }
+                    else
+                    {
+                        string rv;
+                        if (varMap.TryGetValue(expr, out rv)) typeName = rv;
+                    }
+                }
+                if (typeName == null) { skipped++; continue; }
+                resolved++;
+                string methodName = m.Groups[3].Value;
+                string hookName = m.Groups[5].Value;
+                int argc = m.Groups[4].Success ? int.Parse(m.Groups[4].Value) : -1;
+                var targetType = gameAsm.GetType(typeName, false);
+                if (targetType == null) { failed++; fails.Add("type:" + typeName + "." + methodName); continue; }
+                var targets = targetType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+                    .Where(x => x.Name == methodName).ToList();
+                if (argc >= 0) targets = targets.Where(x => x.GetParameters().Length == argc).ToList();
+                if (targets.Count == 0) { failed++; fails.Add("method:" + typeName + "." + methodName + (argc >= 0 ? "/" + argc : "")); continue; }
+                var hook = patcher.GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
+                if (hook == null) { failed++; fails.Add("hook:" + hookName); continue; }
+                checkedHooks++;
+                bool ok = false;
+                string missing = "";
+                foreach (var tm in targets)
+                {
+                    var tparams = new HashSet<string>(tm.GetParameters().Select(p => p.Name));
+                    missing = "";
+                    foreach (var hp in hook.GetParameters())
+                    {
+                        string pn = hp.Name ?? "";
+                        if (pn.StartsWith("__") || pn.StartsWith("___")) continue;
+                        if (!tparams.Contains(pn)) { missing = pn; break; }
+                    }
+                    if (missing == "") { ok = true; break; }
+                }
+                if (!ok) { failed++; fails.Add("param:" + typeName + "." + methodName + " <- " + hookName + " missing=" + missing); }
+            }
+            Console.WriteLine($"HOOKS regs={regs} resolved={resolved} hooks={checkedHooks} failed={failed} skipped={skipped}"
+                + (fails.Count > 0 ? " [" + string.Join(";", fails) + "]" : ""));
+            errors.AddRange(fails.Select(x => "hook:" + x));
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("HOOKS fail " + e.GetBaseException().Message);
+            errors.Add("hooks-ex:" + e.GetBaseException().Message);
+        }
     }
 }

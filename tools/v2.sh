@@ -164,6 +164,8 @@ case "${1:-}" in
             fi
         }
         run_case poolsizes  "poolsizes"  "poolsizes cards="  30
+        run_case hooks      "t:hooks"    "t:hooks ok=[0-9]+ fail=0" 30
+        run_case rare       "t:rare:200" "t:rare rolls=[0-9]+ rareBefore=.*unbound=(True|False) gated=0 redgod=0" 90
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
         run_case desc       "desc:GLEAN" "desc GLEAN up="   30

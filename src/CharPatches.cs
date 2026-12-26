@@ -135,6 +135,20 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.92（第 35 轮）：v0.115.0 的 NCharacterSelectScreen.SelectCharacter 只剩
+                // (NCharacterSelectButton charSelectButton) 一个参数，旧 postfix 的 characterModel
+                // 参数名匹配失败 → 整个钩子从未执行（日志 `patch fail ... characterModel not found`），
+                // 导致选人页背景覆盖与「变身演出」开关都不生效。这里从按钮的 Character 属性补取。
+                if (characterModel == null && charSelectButton != null)
+                {
+                    try
+                    {
+                        var cp = charSelectButton.GetType().GetProperty("Character",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                        if (cp != null) characterModel = cp.GetValue(charSelectButton) as MegaCrit.Sts2.Core.Models.CharacterModel;
+                    }
+                    catch (Exception eC) { ZLog.W("resolve select character fail " + eC.Message); }
+                }
                 var t = __instance.GetType();
                 string nl = "?";
                 var nf = t.GetField("_name", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -165,6 +179,11 @@ namespace Zhiji
                     }
                     catch { ApplySelectBg(__instance); }
                 }
+                else
+                {
+                    // 3.3.92：从吱咿切到其它角色时隐藏 Root 层开关，避免它留在别的角色选人页上。
+                    try { HideAnimToggle(); } catch { }
+                }
             }
             catch (Exception e) { ZLog.W("screen select log fail " + e.Message); }
         }
@@ -175,7 +194,15 @@ namespace Zhiji
 
         public static void HideAnimToggle()
         {
-            try { if (_animToggleLayer != null && Godot.GodotObject.IsInstanceValid(_animToggleLayer)) _animToggleLayer.Visible = false; } catch { }
+            try
+            {
+                if (_animToggleLayer != null && Godot.GodotObject.IsInstanceValid(_animToggleLayer) && _animToggleLayer.Visible)
+                {
+                    _animToggleLayer.Visible = false;
+                    ZLog.W("anim toggle hidden");
+                }
+            }
+            catch { }
         }
 
         public static void EnsureAnimToggle()
@@ -251,38 +278,9 @@ namespace Zhiji
                 }
                 tr.Texture = tex;
                 tr.Visible = true;
-                // 3.3.29：选人页「变身演出 开/关」按钮（玩家能找到的正式入口）
-                try
-                {
-                    Godot.Button btn = null;
-                    foreach (var c in cont.GetChildren())
-                        if (c is Godot.Button b0 && b0.Name.ToString() == "ZhijiAnimToggle") { btn = b0; break; }
-                    if (btn == null || !Godot.GodotObject.IsInstanceValid(btn))
-                    {
-                        btn = new Godot.Button();
-                        btn.Name = "ZhijiAnimToggle";
-                        btn.SetAnchorsPreset(Godot.Control.LayoutPreset.TopLeft);
-                        btn.Position = new Vector2(60, 640);
-                        btn.Size = new Vector2(240, 52);
-                        cont.AddChild(btn);
-                        var bRef = btn;
-                        btn.Pressed += () =>
-                        {
-                            try
-                            {
-                                ZhijiPrefs.AnimOn = !ZhijiPrefs.AnimOn;
-                                ZhijiPrefs.Save();
-                                bRef.Text = "变身演出：" + (ZhijiPrefs.AnimOn ? "开" : "关");
-                                ZLog.W("select toggle animOn=" + ZhijiPrefs.AnimOn);
-                            }
-                            catch { }
-                        };
-                        ZLog.W("select anim toggle created");
-                    }
-                    btn.Text = "变身演出：" + (ZhijiPrefs.AnimOn ? "开" : "关");
-                    btn.Visible = true;
-                }
-                catch (Exception eTog) { ZLog.W("select toggle fail " + eTog.Message); }
+                // 3.3.92：3.3.29 在背景容器里创建的旧按钮已删除（3.3.30 起统一由 Root 层
+                // EnsureAnimToggle 提供「变身演出」开关；修好 SelectCharacter 钩子后两处会重叠）。
+                ZLog.W("select bg applied");
             }
             catch (Exception e) { ZLog.W("select bg fail " + e.Message); }
         }

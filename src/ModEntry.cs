@@ -771,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.91");
+                ZLog.W("entry build 3.3.92");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -803,6 +803,19 @@ namespace Zhiji
     {
         static readonly System.Random _autoRng = new System.Random();
         static bool _done;
+        // 3.3.92（红队 P1）：所有 TryPatch* 注册的成功/失败计数。启动日志输出 hooks ok/fail，
+        // 调试命令 t:hooks 可查；防止游戏 API 变更后某条钩子静默失效而回归仍全绿。
+        static int _hookOk;
+        static int _hookFail;
+        static readonly System.Collections.Generic.List<string> _hookFailNames = new System.Collections.Generic.List<string>();
+
+        static void HookOk() { _hookOk++; }
+
+        static void HookFail(string typeName, string methodName, string hookName, string why)
+        {
+            _hookFail++;
+            try { _hookFailNames.Add(typeName + "." + methodName + " <- " + hookName + " : " + why); } catch { }
+        }
 
         static int CostOf(MegaCrit.Sts2.Core.Models.CardModel c)
         {
@@ -876,6 +889,9 @@ namespace Zhiji
         {
             if (_done) return;
             _done = true;
+            _hookOk = 0;
+            _hookFail = 0;
+            _hookFailNames.Clear();
             var harmony = new Harmony("zhiji");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "SetUpNewSingleplayer", "RunSetUpPostfix");
             TryPatch(harmony, "MegaCrit.Sts2.Core.Combat.CombatManager", "SetUpCombat", "AfterSetUpCombat");
@@ -910,6 +926,8 @@ namespace Zhiji
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Unlocks.UnlockState", "get_Characters", "AfterUnlockCharacters");
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Unlocks.UnlockState", "get_Relics", "AfterUnlockRelics");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen", "SelectCharacter", "ScreenSelectPostfix");
+            // 3.3.92：离开选人页（ESC/返回）时隐藏 Root 层的「变身演出」开关，避免它留在主菜单上。
+            TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen", "OnSubmenuClosed", "SelectScreenClosedPostfix");
             TryAddFinalizer(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen", "SelectCharacter", "SelectFinalizer");
             TryAddFinalizer(harmony, "MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectButton", "Select", "SelectFinalizer");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Localization.LocString", "GetFormattedText", "LocTextPrefix");
@@ -1181,7 +1199,8 @@ namespace Zhiji
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_PackedIconPath", "RelicPackedPathPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_PackedIconOutlinePath", "RelicPackedOutlinePrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Localization.LocString", "GetRawText", "LocRawPrefix");
-            ZLog.W("patched all");
+            ZLog.W("patched all hooks ok=" + _hookOk + " fail=" + _hookFail
+                + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
             try
             {
                 MegaCrit.Sts2.Core.Runs.RunManager.Instance.RunStarted += st2 =>
@@ -1231,14 +1250,15 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("no type " + typeName); return; }
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-                if (m == null) { ZLog.W("no method " + methodName); return; }
+                if (m == null) { ZLog.W("no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, postfix: new HarmonyMethod(hook));
                 ZLog.W("patched-ref " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); }
+            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static void TryPatchPrefix(Harmony harmony, string typeName, string methodName, string hookName)
@@ -1247,14 +1267,15 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("no type " + typeName); return; }
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-                if (m == null) { ZLog.W("no method " + methodName); return; }
+                if (m == null) { ZLog.W("no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, prefix: new HarmonyMethod(hook));
                 ZLog.W("patched-pre " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); }
+            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static void TryPatchExact(Harmony harmony, string typeName, string methodName, int argc, string hookName)
@@ -1263,18 +1284,19 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("no type " + typeName); return; }
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 MethodInfo found = null;
                 foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))
                 {
                     if (m.Name == methodName && m.GetParameters().Length == argc) { found = m; break; }
                 }
-                if (found == null) { ZLog.W("no method " + methodName + "/" + argc); return; }
+                if (found == null) { ZLog.W("no method " + methodName + "/" + argc); HookFail(typeName, methodName, hookName, "no method/" + argc); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(found, prefix: new HarmonyMethod(hook));
                 ZLog.W("patched-exact " + typeName + "." + methodName + "/" + argc);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("patch exact fail " + methodName + " " + e.Message); }
+            catch (Exception e) { ZLog.W("patch exact fail " + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static void TryPatchPostfixTwo(Harmony harmony, string typeName, string methodName, string hookName)
@@ -1283,14 +1305,15 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("no type " + typeName); return; }
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-                if (m == null) { ZLog.W("no method " + methodName); return; }
+                if (m == null) { ZLog.W("no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, postfix: new HarmonyMethod(hook));
                 ZLog.W("patched-post2 " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); }
+            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
 
@@ -1708,6 +1731,12 @@ namespace Zhiji
                         ZLog.W("debug: press '" + key + "' -> " + hit);
                     }
                     catch (Exception eP) { ZLog.W("debug press fail " + eP.Message); }
+                }
+                if (cmd && cmdText == "t:hooks")
+                {
+                    // 3.3.92（红队 P1）：查询 TryPatch* 注册结果；启动日志也有 "patched all hooks ok=.. fail=.."。
+                    ZLog.W("t:hooks ok=" + _hookOk + " fail=" + _hookFail
+                        + (_hookFailNames.Count > 0 ? " failed=[" + string.Join("; ", _hookFailNames) + "]" : ""));
                 }
                 if (cmd && (cmdText == "next" || cmdText == "n"))
                 {
@@ -3626,7 +3655,9 @@ namespace Zhiji
                                 var poolsR = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardPoolModel>();
                                 try { poolsR.Add(plR.Character.CardPool); } catch { }
                                 var optsR = MegaCrit.Sts2.Core.Runs.CardCreationOptions.ForNonCombatWithDefaultOdds(poolsR);
-                                int rolls = 0, before2 = 0, after2 = 0, capped = 0, maxRareBefore = 0, maxRareAfter = 0;
+                                bool unboundR = false;
+                                try { unboundR = plR.Relics != null && plR.Relics.Any(r => r is UnboundHeart); } catch { }
+                                int rolls = 0, before2 = 0, after2 = 0, capped = 0, maxRareBefore = 0, maxRareAfter = 0, gated = 0, redgod = 0;
                                 for (int i = 0; i < nRoll; i++)
                                 {
                                     try
@@ -3638,17 +3669,25 @@ namespace Zhiji
                                         foreach (var rr in lst) if (rr.Card != null && rr.Card.Rarity.ToString() == "Rare") rb++;
                                         rolls++; before2 += rb;
                                         if (rb > maxRareBefore) maxRareBefore = rb;
-                                        int rep = ApplyRareCap(lst, plR, "t:rare");
+                                        int rep = ApplyRareCap(lst, plR, "t:rare", unboundR);
                                         if (rep > 0) capped++;
                                         int ra = 0;
-                                        foreach (var rr in lst) if (rr.Card != null && rr.Card.Rarity.ToString() == "Rare") ra++;
+                                        foreach (var rr in lst)
+                                        {
+                                            if (rr.Card == null) continue;
+                                            if (rr.Card.Rarity.ToString() == "Rare") ra++;
+                                            if (!unboundR && _summonOnlyCards.Contains(rr.Card.Id.Entry)) gated++;
+                                            var zr = rr.Card as ZhijiCard;
+                                            if (zr != null && zr.RedGod) redgod++;
+                                        }
                                         after2 += ra;
                                         if (ra > maxRareAfter) maxRareAfter = ra;
                                     }
                                     catch (Exception eR3) { if (i == 0) ZLog.W("t:rare roll fail " + eR3.GetBaseException().Message); }
                                 }
                                 ZLog.W("t:rare rolls=" + rolls + " rareBefore=" + before2 + " rareAfter=" + after2
-                                    + " cappedRolls=" + capped + " maxBefore=" + maxRareBefore + " maxAfter=" + maxRareAfter);
+                                    + " cappedRolls=" + capped + " maxBefore=" + maxRareBefore + " maxAfter=" + maxRareAfter
+                                    + " unbound=" + unboundR + " gated=" + gated + " redgod=" + redgod);
                             }
                         }
                         else if (which == "evdump")
@@ -5601,6 +5640,16 @@ namespace Zhiji
             foreach (var pl in state.Players)
             {
                 if (pl == null) continue;
+                // 3.3.92（红队 P0）：迁移只属于吱咿角色。v0.115 保留原版 5 个可选角色，且
+                // CARD.BRACE 是原版卡；对任意角色迁移会把铁甲等原版存档的基础牌/原生 Brace
+                // 不可逆地改成 ZHIJI_*。非吱咿角色整段跳过（牌组/抓取袋/重复遗物都不动）。
+                string chId = "?";
+                try { chId = pl.Character != null ? pl.Character.Id.Entry : "?"; } catch { }
+                if (chId != "ZHIJI")
+                {
+                    ZLog.W("legacy migrate skip non-zhiji character=" + chId);
+                    continue;
+                }
                 try
                 {
                     if (pl.Deck != null)
@@ -6137,8 +6186,11 @@ namespace Zhiji
 
         // 稀有卡限 1（3.3.5）：三选一里最多保留一张稀有，其余降为罕见。
         // 旧实现嵌在「失控模式」分支里，常态/黄金寿衣路线根本没生效。
+        // 3.3.92（红队 P1）：候选池剔除非失控玩家的召唤/失控牌与红神牌（以及不可奖励的
+        // 童年的终结/饥饿盛宴/Basic），否则 3 选 1 出现 2 张稀有牌时，稀有替换可能把
+        // 未被门控的召唤牌塞进奖励。unboundMode=false 时 gated 卡不再进入替换池。
         static int ApplyRareCap(System.Collections.Generic.List<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult> list,
-            MegaCrit.Sts2.Core.Entities.Players.Player player, string tag)
+            MegaCrit.Sts2.Core.Entities.Players.Player player, string tag, bool unboundMode = false)
         {
             int replaced = 0;
             try
@@ -6152,10 +6204,18 @@ namespace Zhiji
                 if (rs == null) return 0;
                 var pool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
                 foreach (var cc in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                    if (cc is ZhijiCard && cc.Rarity.ToString() == "Uncommon") pool.Add(cc);
+                {
+                    var zc = cc as ZhijiCard;
+                    if (zc == null || cc.Rarity.ToString() != "Uncommon") continue;
+                    if (zc.RedGod) continue;
+                    if (!unboundMode && _summonOnlyCards.Contains(cc.Id.Entry)) continue;
+                    if (cc is ChildhoodEnd || cc is HungerFeast) continue;
+                    if (cc.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic) continue;
+                    pool.Add(cc);
+                }
                 if (pool.Count == 0)
-                    foreach (var cc in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
-                        if (cc != null && cc.Rarity.ToString() == "Uncommon") pool.Add(cc);
+                foreach (var cc in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                        if (cc != null && cc.Rarity.ToString() == "Uncommon" && !(cc is ZhijiCard)) pool.Add(cc);
                 if (pool.Count == 0) { ZLog.W(tag + " rare cap: no uncommon pool"); return 0; }
                 bool kept = false;
                 for (int i = 0; i < list.Count && rareCount > 1; i++)
@@ -6264,8 +6324,8 @@ namespace Zhiji
                     }
                     catch (Exception eUR) { ZLog.W("unbound reward pool fail " + eUR.Message); }
                 }
-                // 全模式稀有卡限 1（3.3.5）
-                try { ApplyRareCap(list, player, "reward"); } catch { }
+                // 全模式稀有卡限 1（3.3.5；3.3.92 带上失控门控，替换池不再漏召唤牌）
+                try { ApplyRareCap(list, player, "reward", unboundMode); } catch { }
                 // 保底：3 选 1 中至少 2 张是吱咿专属卡（用原版牌占位则替换）
                 try
                 {
@@ -6328,6 +6388,7 @@ namespace Zhiji
                     {
                         var z = c as ZhijiCard;
                         if (z == null || !z.DotStyle || z.RedGod) continue;
+                        if (!unboundMode && _summonOnlyCards.Contains(c.Id.Entry)) continue;
                         if (c is ChildhoodEnd || c is HungerFeast) continue;
                         if (c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic) continue;
                         dotPool.Add(c);
@@ -6355,6 +6416,9 @@ namespace Zhiji
                 {
                     var z = c as ZhijiCard;
                     if (z == null || z.RedGod) continue;
+                    // 3.3.92（红队 P1）：兜底注入同样必须遵守失控门控，否则 20%/35% 概率把
+                    // 未持有的召唤/失控牌直接塞进奖励（t:rare 实测 gated=1）。
+                    if (!unboundMode && _summonOnlyCards.Contains(c.Id.Entry)) continue;
                     if (c is ChildhoodEnd || c is HungerFeast) continue;
                     if (c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic) continue;
                     if (dot && z.DotStyle) pool.Add(c);
@@ -7743,15 +7807,16 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("no type " + typeName); return; }
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (m == null) { ZLog.W("no method " + methodName); return; }
+                if (m == null) { ZLog.W("no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var pre = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 var post = typeof(ZhijiPatcher).GetMethod("LoseHpPostfix", BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, prefix: new HarmonyMethod(pre), postfix: new HarmonyMethod(post));
                 ZLog.W("patched-ex " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("patch ex fail " + e.Message); }
+            catch (Exception e) { ZLog.W("patch ex fail " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static bool _eventsHooked;
@@ -8027,14 +8092,15 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) { ZLog.W("vp no type " + typeName); return; }
+                if (t == null) { ZLog.W("vp no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (m == null) { ZLog.W("vp no method " + methodName); return; }
+                if (m == null) { ZLog.W("vp no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var pre = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, prefix: new HarmonyMethod(pre));
                 ZLog.W("patched-vp " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("vp fail " + e.Message); }
+            catch (Exception e) { ZLog.W("vp fail " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static object ArchDialogue(object inst)
@@ -8571,14 +8637,15 @@ namespace Zhiji
             {
                 var asm = GameAsm();
                 var t = asm != null ? asm.GetType(typeName, false) : null;
-                if (t == null) return;
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-                if (m == null) return;
+                if (m == null) { ZLog.W("no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, finalizer: new HarmonyMethod(hook));
                 ZLog.W("patched-fin " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("finalizer fail " + typeName + "." + methodName + " " + e.Message); }
+            catch (Exception e) { ZLog.W("finalizer fail " + typeName + "." + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static void TryPatch(Harmony harmony, string typeName, string methodName, string hookName)
@@ -8586,16 +8653,17 @@ namespace Zhiji
             try
             {
                 var asm = GameAsm();
-                if (asm == null) { ZLog.W("no sts2 asm"); return; }
+                if (asm == null) { ZLog.W("no sts2 asm"); HookFail(typeName, methodName, hookName, "no asm"); return; }
                 var t = asm.GetType(typeName, false);
-                if (t == null) { ZLog.W("no type " + typeName); return; }
+                if (t == null) { ZLog.W("no type " + typeName); HookFail(typeName, methodName, hookName, "no type"); return; }
                 var m = t.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-                if (m == null) { ZLog.W("no method " + methodName); return; }
+                if (m == null) { ZLog.W("no method " + methodName); HookFail(typeName, methodName, hookName, "no method"); return; }
                 var hook = typeof(ZhijiPatcher).GetMethod(hookName, BindingFlags.Public | BindingFlags.Static);
                 harmony.Patch(m, postfix: new HarmonyMethod(hook));
                 ZLog.W("patched " + typeName + "." + methodName);
+                HookOk();
             }
-            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); }
+            catch (Exception e) { ZLog.W("patch fail " + typeName + "." + methodName + " " + e.Message); HookFail(typeName, methodName, hookName, e.Message); }
         }
 
         static Type[] _mine;
@@ -9151,8 +9219,17 @@ namespace Zhiji
 
         public static void ButtonSelectPostfix(object __instance) => CharPatches.AfterSelect(__instance);
 
-        public static void ScreenSelectPostfix(object __instance, object charSelectButton, MegaCrit.Sts2.Core.Models.CharacterModel characterModel)
-            => CharPatches.AfterScreenSelect(__instance, charSelectButton, characterModel);
+        // 3.3.92：v0.115.0 的 SelectCharacter 只有 (NCharacterSelectButton charSelectButton) 一个参数。
+        // 旧钩子第二个参数名 characterModel 匹配不到 → Harmony 报 patch fail，整个后置钩子从未执行。
+        // 改用 Harmony 的 __args 注入拿到按钮（不依赖参数名），角色模型在 AfterScreenSelect 里从
+        // charSelectButton.Character 读取，后续游戏再改参数名也不会再静默失效。
+        public static void ScreenSelectPostfix(object __instance, object[] __args)
+        {
+            object btn = __args != null && __args.Length > 0 ? __args[0] : null;
+            CharPatches.AfterScreenSelect(__instance, btn, null);
+        }
+
+        public static void SelectScreenClosedPostfix() => CharPatches.HideAnimToggle();
 
         public static bool CardPortraitPrefix(MegaCrit.Sts2.Core.Models.CardModel __instance, ref Godot.Texture2D __result)
             => CharPatches.CardPortrait(__instance, ref __result);
@@ -9444,7 +9521,7 @@ namespace Zhiji
                     {"HATCH.options.ACCEPT.title", "签下名字"},
                     {"HATCH.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，全牌组附魔【失控】。\n本局不再回落幼年。"},
                     {"HATCH.options.REFUSE.title", "推开合同"},
-                    {"HATCH.options.REFUSE.description", "获得 75 金币，回复 10% 最大生命。"},
+                    {"HATCH.options.REFUSE.description", "获得 75 金币，回复 10% 最大生命。\n拒绝后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续的红神事件。"},
                     {"HATCH.pages.ACCEPT.description", "笔尖落下的瞬间，[gold]饥饿[/gold]从胃里烧到眼睛。\n经理鼓掌：「上线成功。」"},
                     {"HATCH.pages.REFUSE.description", "你把合同推回去。经理叹了口气，把一袋金币放在桌上，像给离职员工的遣散费。"},
                     {"HARVEST_FEST.title", "丰收祭"},
