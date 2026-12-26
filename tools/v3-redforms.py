@@ -63,7 +63,7 @@ def p(msg):
 
 
 class Session:
-    def __init__(self, form, session, profile, evdir, base, keep, sigil=False):
+    def __init__(self, form, session, profile, evdir, base, keep, sigil=False, hold_harvest=0, max_turns=0, br_cap=0, enc="", seed=0):
         self.form = form
         self.session = session
         self.profile = profile
@@ -71,6 +71,17 @@ class Session:
         self.base = base
         self.keep = keep
         self.sigil = sigil
+        # 3.3.107 观察样本：故意延迟 HARVEST（停留红神）与最大红神回合数
+        self.hold_harvest = max(0, int(hold_harvest or 0))
+        self.max_turns = max(3, int(max_turns or 0), self.hold_harvest + 1)
+        self.allow_harvest = True
+        # 3.3.111 候选 B（力量上限 A/B）：每场战斗最多打 N 次 BLOOD_RAGE（0=不限制，旧策略）
+        self.br_cap = max(0, int(br_cap or 0))
+        self.br_plays = 0
+        # 3.3.111 A/B：t:enc:<ENCOUNTER>[@seed] 进入固定种子战斗（红神抽牌可复现，减少手牌方差）
+        self.enc = (enc or "").strip()
+        # 3.3.111 A/B：t:seed:<n> 固定红神抽牌 RNG + 骰点 RNG（测试台；0=不设）
+        self.seed = int(seed or 0)
         self.checks = []
         self.turn_end = {}
         self.has_cradle = False
@@ -272,6 +283,33 @@ class Session:
             if init["atk"] != 0 or init["def"] != 0:
                 self.log("WARN initial atk/def != 0/0: %d/%d" % (init["atk"], init["def"]))
 
+            # 0) 3.3.111 A/B：可选固定种子战斗（t:enc:<ENCOUNTER>[@seed]），让红神抽牌可复现
+            if self.enc:
+                enc_id = self.enc.split("@")[0]
+                ok, out = self.cmd(f"t:enc:{self.enc}", f"t:enc done {enc_id}", 150)
+                if not ok:
+                    raise RuntimeError("t:enc failed: " + self.enc)
+                time.sleep(2.0)
+                deadline = time.time() + 120
+                st_e = None
+                while time.time() < deadline:
+                    st_e = self.get_state()
+                    hand_e, _ = self.get_hand()
+                    if st_e["energy"] >= 1 and len(hand_e) >= 1:
+                        break
+                    time.sleep(1.5)
+                else:
+                    raise RuntimeError("t:enc combat not ready")
+                self.enemy_hp0 = st_e["enemy_hp"]
+                summary.append("t:enc: " + self.enc + " enemy_hp0=" + str(self.enemy_hp0))
+
+            # 0b) 3.3.111 A/B：固定 RNG 种子（红神抽牌 + 骰点），使基线/候选样本可复现
+            if self.seed:
+                ok, out = self.cmd(f"t:seed:{self.seed}", f"t:seed red={self.seed}", 20)
+                if not ok:
+                    raise RuntimeError("t:seed failed")
+                summary.append(f"t:seed: {self.seed}")
+
             # 1) 真实出起始牌积累攻/防计数
             self.setup_counts()
             st = self.get_state()
@@ -342,7 +380,8 @@ class Session:
             harvest_played = False
             harvest_turn = None
             any_revert = False
-            for turn in (1, 2, 3):
+            for turn in range(1, self.max_turns + 1):
+                self.allow_harvest = turn > self.hold_harvest
                 st = self.get_state()
                 self.turn_start_block[turn] = st["block"]
                 if self.sigil:
@@ -373,6 +412,8 @@ class Session:
                     after = self.get_state()
                     dmg = st["enemy_hp"] - after["enemy_hp"]
                     played[pick] = played.get(pick, 0) + 1
+                    if pick == "BLOOD_RAGE":
+                        self.br_plays += 1
                     rec = (f"T{turn} play {pick} cost={cost} dmg={dmg} enemy={after['enemy_hp']} "
                            f"energy={after['energy']} block={after['block']} php={after['php']}/{after['maxhp']} "
                            f"reap={after['reap']} debt={after['debt']} feast={after['feast']} ok={ok}")
@@ -388,7 +429,7 @@ class Session:
                         self.log("  harvest lines: " + " | ".join(ln for ln in lines if "harvest" in ln or "revert" in ln or "harvest" in ln)[:1200])
                         break
                 # 回合末补一次 HARVEST（若刚由最后一手攒满、添加是异步的）
-                if not harvest_played:
+                if not harvest_played and self.allow_harvest:
                     time.sleep(1.2)
                     hand, hand_s = self.get_hand()
                     st2 = self.get_state()
@@ -419,7 +460,7 @@ class Session:
                 summary.extend("  " + r for r in plays)
                 if harvest_played:
                     break
-                if turn < 3:
+                if turn < self.max_turns:
                     off = self.log_count()
                     ok, out = self.cmd("endturn", "debug endturn invoked", 20)
                     if not ok:
@@ -429,7 +470,7 @@ class Session:
                         raise RuntimeError(f"timeout waiting redraw after T{turn}")
                     self.log(f"T{turn+1} redraw: " + hit)
                 else:
-                    self.log("3 turns done without HARVEST")
+                    self.log(f"{self.max_turns} turns done without HARVEST")
 
             if harvest_played:
                 off = self.log_count()
@@ -453,7 +494,7 @@ class Session:
                     summary.append("after revert: " + st_after["line"])
                     summary.append(f"totals: harvest_dmg={self.harvest_dmg} total_loss={self.total_loss}")
             else:
-                summary.append("harvest_played=False (3 turns elapsed, reap=%d)" % self.get_state()["reap"])
+                summary.append(f"harvest_played=False ({self.max_turns} turns elapsed, reap={self.get_state()['reap']})")
             # 3.3.99（A-P1 #8）：均形态收获公式自证（每段含攻防计数之和、4 轮）
             if self.form == "balance":
                 self.harvest_formula_check()
@@ -499,15 +540,16 @@ class Session:
         def has(c):
             return c in names and cost[c] <= energy
 
-        if "HARVEST" in names:
+        if "HARVEST" in names and self.allow_harvest:
             return "HARVEST"
         if self.form == "war":
-            if has("BLOOD_RAGE") and played.get("BLOOD_RAGE", 0) < 1:
+            can_br = has("BLOOD_RAGE") and (self.br_cap <= 0 or self.br_plays < self.br_cap)
+            if can_br and played.get("BLOOD_RAGE", 0) < 1:
                 return "BLOOD_RAGE"
             for c in ("FLESH_REND", "GLUTTONY"):
                 if has(c):
                     return c
-            if has("BLOOD_RAGE"):
+            if can_br:
                 return "BLOOD_RAGE"
             return None
         if self.form == "guard":
@@ -599,6 +641,16 @@ def main():
     ap.add_argument("--forms", default="war,guard,balance", help="逗号分隔：war,guard,balance")
     ap.add_argument("--sigil", action="store_true",
                     help="授予对应形态纹章（战/守/均）并断言每回合攻防计数/格挡增量（第 21 轮）")
+    ap.add_argument("--hold-harvest", type=int, default=0,
+                    help="前 N 个红神回合故意不排出 HARVEST（O-31 停留红神/长局观察样本；默认 0 即旧行为）")
+    ap.add_argument("--max-turns", type=int, default=0,
+                    help="最多红神回合数（默认 3；hold-harvest=N 时至少 N+1）")
+    ap.add_argument("--br-cap", type=int, default=0,
+                    help="3.3.111 候选 B：每场战斗最多打 N 次 BLOOD_RAGE（0=不限制；仅战形态策略用）")
+    ap.add_argument("--enc", default="",
+                    help="3.3.111 A/B：t:enc:<ENCOUNTER>[@seed] 进入固定种子战斗（如 BYGONE_EFFIGY_ELITE@12345）")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="3.3.111 A/B：t:seed:<n> 固定红神抽牌 RNG + 骰点 RNG（0=不设；需构建含 t:seed）")
     ap.add_argument("--evidence", default="", help="证据目录（默认 testenv/evidence/redforms-<时间>）")
     ap.add_argument("--keep", action="store_true", help="结束后保留容器（调试用）")
     ap.add_argument("--workers", type=int, default=1,
@@ -612,12 +664,14 @@ def main():
     evroot = Path(args.evidence) if args.evidence else TESTENV / "evidence" / f"redforms-{stamp}"
     evroot.mkdir(parents=True, exist_ok=True)
     workers = max(1, min(args.workers, len(forms)))
-    p(f"v3-redforms: base={args.base} prefix={args.prefix} forms={forms} workers={workers} evidence={evroot}")
+    p(f"v3-redforms: base={args.base} prefix={args.prefix} forms={forms} workers={workers} "
+      f"hold_harvest={args.hold_harvest} max_turns={args.max_turns} br_cap={args.br_cap} enc={args.enc} seed={args.seed} evidence={evroot}")
 
     sessions = []
     for f in forms:
         sess = Session(f, f"{args.prefix}{f[0]}", f"{args.prefix}{f[0]}-profile",
-                       evroot / f, args.base, args.keep, args.sigil)
+                       evroot / f, args.base, args.keep, args.sigil,
+                       args.hold_harvest, args.max_turns, args.br_cap, args.enc, args.seed)
         (evroot / f).mkdir(parents=True, exist_ok=True)
         sessions.append(sess)
 

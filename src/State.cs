@@ -718,7 +718,9 @@ namespace Zhiji
     /// 5+ 爆击 ×1.5 / 3-4 正常 / 1-2 压制 ×0.5
     public static class Dice
     {
-        static readonly Random Rng = new Random();
+        static Random Rng = new Random();   // 3.3.111 A/B：Seed() 可重设（测试台）
+
+        public static void Seed(int seed) { Rng = new Random(seed); }
 
         // 1d12：骰面 1~12，搏动最多 +3（AddPulse 每满 4 转 1 饥饿，余数 0..3），点数上限 12
         // 伤害倍率从 12%（1 点）线性到 150%（12 点）

@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.110");
+            ZLog.W("entry build 3.3.111");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2823,6 +2823,22 @@ namespace Zhiji
                                 }
                             }
                             catch (Exception eFo) { ZLog.W("t:foes fail " + eFo.GetBaseException().Message); }
+                        }
+                        else if (which.StartsWith("seed:"))
+                        {
+                            // 3.3.111 A/B 评估（测试台）：固定红神抽牌 RNG 与骰点 RNG，使基线/候选样本可复现。
+                            try
+                            {
+                                int seedS;
+                                if (int.TryParse(which.Substring(5).Trim(), out seedS))
+                                {
+                                    _redRng = new Random(seedS);
+                                    Dice.Seed(seedS);
+                                    ZLog.W("t:seed red=" + seedS + " dice=" + seedS);
+                                }
+                                else ZLog.W("t:seed bad seed");
+                            }
+                            catch (Exception eS) { ZLog.W("t:seed fail " + eS.GetBaseException().Message); }
                         }
                         else if (which.StartsWith("enc:"))
                         {
@@ -8234,7 +8250,7 @@ namespace Zhiji
             catch { }
         }
 
-        static readonly Random _redRng = new Random();
+        static Random _redRng = new Random();   // 3.3.111 A/B：t:seed 可重设（测试台）
 
         // ===== 形态切换：3.3.64 起只保留 DrawInternal + RedDrawAsync 手牌重建；旧的原位 Transform 队列已删除 =====
         static bool _winResolved;
