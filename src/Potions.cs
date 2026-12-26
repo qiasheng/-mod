@@ -20,6 +20,8 @@ namespace Zhiji
     /// 3.3.90（第 33 轮）：吱咿自有药水池。
     /// 此前角色一直复用 IroncladPotionPool（身份泄露 R34-07 / O-72），
     /// 本轮补 4 瓶自有药水（Common×2 / Uncommon×1 / Rare×1）并把角色出口切到本池。
+    /// 3.3.105（第 46 轮）：补全收割/预判两条构筑线——回镰油（Common）与预判露（Uncommon），
+    /// 池 4→6（Common×3 / Uncommon×2 / Rare×1）。
     /// 只替换角色专属池；原版 SharedPotionPool（无色药水）仍按游戏原逻辑参与掉落
     /// （PotionFactory.GetPotionOptions = 角色池 + SharedPotionPool）。
     /// </summary>
@@ -36,7 +38,9 @@ namespace Zhiji
                 ModelDb.Potion<PulseDew>(),
                 ModelDb.Potion<BleedFlask>(),
                 ModelDb.Potion<VileBrew>(),
-                ModelDb.Potion<CrimsonFeast>()
+                ModelDb.Potion<CrimsonFeast>(),
+                ModelDb.Potion<ReapOil>(),
+                ModelDb.Potion<ForetellDew>()
             };
         }
     }
@@ -199,6 +203,59 @@ namespace Zhiji
             int nowStr = 0;
             try { nowStr = pl.Creature.GetPowerAmount<StrengthPower>(); } catch { }
             ZLog.W("potion crimson str +" + str + " now=" + nowStr + " red=" + red + " feast " + f0 + "->" + st.Feast);
+        }
+    }
+
+    /// <summary>回镰油（Common，3.3.105）：幼年形态获得 25 点收割；红神形态改为获得 5 点自助餐（不触发收获发放）。</summary>
+    public sealed class ReapOil : ZhijiPotion
+    {
+        public override string IconName => "potion_reap_oil";
+        public override PotionRarity Rarity => PotionRarity.Common;
+        public override PotionUsage Usage => PotionUsage.CombatOnly;
+        public override TargetType TargetType => TargetType.AnyPlayer;
+
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[]
+        {
+            new DynamicVar("Reap", 25m),
+            new DynamicVar("Feast", 5m)
+        };
+
+        protected override Task OnUse(PlayerChoiceContext choiceContext, Creature target)
+        {
+            int reap = Var("Reap", 25);
+            int feast = Var("Feast", 5);
+            var pl = TargetPlayer(target);
+            if (pl == null) { ZLog.W("potion reap no player"); return Task.CompletedTask; }
+            var st = ZhijiStore.Of(pl);
+            bool red = st.Form == ZhijiForm.RedGod;
+            int r0 = st.Reap, f0 = st.Feast;
+            if (red) st.AddFeast(feast);
+            else st.AddReap(reap);
+            try { ZhijiPowers.Sync(pl, choiceContext); } catch (Exception e) { ZLog.W("potion reap sync fail " + e.Message); }
+            ZLog.W("potion reap red=" + red + " reap " + r0 + "->" + st.Reap + " feast " + f0 + "->" + st.Feast);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>预判露（Uncommon，3.3.105）：获得 2 层【预判】（下一次受伤视为闪避成功并消耗 1 层）。</summary>
+    public sealed class ForetellDew : ZhijiPotion
+    {
+        public override string IconName => "potion_foretell_dew";
+        public override PotionRarity Rarity => PotionRarity.Uncommon;
+        public override PotionUsage Usage => PotionUsage.CombatOnly;
+        public override TargetType TargetType => TargetType.AnyPlayer;
+
+        protected override IEnumerable<DynamicVar> CanonicalVars => new DynamicVar[] { new DynamicVar("Amt", 2m) };
+
+        protected override async Task OnUse(PlayerChoiceContext choiceContext, Creature target)
+        {
+            int amt = Var("Amt", 2);
+            var pl = TargetPlayer(target);
+            if (pl == null || pl.Creature == null) { ZLog.W("potion foretell no player"); return; }
+            await PowerCmd.Apply<ForetellPower>(choiceContext, pl.Creature, amt, pl.Creature, null, false);
+            int now = 0;
+            try { now = pl.Creature.GetPowerAmount<ForetellPower>(); } catch { }
+            ZLog.W("potion foretell +" + amt + " now=" + now);
         }
     }
 }

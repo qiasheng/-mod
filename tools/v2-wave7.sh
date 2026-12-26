@@ -32,10 +32,10 @@ ROOT="${ZHIJI_ROOT:-/home/firefly/zhiji-project}"
 TESTENV="${ZHIJI_TESTENV:-/home/firefly/zhiji-testenv}"
 BASE="r35reg-profile"
 PREFIX="w7"
-# rarecap 需要 3.3.105 的 t:rarecap 探针；在 3.3.104 构建上默认不跑（--only rarecap 可单独试）。
+# 3.3.105 起 t:rarecap 探针已加入，rarecap 纳入默认。
 # stage 暴露 3.3.104 的 CrimsonStage 双触发 bug（EndOfTurnCleanup 每回合被引擎调用两次 → 自损 4 实际 8），
 # 待 3.3.106 修复后纳入默认；当前 --only stage 可复现（预期 php 139，实际 135）。
-ONLY="empty,sated,satedblock,debt,bloodsurge,carryreload"
+ONLY="empty,sated,satedblock,debt,bloodsurge,carryreload,rarecap"
 EVIDENCE=""
 KEEP=0
 

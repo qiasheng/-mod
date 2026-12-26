@@ -387,11 +387,14 @@ case "${1:-}" in
         run_case tips_dismember "tips:DISMEMBER" "tips DISMEMBER cards=1 withTips=1 entries=3 .*\[tip title=空放 text=.*\[tip title=攻防计数 text=.*\[tip title=血肉 text=" 30
         run_case tips_strength "tips:STRENGTH_OFFERING" "tips STRENGTH_OFFERING cards=1 withTips=1 entries=5 .*\[tip title=空放 text=.*\[tip title=搏动 text=.*\[tip title=自助餐 text=.*\[tip title=攻防计数 text=.*\[tip title=Strength text=" 30
         # 3.3.90（第 33 轮，O-72）：自有药水池 4 瓶——Loc/图标/池成员/选项/随机生成/游戏内标题；
+        # 3.3.105（第 47 轮）：补全收割/预判线，池 4→6（Common×3 / Uncommon×2 / Rare×1）。
         # 行为（发放+真实使用）在独立 V2 会话里覆盖，避免改变固定回归中的战斗状态。
-        run_case potion    "t:potion" "t:potion count=4 pool=4/4 loc=8/8 icons=4/4 outlines=4/4 options=4/4 gameTitle=4/4 poolIsZhiji=True roll=300/300 seen=4/4 err=0 rarities=Common:2,Rare:1,Uncommon:1" 60
+        run_case potion    "t:potion" "t:potion count=6 pool=6/6 loc=12/12 icons=6/6 outlines=6/6 options=6/6 gameTitle=6/6 poolIsZhiji=True roll=300/300 seen=6/6 err=0 rarities=Common:3,Rare:1,Uncommon:2" 60
         # 3.3.90：药水描述 {Pulse}/{Bleed}/... 必须由游戏 SmartFormat 代入（r34b 实测 tooltip 显示字面量
         # {Pulse}：LocTextPrefix 直接返回原文绕过了格式化；已对 potions 表放行原生 GetFormattedText）。
         run_case potionfmt "t:potion" "t:potion detail PULSE_DEW vars=\[Pulse\] text=\[获得 7 点【搏动】。\]" 60
+        run_case potionfmt_reap "t:potion" "t:potion detail REAP_OIL vars=\[Reap,Feast\] text=\[幼年形态：获得 25 点【收割】；红神形态：改为获得 5 点【自助餐】。\]" 60
+        run_case potionfmt_foretell "t:potion" "t:potion detail FORETELL_DEW vars=\[Amt\] text=\[获得 2 层【预判】。\]" 60
         # 3.3.98（A-P0 #1，第三批 A1/C3）：事件奖励的「下一场战斗开始时」饥饿/自助餐，
         # 由开战清零后注入（CarryHunger/CarryFeast + 初始遗物 SavedProperty 存档镜像）。
         # 在 hatchlate（会先拿失控之心）之前跑，避免失控自动召唤/自动出牌干扰资源账本。

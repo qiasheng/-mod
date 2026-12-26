@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.104");
+            ZLog.W("entry build 3.3.105");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3912,6 +3912,58 @@ namespace Zhiji
                                     + " unboundMissing=[" + string.Join(",", unboundMissing) + "]"
                                     + " asc=" + AscScale.Of(plR) + " inject=" + (!AscScale.NoInject(AscScale.Of(plR))));
                             }
+                        }
+                        else if (which == "rarecap" || which == "rarecap:unbound")
+                        {
+                            // 3.3.105（第 47 轮）：ApplyRareCap 的合成输入——自然 t:rare 500 次 cappedRolls 仍为 0
+                            // （CreateForReward 未出现 2 张稀有），这里直接构造“2 稀有 + 1 普通”的 3 选 1，
+                            // 验证第二张稀有被替换为 Uncommon、替换后仍只有 1 张稀有、且不引入未持有的召唤/失控牌。
+                            try
+                            {
+                                var rmRc = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                                var rsRc = rmRc != null ? rmRc.DebugOnlyGetState() : null;
+                                var plRc = rsRc != null && rsRc.Players != null && rsRc.Players.Count > 0 ? rsRc.Players[0] : null;
+                                if (plRc == null) ZLog.W("t:rarecap no player");
+                                else
+                                {
+                                    bool unboundRc = which.EndsWith(":unbound");
+                                    var raresRc = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
+                                    MegaCrit.Sts2.Core.Models.CardModel commonRc = null;
+                                    foreach (var cRc in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                                    {
+                                        if (cRc == null || !(cRc is ZhijiCard)) continue;
+                                        if (cRc.Rarity.ToString() == "Rare" && raresRc.Count < 2) raresRc.Add(cRc);
+                                        if (commonRc == null && cRc.Rarity.ToString() == "Common") commonRc = cRc;
+                                    }
+                                    if (raresRc.Count < 2 || commonRc == null)
+                                        ZLog.W("t:rarecap pool missing rares=" + raresRc.Count + " common=" + (commonRc != null));
+                                    else
+                                    {
+                                        var listRc = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult>
+                                        {
+                                            new MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult(raresRc[0]),
+                                            new MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult(raresRc[1]),
+                                            new MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult(commonRc)
+                                        };
+                                        int beforeRc = 0;
+                                        foreach (var rr in listRc) if (rr.Card != null && rr.Card.Rarity.ToString() == "Rare") beforeRc++;
+                                        int repRc = ApplyRareCap(listRc, plRc, "t:rarecap", unboundRc);
+                                        int afterRc = 0;
+                                        bool gatedRc = false;
+                                        var idsRc = new System.Collections.Generic.List<string>();
+                                        foreach (var rr in listRc)
+                                        {
+                                            if (rr.Card == null) continue;
+                                            if (rr.Card.Rarity.ToString() == "Rare") afterRc++;
+                                            if (!unboundRc && _summonOnlyCards.Contains(rr.Card.Id.Entry)) gatedRc = true;
+                                            idsRc.Add(rr.Card.Id.Entry);
+                                        }
+                                        ZLog.W("t:rarecap before=" + beforeRc + " after=" + afterRc + " replaced=" + repRc
+                                            + " unbound=" + unboundRc + " gated=" + gatedRc + " ids=[" + string.Join(",", idsRc) + "]");
+                                    }
+                                }
+                            }
+                            catch (Exception eRc) { ZLog.W("t:rarecap fail " + eRc.GetBaseException().Message); }
                         }
                         else if (which == "asc" || which.StartsWith("asc:"))
                         {
@@ -10050,6 +10102,10 @@ namespace Zhiji
                     {"vile_brew.description", "获得 {Vile} 层【卑贱之物】。"},
                     {"crimson_feast.title", "猩红圣餐"},
                     {"crimson_feast.description", "获得 {Strength} 层【力量】；若你处于红神形态，再获得 {Feast} 点【自助餐】。"},
+                    {"reap_oil.title", "回镰油"},
+                    {"reap_oil.description", "幼年形态：获得 {Reap} 点【收割】；红神形态：改为获得 {Feast} 点【自助餐】。"},
+                    {"foretell_dew.title", "预判露"},
+                    {"foretell_dew.description", "获得 {Amt} 层【预判】。"},
                 };
                 case "events": return new Dictionary<string, string>
                 {
