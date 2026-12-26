@@ -1265,3 +1265,42 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - 中/英文界面：本次设置界面在 `eng` UI 下中文显示正常；`zh_CN` 下 Mod Settings 页与选人页开关未复测（红队 P1 #6）。
 - 16:10/窄屏：选人页开关坐标 `(60,640)` 与 Jmc 设置页布局未复测（O-64）。
 - 音效：本轮无音效变化；`CharacterSelectSfx`/`CharacterTransitionSfx` 仍 ironclad（O-75）。
+
+
+## 41. 第 37 轮（3.3.94）：用户「角色动态优化」专题续——战斗动态三态「完整 / 精简 / 关闭」（Mod Settings 第二行 + 选人页第二开关 + HUD 提示；无美术文件改动）
+
+**范围**：承 3.3.93 变身演出三态，把攻击/防御/闪避/受击/待机/收割分镜/骰子/浮字统一接入「角色动态：完整 / 精简 / 关闭」三态（默认完整保持现状）。改 `src/State.cs`、`src/SettingsBridge.cs`、`src/CharPatches.cs`、`src/Visuals.cs`、`src/ModEntry.cs`。**未改任何美术文件**：`pkg/zhiji/art` 仍 310 个，无新增/覆盖/删除/重命名/备份；无新纹理、无新音效。精简/关闭只改播放方式（缩短/跳过/暂停/静止），复用既有帧，不替换图片。
+
+### 41.1 改动清单
+
+| 项目 | 改动 | 验证/证据 |
+|---|---|---|
+| 美术文件（art 310） | **无改动** | `AUDIT ART files=310 ... baseOwn=106 upOwn=106 baseMissing=0 upMissing=0`；`git status` 无 art 变更（art 本来就不入库） |
+| 选人页「角色动态」开关（新增，Root 层 `60,704`，240×52） | 文案「角色动态：完整 / 精简 / 关闭」，左键循环 完整→精简→关闭→完整；tooltip「左键切换：完整 → 精简 → 关闭；也可在 设置 → 模组设置 中修改（立即生效）」；与 Jmc 设置、`t:motion` 双向同步（`RefreshAnimToggle` 同时刷新两个按钮）；位于原「变身演出」按钮（60,640）正下方，1920×1080 下不遮挡立绘/按钮 | `r38a`：`19-zhiji-selected.png`（两按钮：变身演出：开 / 角色动态：关闭）、`20-motion-full.png`、`21-motion-reduced.png`、`22-motion-off.png`；`r38c`：`01-charselect-two-toggles.png`、`02-motion-reduced.png`、`03-motion-off.png`（无加载器） |
+| HUD 第二行提示（非完整时） | 完整不显示（HUD 与 3.3.93 完全相同）；精简追加「角色动态 精简」、关闭追加「角色动态 关闭」；在第二行末尾（闪避之后），签名缓存含 `motionCode` | `r38b`：`01-hud-reduced.png`（「… 闪避 15%    角色动态 精简」）、`03-hud-off.png`（「… 角色动态 关闭」）、`10-restart-hud-reduced.png`（重启后） |
+| JmcModLib Mod Settings 第二行（非美术资源） | 同组「吱咿 Zhiji」注册 `角色动态` 下拉（完整/精简/关闭，键 `吱咿 Zhiji.zhiji_motion_mode`）；Mod Settings 页显示 `吱咿 Zhiji v3.3.94` 与两行下拉 | `r38a`：`03-mod-settings.png`（变身演出 [开] + 角色动态 [完整]）、`07-motion-dropdown-open-scrolled.png`、`14-picked-off.png`（选中关闭后字段显示「关闭」）；Jmc 配置两键落盘 |
+| 动态表现（复用既有帧） | 精简：动作 0.20s、跳过 Lunge/闪白/震屏/缩放、待机暂停、收割只留短斩击、骰子短滚动、浮字静止；关闭：不播动作/待机暂停/跳过收割分镜/骰子直接显示最终点数/浮字静止 | `r38b` 日志：`anim attack motion=reduced secs=0.20 lunge=False` / `anim attack skipped motion=off`、`harvest cine reduced ...` / `harvest cine skipped motion=off`、`dice ui mode=reduced value=4` / `dice ui mode=off static value=11`；待机差分见下 |
+| 待机静态帧 | 精简/关闭：`ApplyIdleMotion` 对 `_overlay`、`_sprite`、场景立绘 `Pause()` 在当前帧；完整 `Play("default")` 恢复；不新增/替换任何图片 | `r38b` 150×220 tight crop、1.6s 间隔：完整 1451.43 px 变化、精简 19.61 px、关闭 43.50 px（`04..09-idle-*.png`/`.tight.png`） |
+| 无 JmcModLib 回退 | 选人页第二开关 + `t:motion`；无美术变化；启动日志 `fallback: char-select toggle + t:anim/t:motion` | `r38c`（`--no-loader`）：`bridge=none registered=False motionKey=-`；选人页两按钮、点两次 → 精简/关闭、prefs 落盘 |
+| 音效 | 无改动（本轮不涉及音效资源） | — |
+
+### 41.2 JmcModLib 下拉弹窗观察（O-82 更新，非本 mod 逻辑）
+
+- 3.3.94 新增的第二行「角色动态」位于页面靠下时，弹窗同样只露约 1 行（`r38a-04-motion-dropdown-open.png`）；先把设置页用滚轮上滚（`r38a-06-scrolled.png`）可把该行移到中上部。
+- 在 r38a 中：弹窗内滚轮、`↓`、`Enter` 均未改变显示（`07/08/09/10` 截图哈希相同）；**拖动弹窗右侧滚动条**可滚到末项（`r38a-12-scrollbar-drag.png` → 重开后 `13-dropdown-open2.png` 显示「关闭」→ `14-picked-off.png` 选中成功，prefs 与 Jmc 配置写入「关闭」）。
+- 结论：这是 JmcModLib 1.10.0 的弹窗布局/焦点问题，不改第三方代码；选人页「角色动态」按钮始终是可靠入口，设置页也可通过折叠其它分区/滚动页面/拖弹窗滚动条完成选择。后续若升级 JmcModLib 再复测。
+
+### 41.3 截图与证据（GPU 无头 1920×1080，真实鼠标；`evidence/` 在 `/home/firefly/zhiji-testenv-gpu/evidence/`）
+
+| 目录/文件 | 内容 |
+|---|---|
+| `r38a-3.3.94-motion-ui/` | `03-mod-settings.png`（两行下拉）、`04-motion-dropdown-open.png`、`06-scrolled.png`、`07..13-*.png`（弹窗滚动/拖滚动条）、`14-picked-off.png`（选中关闭）、`19-zhiji-selected.png`（双开关）、`20/21/22-motion-*.png`（完整/精简/关闭）、`game.log`/`zhiji_log.txt`/`zhiji_prefs.json`/`jmc-zhiji-config.json` |
+| `r38b-3.3.94-combat/` | `01-hud-reduced.png`、`03-hud-off.png`、`10-restart-hud-reduced.png`（HUD 提示）；`04..09-idle-*.png`（待机差分）；`perf-full.txt`/`perf-off.txt`/`mem-full.txt`/`mem-off.txt`、`fps-full.raw.txt`/`fps-off2.raw.txt`；`game.log`/`game-restart.log`/`zhiji_prefs*.json`/`jmc-zhiji-config*.json` |
+| `r38c-3.3.94-noloader/` | `01-charselect-two-toggles.png`（无加载器双开关）、`02-motion-reduced.png`、`03-motion-off.png`、日志与 prefs |
+
+### 41.4 仍开放
+
+- `zh_CN` 与 16:10/窄屏：Mod Settings 两行下拉、选人页第二个开关（`60,704`）坐标未复测（O-64 / 红队 P1 #6）。
+- O-82：JmcModLib 1.10.0 弹窗约 1 行可视；`↓`/滚轮在本轮 r38a 未生效，拖弹窗滚动条可行；升级 JmcModLib 再复测。
+- 真实长局玩家对「精简/关闭」的偏好与疲劳感（无外部反馈样本）；`Popup` 静止仅代码 + V1，无 `t:fx:popup` 截图对照。
+- 音效：仍为原版/ironclad 资源（O-75）；本轮无音效改动。
