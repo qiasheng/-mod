@@ -18,6 +18,7 @@
 | 4 级血祭边界（hp=9/1） | **PASS**（9→8 cost=1；1 留 1 cost=0；不致死、不加搏动） | 见 §5 |
 | 真实新局 0/1/3/5 + 第三开关 + 读档 | **PASS 90/90**（冻结 3.3.109；软件 env 1920×1080 zhs 真实鼠标） | `a53c-3.3.109-newrun-final/` |
 | 发现 #2（UI 观察） | 选人页第三个开关 (60,768) **压住返回箭头**（返回箭头中心点击会命中「饥约」开关；见 §6.2） | 截图 `L5-01-charselect-toggle.png` 等 |
+| 慢宴(3级)×失控之心 | **实测**：正常牌组抽 5、慢宴不作用（无 `reddraw done`/`turn draw intercepted`/`-> 4`；手牌 4–5，4=15% 自动出牌）；与 lead 决策一致，无需改代码 | `a53unb-3.3.111/`、`a53unb2-3.3.111/`（§11） |
 | 读档语义（引擎反编译） | 机制说明**更正**（见 §2；行为无 bug） | `/tmp/sts2-decomp53` |
 
 **发现的问题**：
@@ -196,11 +197,18 @@ dll sha256 9dd77c63a5d7e9b69a3648ab8bc2d1a776f557929f98894e571c2d67da272622（V1
   - 3.3.111 为 BLOOD_RAGE 回落 A/B 只读评估（不落盘数值），不改饥约规则。
 - **结论**：Bug #1 在 3.3.110 修复、在 3.3.111 上经本复核独立确认；饥约 0–5 功能在 3.3.110/111 无回归。发现 #2（选人页开关压返回箭头）仍开放，建议 3.3.112 修。
 
-## 11. 补记：agent-52 交叉复核的 P2 与缺口（2026-12-27，未由本报告实测）
+## 11. 补记：agent-52 交叉复核的 P2 与缺口（2026-12-27；第 1 项已由本报告实测，其余登记/未测）
 
-> agent-52 只读复核（3.3.109 主树 `39cc540`，含反编译）确认无 P0/P1、Bug #1 修复正确；提出下列 P2/缺口，供 3.3.112 或后续 QA 处理（本报告未新增实测，仅登记）：
+> agent-52 只读复核（3.3.109 主树 `39cc540`，含反编译）确认无 P0/P1、Bug #1 修复正确；提出下列 P2/缺口，供 3.3.112 或后续 QA 处理。**2026-12-27 03:00+ 更新**：第 1 项已由 agent-53 实测（见下），其余仍为登记/未测：
 
-1. **慢宴（3 级）× 失控之心：文档自相矛盾、真实行为未测**——设计 §3.4 #6 写“失控之心（永久红神）3 级慢宴生效（红神回合抽牌 4）”，但 §2.3 又写失控走正常牌组抽牌“不受影响”；实现 `DrawInternalPrefix` 先判 `unboundDraw` 直接返回 true（正常 5 张），`AfterSetUpCombat` 才置 `Form=RedGod`。**建议补测**：`oldsave --add-relic UNBOUND_HEART`（或 `relic:unbound_heart`）+ `t:contract:apply:3` + 红神回合 `endturn`，看是否出现 `reddraw done: … -> 4`（预期不出现、抽 5）；再由 lead 定“改代码（慢宴对失控也 4）”或“改文档（失控不受慢宴影响）”。
+1. **慢宴（3 级）× 失控之心：已实测（agent-53，2026-12-27），lead 决策=保持正常牌组抽 5（慢宴不作用，只改文档+wave9 断言）**——设计 §3.4 #6 原写“失控之心 3 级慢宴生效（红神回合抽牌 4）”，与 §2.3（失控走正常牌组抽牌不受影响）矛盾；实现 `DrawInternalPrefix` 先判 `unboundDraw` 直接返回 true（引擎正常抽 5），`AfterSetUpCombat` 置 `Form=RedGod`。
+   - **实测（冻结 3.3.111 dll `24d4f19d`；`oldsave --add-relic UNBOUND_HEART` + `t:contract:apply:3`，run=3，`hasUnboundHeart=True`，`state form=RedGod`）**：两轮证据 `evidence/a53unb-3.3.111/`（首轮）与 `evidence/a53unb2-3.3.111/`（延长 settle）。
+     - turn1：`t:hand` = 5 张正常牌（ZHIJI_BRACE/FEED_GUEST/ZHIJI_STRIKE×2/PULSE_AID）。
+     - apply3 后 turn2：`unbound auto play DRIVE ok=True` → `playing card DRIVE` → `hand refresh cards=4` → `t:hand`=4 张（DEFEND×2/STRIKE/PULSE_AID）**即 5 抽 − 1 自动出牌**。
+     - turn3：turn 起点 `hand refresh cards=1`，sleep 20 后 `t:hand`=5 张（DRIVE/DEFEND×2/PULSE_AID/STRIKE），auto play 的 DRIVE 在 t:hand 之后才实际打出（异步）→ 仍 5 抽 − 1 自动出牌。
+     - 全程：`reddraw done`=**0**、`turn draw intercepted`=**0**、`reddraw done: … -> 4`=**0**；`unbound auto play` 每次 `ok=True`（15% 概率的自动出牌，异步；首轮 turn2 “4 张” 即此机制/抽牌时序，不是慢宴）。
+     - 引擎依据：`CombatManager.baseHandDrawCount=5`（`:5992`）；回合抽牌 `Hook.ModifyHandDraw(...,5m)`→`CardPileCmd.Draw(...,5,fromHandDraw:true)`；`unboundDraw` 直接 return true → 正常抽 5；慢宴 4 只在 `RedDrawAsync`（未走）。Bygone Effigy 只加 Slow/Strength，不减抽牌。
+   - **结论**：实现与 lead 决策一致，无需改代码；文档已改为“失控不受慢宴影响”；`tools/v2-wave10.sh` 新增 `--only unbound` 场景（断言 form=RedGod/hasUnboundHeart=True、无 reddraw/intercepted/->4、每回合手牌 ∈ {5,4（自动出牌 1 张）}；不采用“固定 4”以免与异步自动出牌冲突）。
 2. **Jmc 选未解锁级显示不一致（未测）**：Jmc 第三项固定 6 项；`unlocked=1` 时选“5 级 无归”→ `ApplyContract("jmc")` 钳到 1、prefs/选人页显示 1 级，但 Jmc 下拉在 `:211` 对 `jmc` 来源不回写，仍显示“5 级 无归”（下次非 jmc 修改/重启才自纠）。建议 3.3.112 真点选确认并修（Jmc 路径也 Push 回写实际值，或选项按 unlocked 禁用）。
 3. **文档过期**：设计 §7.2 `contract_midcombat_reload` 仍写“`contract enemy hp` 不出现第二次”，与 §13.5 D7（读档重建会再出现一组同值日志）矛盾；本报告 §2/§6 已按 D7 实测（再出现一组、N 同、HP 同、snapshot 仍 1、gold=75 不变）。请 agent-51 修 §7.2 措辞。
 4. **测试缺口（非 bug）**：`contract5_asc4`（asc4+lv5 药水 3→2→1，反编译顺序 `ApplyAscensionEffects` 先于 mod postfix，应正确，但无实测）；`contract1_gold_asc`（asc3+lv1 事件 90→67/饭馆 341→255，仅 V1 纯函数+asc0 V2）；`contract_nonzhiji`、`contract_enemy_after`（战中召唤不加成）、`contract_boss_phase`；真新局 lv2/lv4 未走（本报告 V3 为 0/1/3/5）；`tools/v2.sh` 固定 `settings` 断言不含 `contractKey/contractInstalled`；hp=9/1 边界已并入本报告 `wave10 bloodedge`（建议也纳入 wave9）。

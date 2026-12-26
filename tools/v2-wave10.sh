@@ -19,10 +19,14 @@
 #                中途改选（unlock:5 → select 4）不改当前局 run=2；再开战仍 lv=2（新敌 HP = ceil(base×1.08)）。
 #   bloodedge  4 级「血祭」边界：hp=9 → cost=1 → hp=8；normal 复位后再变身 hp=1 → cost=0（不留 0、不致死）；
 #                两次均确认 form=Normal 才发 CHILDHOOD_END、不出现 `+3 搏动`（pulse 保持 0）。
+#   unbound    3 级「慢宴」× 失控之心（oldsave --add-relic UNBOUND_HEART + apply:3）：按 lead 决策/引擎语义
+#                = 正常牌组抽 5（慢宴不作用）。断言：form=RedGod、hasUnboundHeart=True；
+#                全程 0 条 `reddraw done` / `turn draw intercepted` / `reddraw done: ... -> 4`；
+#                每回合手牌 ∈ {5, 4}（4 仅当 15% `unbound auto play` 异步打出 1 张；日志 hand refresh cards=4）。
 #
 # 用法（仓库根）：
 #   ZHIJI_TESTENV=/home/firefly/zhiji-testenv tools/v2-wave10.sh [--base r35reg-profile] [--prefix a53w10]
-#                       [--only prefs,oldsave,pet,bloodedge] [--evidence DIR] [--keep]
+#                       [--only prefs,oldsave,pet,bloodedge,unbound] [--evidence DIR] [--keep]
 # 退出码：0=全 PASS；1=有 FAIL/启动失败。
 set -uo pipefail
 
@@ -30,7 +34,7 @@ ROOT="${ZHIJI_ROOT:-/home/firefly/zhiji-project}"
 TESTENV="${ZHIJI_TESTENV:-/home/firefly/zhiji-testenv}"
 BASE="r35reg-profile"
 PREFIX="a53w10"
-ONLY="prefs,oldsave,pet,bloodedge"
+ONLY="prefs,oldsave,pet,bloodedge,unbound"
 EVIDENCE=""
 KEEP=0
 
@@ -170,6 +174,8 @@ php_of() { printf '%s\n' "$1" | grep -oE "php=[0-9]+/" | head -n 1 | cut -d= -f2
 hp_max() { printf '%s\n' "$1" | grep -oE "php=[0-9]+/[0-9]+" | head -n 1 | cut -d/ -f2; }
 osty_of() { printf '%s\n' "$1" | grep -oE "osty=[0-9]+/[0-9]+" | head -n 1 | cut -d= -f2; }
 count_re() { grep -cE -- "$2" "$(glog)" 2>/dev/null || true; }
+# 最近一次 t:hand 的牌数（注意 game.log 里先有 `t:hand start ...` 调度日志，最后一行才是牌表）
+hand_count() { grep -E '^\[zhiji\] t:hand ' "$(glog)" | tail -n 1 | sed -E 's/^.*t:hand //; s/\([^)]*\)//g' | wc -w; }
 
 # 校验最近 want 条 contract enemy hp：N == B + ceil(B*4*K/100)
 verify_enemy_boost() { # label want
@@ -346,6 +352,52 @@ scenario_bloodedge() {
     stop_sess "$label"
 }
 
+# ---------------------------------------------------------------- unbound ----
+# 3 级「慢宴」× 失控之心：按 lead 决策/引擎语义 = 正常牌组抽 5（慢宴不作用；unboundDraw 直接 return true）。
+# 实测（3.3.111，agent-53）：turn1 抽 5；apply3 后 turn2 抽 5（15% 自动出牌打出 1 张时手牌=4）；turn3 抽 5；
+# 全程 reddraw/intercepted/reddraw -> 4 均为 0。15% 自动出牌是异步的（`unbound auto play X ok=True` →
+# `playing card X` → `hand refresh cards=4`），所以手牌只断言 ∈ {4,5}，不断言固定 5。
+scenario_unbound() {
+    local label="unbound" h a base now i
+    S="${PREFIX}unb"; P="${PREFIX}-unb-profile"
+    record "== unbound（3 级慢宴 × 失控之心）session=$S profile=$P"
+    python3 "$ROOT/tools/oldsave.py" --testenv "$TESTENV" --base "$BASE" --name "$P" --force \
+        --remove-relic CRIMSON_CRADLE --remove-relic SATED_STOMACH --remove-relic SHADOW_CLOAK \
+        --remove-relic BLOOD_HOURGLASS --remove-relic BLACK_NAPKIN --remove-relic DINNER_BELL \
+        --remove-relic MEAT_ON_THE_BONE --add-relic UNBOUND_HEART >> "$REPORT" 2>&1
+    rm -f "$TESTENV/saves/$P/.local/share/SlayTheSpire2/zhiji_debug" \
+          "$TESTENV/saves/$P/.local/share/SlayTheSpire2/zhiji_hpmult" \
+          "$TESTENV/saves/$P/.local/share/SlayTheSpire2/zhiji_prefs.json" \
+          "$TESTENV/saves/$P/.local/share/SlayTheSpire2/zhiji_cmd"
+    start_sess "$label" || { stop_sess "$label"; return; }
+    enter_combat "$label" || { stop_sess "$label"; return; }
+    sleep 8
+    case_cmd "$label red form" "state" "state form=RedGod" 30
+    case_cmd "$label heart" "t:runflags" "hasUnboundHeart=True" 30
+    case_cmd "$label hand1" "t:hand" "t:hand " 30 || { stop_sess "$label"; return; }
+    sleep 2
+    h=$(hand_count); record "  turn1 hand_count=$h"
+    if [ "$h" -eq 5 ] || [ "$h" -eq 4 ]; then pass "$label turn1 hand in {4,5} (normal draw 5; 4=autoplay)"; else fail "$label turn1 hand_count=$h (want 4|5)"; fi
+    case_cmd "$label unlock3" "t:contract:unlock:3" "t:contract unlock unlocked=3" 30
+    case_cmd "$label select3" "t:contract:3" "t:contract select=3" 30
+    case_cmd "$label apply3" "t:contract:apply:3" "t:contract applied level=3" 30 || { stop_sess "$label"; return; }
+    case_cmd "$label run3" "t:contract" "run=3" 30
+    base=$(count_re "$label" 'turn start sync')
+    case_cmd "$label endturn" "endturn" "debug endturn" 30 || { stop_sess "$label"; return; }
+    now=$base; for i in $(seq 1 75); do now=$(count_re "$label" 'turn start sync'); [ "$now" -gt "$base" ] && break; sleep 2; done
+    record "  turn2 started sync=$now (base=$base)"
+    sleep 20
+    case_cmd "$label hand2" "t:hand" "t:hand " 30 || { stop_sess "$label"; return; }
+    sleep 2
+    h=$(hand_count); a=$(count_re "$label" 'unbound auto play .* ok=True')
+    record "  turn2 hand_count=$h autoplay_ok(cumulative)=$a"
+    if [ "$h" -eq 5 ] || [ "$h" -eq 4 ]; then pass "$label turn2 hand in {4,5} (normal draw 5; 4=autoplay played 1)"; else fail "$label turn2 hand_count=$h (want 4|5; autoplay_ok=$a)"; fi
+    check_eq "$label no reddraw done" "$(count_re "$label" 'reddraw done')" "0"
+    check_eq "$label no turn draw intercepted" "$(count_re "$label" 'turn draw intercepted')" "0"
+    check_eq "$label no reddraw -> 4" "$(count_re "$label" 'reddraw done: before=[0-9]+ -> 4')" "0"
+    stop_sess "$label"
+}
+
 want() { printf '%s' ",$ONLY," | grep -qF ",$1,"; }
 
 record "wave10 prefix=$PREFIX base=$BASE only=$ONLY env=$TESTENV start=$STAMP"
@@ -353,6 +405,7 @@ if want prefs; then scenario_prefs; fi
 if want oldsave; then scenario_oldsave; fi
 if want pet; then scenario_pet; fi
 if want bloodedge; then scenario_bloodedge; fi
+if want unbound; then scenario_unbound; fi
 
 record "wave10 RESULT: $( [ "$FAIL" = "0" ] && echo PASS || echo FAIL ) checks=$CHECKS fail=$FAIL evidence=$EVIDENCE"
 exit "$FAIL"
