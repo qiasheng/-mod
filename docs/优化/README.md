@@ -146,9 +146,13 @@
   改美术前先备份原文件到仓库外（已有基线：`/home/firefly/zhiji-art-backup/20261224/art/`）；
   **美术资源仍不提交到 git、不推送 GitHub**（既有版权政策），仓库仍只提交源码与文档/日志。
   新增美术须自有/获得许可，并在 `docs/优化/美术UI.md` 记录来源、许可与修改范围。
-- **验证**：实机与 UI/贴图检查继续使用 `/home/firefly/zhiji-testenv` 隔离容器（`--force-steam=off`）；
-  每轮测试结束必须关闭容器；不得碰主机 Steam、桌面、真实存档和真实 mods。无头截图用于 UI/美术对比，
-  截图/日志的本地路径记入文档，不把大图提交进仓库。
+- **验证（2026-12-26 起）**：实机与 UI/贴图检查**优先使用 GPU 隔离环境** `/home/firefly/zhiji-testenv-gpu`
+  （rootless podman + Weston headless + Xwayland + `/dev/dri/renderD128`，实测 radeonsi 60fps；CLI 与原环境兼容）。
+  测试命令前设 `export ZHIJI_TESTENV=/home/firefly/zhiji-testenv-gpu`；软件环境 `/home/firefly/zhiji-testenv`
+  保留为回退（GPU 不可用/被主机任务占用/需要装环境）。**无 vGPU、共享 GPU**：同一时间只跑一个 GPU 会话，
+  默认 60fps/低干扰，长测可用 `bin/start.sh --fps 30`；禁止并发第二个 GPU 会话、不访问 `/dev/dri/card1`、
+  不碰主机桌面/Steam/真实存档/真实 mods。测试结束必须关闭容器；证据/截图写 GPU 环境 evidence/shots 并在文档记路径，
+  不把大图提交进仓库。详见 `/home/firefly/zhiji-testenv-gpu/README.md`。
 - **停止条件**：只允许在 **5 天期限到达、API 额度/服务不可用（重试仍失败）、或用户明确叫停** 时停止。
   **不得因为“已完成”而停止**；每轮报告一律使用 `continue` + `nextSteps`（即使当下没有明显缺陷，
   也要做一轮新审计/创意优化：内容、平衡、构筑、文案、UI、贴图、性能、旧档兼容、代码质量任选）。
