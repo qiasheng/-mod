@@ -197,6 +197,8 @@ namespace Zhiji
         static Godot.CanvasLayer _animToggleLayer;
         static Godot.Button _animToggleBtn;
         static Godot.Button _motionToggleBtn;
+        // 3.3.109：第三个开关「饥约」（0=关；1–5 级，只循环已解锁级），与 Jmc 第三项、t:contract 共用。
+        static Godot.Button _contractToggleBtn;
 
         /// <summary>供设置桥/调试命令同步按钮文案（不创建按钮）。</summary>
         public static void RefreshAnimToggle()
@@ -208,6 +210,8 @@ namespace Zhiji
                     _animToggleBtn.Text = "变身演出：" + ZhijiSettingsBridge.LabelOf(ZhijiPrefs.AnimMode);
                 if (_motionToggleBtn != null && Godot.GodotObject.IsInstanceValid(_motionToggleBtn))
                     _motionToggleBtn.Text = "角色动态：" + ZhijiSettingsBridge.MotionLabelOf(ZhijiPrefs.MotionMode);
+                if (_contractToggleBtn != null && Godot.GodotObject.IsInstanceValid(_contractToggleBtn))
+                    _contractToggleBtn.Text = "饥约：" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel);
             }
             catch { }
         }
@@ -291,6 +295,35 @@ namespace Zhiji
                     catch { }
                 };
                 ZLog.W("motion toggle created (root layer)");
+
+                // 3.3.109：第三开关「饥约」（0=关 → 1 级薄餐 → … → 已解锁最高级 → 关），与 Jmc「饥约」下拉同步。
+                var cbtn = new Godot.Button();
+                cbtn.Name = "ZhijiContractToggle";
+                cbtn.Text = "饥约：" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel);
+                cbtn.Position = new Vector2(60, 768);
+                cbtn.Size = new Vector2(240, 52);
+                try { cbtn.TooltipText = "左键切换：关 → 1 级薄餐 → 2 级饥肠 → 3 级慢宴 → 4 级血祭 → 5 级无归（逐级叠加；每级另使开战在场敌人最大生命 +4%；通关 N 级解锁 N+1，1 级默认开放）；也可在 设置 → 模组设置 中修改（下一局生效）"; } catch { }
+                _animToggleLayer.AddChild(cbtn);
+                _contractToggleBtn = cbtn;
+                var cRef = cbtn;
+                cbtn.Pressed += () =>
+                {
+                    try
+                    {
+                        ZhijiPrefs.Load();
+                        int unlocked = ZhijiPrefs.ContractUnlocked;
+                        if (unlocked < 1) unlocked = 1;
+                        if (unlocked > ZhijiContract.MaxLevel) unlocked = ZhijiContract.MaxLevel;
+                        int cur = ZhijiPrefs.ContractLevel;
+                        int next = cur >= unlocked ? 0 : cur + 1;
+                        ZhijiSettingsBridge.ApplyContract(next, "charselect");
+                        if (Godot.GodotObject.IsInstanceValid(cRef))
+                            cRef.Text = "饥约：" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel);
+                        ZLog.W("contract toggle clicked level=" + ZhijiPrefs.ContractLevel + " unlocked=" + ZhijiPrefs.ContractUnlocked);
+                    }
+                    catch { }
+                };
+                ZLog.W("contract toggle created (root layer)");
             }
             catch (Exception e) { ZLog.W("ensure anim toggle fail " + e.Message); }
         }

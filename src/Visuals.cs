@@ -1380,9 +1380,9 @@ namespace Zhiji
                     // 寿衣/回落/归还手牌期间不会自伤，也不显示预告。
                     if (z.Form == ZhijiForm.Normal && z.Hunger > 0 && !z.GoldShroud && !z.PendingRevert && !z.Restoring)
                     {
-                        double selfK = 0.06;
+                        // 3.3.109：饥约 2 级 7%，与真实结算/预览共用 ZhijiContract.SelfK。
                         bool hasPet = pl.Osty != null && !pl.Osty.IsDead && pl.Osty.CurrentHp > 0;
-                        if (hasPet) selfK *= 0.5;
+                        double selfK = ZhijiContract.SelfK(ZhijiContract.LevelOf(pl), hasPet);
                         int maxHpLoss = (int)pl.Creature.MaxHp;
                         int lossPreview = (int)System.Math.Ceiling(maxHpLoss * (z.Hunger / 100.0) * selfK);
                         int lossCap = (int)System.Math.Ceiling(maxHpLoss * 0.08);

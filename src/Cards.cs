@@ -911,6 +911,9 @@ namespace Zhiji
         {
             if (St.Hunger < 100) { ZLog.W("childhood end: hunger=" + St.Hunger + " <100, refused"); return Task.CompletedTask; }
             St.Evolve(Owner);
+            // 3.3.109 饥约 4 级「血祭」：每次「童年的终结」变身失去当前生命 10%（向上取整、至少留 1；
+            // 不触发闪避/替身/预判/受击 +3 搏动/饱食之胃；孵化签约不经此牌，不触发）。
+            ZhijiContract.ApplyBloodRite(Owner);
 
             var state = (CombatState)Owner.Creature.CombatState;
             var hand = CardPile.Get(PileType.Hand, Owner).Cards.ToList();

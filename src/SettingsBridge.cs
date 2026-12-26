@@ -20,18 +20,25 @@ namespace Zhiji
         public const string Description = "变身与回落演出的播放方式：开=原速完整演出（每局首次全屏，其余就地），2 倍速=两倍速播放，关=完全跳过。修改立即生效并存盘。";
         public const string MotionDisplayName = "角色动态";
         public const string MotionDescription = "战斗内攻击/防御/闪避/受击/待机/收割分镜/骰子/浮字的动态效果：完整=保持现状；精简=动作缩短到 0.20 秒并跳过冲刺与闪白、待机静止、收割只留短斩击、骰子短滚动；关闭=跳过动作与分镜（伤害、点数与浮字照常）。修改立即生效并存盘。";
+        // 3.3.109：第三项「饥约」——吱咿专属难度契约 0–5 级（叠在原生晋升上，下一局生效）。
+        public const string ContractStorageKey = "zhiji_contract_level";
+        public const string ContractDisplayName = "饥约";
+        public const string ContractDescription = "吱咿专属难度契约（叠在原生晋升上；下一局开局生效，同一局内不变）：1 薄餐（开局 75 金、自建事件/换牌金币 ×0.75）；2 饥肠（饥饿自伤 7%、变身转化与遗物赠餐减半）；3 慢宴（红神每回合抽牌 4）；4 血祭（变身失去 10% 当前生命、回落治疗减半）；5 无归（药水栏 −1、回落不再回血）。每级另使开战在场敌人最大生命 +4%。通关 N 级解锁 N+1（1 级默认开放）。";
         // 3.3.103（C14）：玩家可见文案统一写「2 倍速」而不是「2x」；ModeFromLabel 仍兼容旧的 "2x" 配置值。
         public static readonly string[] Options = { "开", "2 倍速", "关" };
         public static readonly string[] MotionOptions = { "完整", "精简", "关闭" };
+        public static readonly string[] ContractOptions = { "关", "1 级 薄餐", "2 级 饥肠", "3 级 慢宴", "4 级 血祭", "5 级 无归" };
 
         public static bool Installed { get; private set; }
         public static bool AnimInstalled { get; private set; }
         public static bool MotionInstalled { get; private set; }
+        public static bool ContractInstalled { get; private set; }
         public static string Backend { get; private set; } = "none";
         public static string LastError { get; private set; } = "";
         public static int Attempts { get; private set; }
         public static string RuntimeKey { get; private set; } = "";
         public static string MotionRuntimeKey { get; private set; } = "";
+        public static string ContractRuntimeKey { get; private set; } = "";
         static bool _installing;   // 注册期间 JmcModLib 会把已存配置同步进 setter：此时不让旧配置覆盖本地 prefs
 
         public static string LabelOf(int mode) { return mode >= 2 ? "2 倍速" : (mode <= 0 ? "关" : "开"); }
@@ -57,6 +64,30 @@ namespace Zhiji
             return 0;
         }
 
+        /// <summary>3.3.109：饥约标签（与 ZhijiContract.Names / 选人页第三开关一致）。</summary>
+        public static string ContractLabelOf(int level) { return ZhijiContract.LabelOf(level); }
+
+        /// <summary>3.3.109：从 Jmc 下拉标签还原 0–5（"关"/0 → 0；"N 级 …" 或 "N" → N；未知 → 0）。</summary>
+        public static int ContractModeFromLabel(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return ZhijiPrefs.ContractLevel;
+            var s = label.Trim();
+            if (s.Length == 0) return ZhijiPrefs.ContractLevel;
+            for (int i = 0; i < ContractOptions.Length; i++)
+                if (string.Equals(s, ContractOptions[i], StringComparison.OrdinalIgnoreCase)) return i;
+            var low = s.ToLowerInvariant();
+            if (low == "关" || low == "off" || low == "none" || low == "0") return 0;
+            if (low == "开" || low == "on") return 1;
+            int v;
+            if (int.TryParse(low, out v)) return ZhijiContract.Clamp(v);
+            if (low.StartsWith("1")) return 1;
+            if (low.StartsWith("2")) return 2;
+            if (low.StartsWith("3")) return 3;
+            if (low.StartsWith("4")) return 4;
+            if (low.StartsWith("5")) return 5;
+            return 0;
+        }
+
         /// <summary>状态行（t:anim:status / 启动日志用）。</summary>
         public static string StatusLine()
         {
@@ -65,6 +96,8 @@ namespace Zhiji
                 + " motionKey=" + (MotionInstalled && MotionRuntimeKey.Length > 0 ? MotionRuntimeKey : "-")
                 + " attempts=" + Attempts
                 + " animInstalled=" + AnimInstalled + " motionInstalled=" + MotionInstalled
+                + " contractKey=" + (ContractInstalled && ContractRuntimeKey.Length > 0 ? ContractRuntimeKey : "-")
+                + " contractInstalled=" + ContractInstalled
                 + (LastError.Length > 0 ? " err=" + LastError : "");
         }
 
@@ -110,6 +143,16 @@ namespace Zhiji
             ApplyMotionMode(MotionModeFromLabel(label), "jmc");
         }
 
+        static void ApplyFromJmcContract(string label)
+        {
+            if (_installing)
+            {
+                ZLog.W("settings jmc stored contract label=" + label + " ignored (prefs authoritative local contract=" + ZhijiPrefs.ContractLevel + ")");
+                return;
+            }
+            ApplyContract(ContractModeFromLabel(label), "jmc");
+        }
+
         /// <summary>统一入口：改变身演出三态 → 存盘 → 刷新选人页按钮 → 回写 JmcModLib（若来自其它入口）。</summary>
         public static void ApplyMode(int mode, string source)
         {
@@ -145,6 +188,50 @@ namespace Zhiji
                 if (source != "jmc") PushMotionToJmc();
             }
             catch (Exception e) { ZLog.W("apply motion mode fail " + e.Message); }
+        }
+
+        /// <summary>3.3.109：统一入口：改饥约等级（钳制到已解锁）→ 存盘 → 刷新选人页开关 → 回写 JmcModLib。下一局生效。</summary>
+        public static void ApplyContract(int level, string source)
+        {
+            try
+            {
+                ZhijiPrefs.Load();
+                int maxLv = ZhijiPrefs.ContractUnlocked;
+                if (maxLv < 1) maxLv = 1;
+                if (maxLv > ZhijiContract.MaxLevel) maxLv = ZhijiContract.MaxLevel;
+                int want = ZhijiContract.Clamp(level);
+                bool clamped = false;
+                if (want > maxLv) { want = maxLv; clamped = true; }
+                int old = ZhijiPrefs.ContractLevel;
+                ZhijiPrefs.ContractLevel = want;
+                ZhijiPrefs.Save();
+                ZLog.W("contract level=" + ZhijiPrefs.ContractLevel + " (" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel) + ") source=" + source
+                    + (old != want ? " changed-from=" + old : " unchanged") + (clamped ? " clamped-to-unlocked=" + maxLv : ""));
+                try { CharPatches.RefreshAnimToggle(); } catch { }
+                if (source != "jmc") PushContractToJmc();
+            }
+            catch (Exception e) { ZLog.W("apply contract fail " + e.Message); }
+        }
+
+        /// <summary>3.3.109：把当前饥约等级回写到 JmcModLib 配置项。</summary>
+        public static void PushContractToJmc()
+        {
+            if (!ContractInstalled || ContractRuntimeKey.Length == 0) return;
+            try
+            {
+                var asm = FindRuntime();
+                if (asm == null) return;
+                var cm = asm.GetType("JmcModLib.Config.ConfigManager");
+                if (cm == null) return;
+                var set = cm.GetMethod("SetValue", BindingFlags.Public | BindingFlags.Static);
+                if (set == null) return;
+                var label = ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel);
+                object ok;
+                try { ok = set.Invoke(null, new object[] { ContractRuntimeKey, label, typeof(ZhijiSettingsBridge).Assembly }); }
+                catch { ok = set.Invoke(null, new object[] { ContractRuntimeKey, label, null }); }
+                ZLog.W("settings push jmc contract label=" + label + " ok=" + ok);
+            }
+            catch (Exception e) { ZLog.W("settings push jmc contract fail " + e.Message); }
         }
 
         /// <summary>把当前变身演出三态回写到 JmcModLib 配置项（设置界面会显示新值）。</summary>
@@ -247,7 +334,7 @@ namespace Zhiji
                 }
                 Backend = "JmcModLib";
                 LastError = "";
-                string errA = "", errM = "";
+                string errA = "", errM = "", errC = "";
                 _installing = true;
                 try
                 {
@@ -267,24 +354,38 @@ namespace Zhiji
                         if (kM.Length > 0) { MotionRuntimeKey = kM; MotionInstalled = true; }
                         else if (errM.Length == 0) errM = "motion RegisterConfig returned empty key";
                     }
+                    if (!ContractInstalled)
+                    {
+                        Func<string> getC = () => { try { ZhijiPrefs.Load(); } catch { } return ContractLabelOf(ZhijiPrefs.ContractLevel); };
+                        string kC = RegisterDropdown(reg, uiType, ContractDisplayName, ContractDescription, ContractStorageKey, ContractOptions,
+                            getC, ApplyFromJmcContract, v => { try { ZLog.W("settings jmc changed contract=" + v); } catch { } }, out errC);
+                        if (kC.Length > 0) { ContractRuntimeKey = kC; ContractInstalled = true; }
+                        else if (errC.Length == 0) errC = "contract RegisterConfig returned empty key";
+                    }
                 }
                 finally { _installing = false; }
                 if (errA.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "anim: " + errA;
                 if (errM.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "motion: " + errM;
+                if (errC.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "contract: " + errC;
+                // 3.3.109：Installed 保持旧语义（anim && motion），第三项单独用 ContractInstalled 报告，
+                // 避免旧 V2（t:anim:status / settings 断言）与新 Jmc 版本差异互相影响。
                 Installed = AnimInstalled && MotionInstalled;
                 // 本地 prefs 为准：把当前值写回 JmcModLib 配置（设置界面立刻显示正确值）。
                 if (AnimInstalled) PushToJmc();
                 if (MotionInstalled) PushMotionToJmc();
+                if (ContractInstalled) PushContractToJmc();
                 if (Installed)
                 {
                     ZLog.W("settings bridge installed key=" + RuntimeKey + " options=" + string.Join("/", Options)
                         + " motionKey=" + MotionRuntimeKey + " motionOptions=" + string.Join("/", MotionOptions)
+                        + " contractKey=" + ContractRuntimeKey + " contractOptions=" + string.Join("/", ContractOptions)
                         + " backend=" + Backend);
                     return true;
                 }
-                ZLog.W("settings bridge partial anim=" + AnimInstalled + " motion=" + MotionInstalled
+                ZLog.W("settings bridge partial anim=" + AnimInstalled + " motion=" + MotionInstalled + " contract=" + ContractInstalled
                     + " animKey=" + (RuntimeKey.Length > 0 ? RuntimeKey : "-")
                     + " motionKey=" + (MotionRuntimeKey.Length > 0 ? MotionRuntimeKey : "-")
+                    + " contractKey=" + (ContractRuntimeKey.Length > 0 ? ContractRuntimeKey : "-")
                     + (LastError.Length > 0 ? " err=" + LastError : ""));
                 return false;
             }

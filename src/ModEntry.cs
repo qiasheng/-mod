@@ -241,9 +241,9 @@ namespace Zhiji
                 if (st.Form == ZhijiForm.Normal && !st.GoldShroud && !st.PendingRevert && !st.Restoring && st.Hunger > 0)
                 {
                     int maxHp = (int)player.Creature.MaxHp;
-                    double selfK = 0.06;   // 3.3.19：0.10 -> 0.06，减轻"必须对爆"的压力
+                    // 3.3.109：饥约 2 级「饥肠」6%→7%（有血肉仍减半）；与预览/调试共用 ZhijiContract.SelfK。
                     bool hasPet = player.Osty != null && !player.Osty.IsDead && player.Osty.CurrentHp > 0;
-                    if (hasPet) selfK *= 0.5;   // 有召唤物在场再减半：奖励召唤流派
+                    double selfK = ZhijiContract.SelfK(ZhijiContract.LevelOf(player), hasPet);
                     int loss = (int)System.Math.Ceiling(maxHp * (st.Hunger / 100.0) * selfK);
                     // 3.3.20（U9）：封顶，避免"拖长战局被自损暴毙"的设计漏洞
                     int capLoss = (int)System.Math.Ceiling(maxHp * 0.08);
@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.108");
+            ZLog.W("entry build 3.3.109");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -879,6 +879,10 @@ namespace Zhiji
             _hookFailNames.Clear();
             var harmony = new Harmony("zhiji");
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "SetUpNewSingleplayer", "RunSetUpPostfix");
+            // 3.3.109（饥约）：开战在场敌人 +4%/级（CombatState.CreateCreature；读档不重建、战中召唤不加）；
+            // 通关解锁 N+1（RunManager.OnEnded 唯一收口）。二者都计入 hooks ok/fail。
+            TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Combat.CombatState", "CreateCreature", "CombatCreateCreaturePostfix");
+            TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "OnEnded", "ContractRunEndedPostfix");
             TryPatch(harmony, "MegaCrit.Sts2.Core.Combat.CombatManager", "SetUpCombat", "AfterSetUpCombat");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Combat.CombatManager", "SetUpCombat", "BeforeSetUpCombat");
             TryPatch(harmony, "MegaCrit.Sts2.Core.Entities.Players.PlayerCombatState", "ResetEnergy", "AfterResetEnergy");
@@ -1620,7 +1624,8 @@ namespace Zhiji
                 if (fromHandDraw)
                 {
                     ZLog.W("red form: turn draw intercepted");
-                    __result = RedDrawAsync(player, 5);   // 引擎会 await 这个 Task，时序天然正确
+                    // 3.3.109 饥约 3 级「慢宴」：红神每回合抽牌 5→4（额外抽牌 AddRedCards 与变身手牌不变）。
+                    __result = RedDrawAsync(player, ZhijiContract.RedHandDraw(ZhijiContract.LevelOf(player)));
                     return false;
                 }
                 else
@@ -2762,7 +2767,7 @@ namespace Zhiji
                     catch (Exception ePL) { ZLog.W("t:preloadzhiji fail " + ePL.GetBaseException().Message); }
                 }
                 // 3.3.94：t:motion:* / t:fx:* 由后面的专用块处理，不走通用 t: 分派（否则会多输出一条 "t: unknown motion:1"）。
-                if (cmd && cmdText.StartsWith("t:") && !cmdText.StartsWith("t:motion") && !cmdText.StartsWith("t:fx"))
+                if (cmd && cmdText.StartsWith("t:") && !cmdText.StartsWith("t:motion") && !cmdText.StartsWith("t:fx") && !cmdText.StartsWith("t:contract"))
                 {
                     try
                     {
@@ -5449,6 +5454,75 @@ namespace Zhiji
                     }
                     catch (Exception eEv2) { ZLog.W("t:evm fail " + eEv2.GetBaseException().Message); }
                 }
+                if (cmd && (cmdText == "t:contract" || cmdText.StartsWith("t:contract:")))
+                {
+                    // 3.3.109（饥约）测试台：t:contract / t:contract:<0-5> / t:contract:unlock:<0-5|reset>。
+                    // 只读写 ZhijiPrefs（跨局选择/解锁）；当前局快照在 FleshStilts.ZhijiContract，下局生效。
+                    try
+                    {
+                        ZhijiPrefs.Load();
+                        var plC = DebugPlayer();
+                        var argC = cmdText == "t:contract" ? "" : cmdText.Substring("t:contract:".Length).Trim().ToLowerInvariant();
+                        if (argC.Length == 0) { ZLog.W("t:contract " + ZhijiContract.StateLine(plC)); }
+                        else if (argC.StartsWith("apply:"))
+                        {
+                            // 测试台：在当前局模拟“新局快照”（写 FleshStilts.ZhijiContract + 1 级金币/5 级药水栏），
+                            // 让 V2 在既有进行中存档里逐级验证；真实新局路径由 RunSetUpPostfix 执行（V3 鼠标选级复验）。
+                            int al = 0; int.TryParse(argC.Substring(6).Trim(), out al);
+                            al = ZhijiContract.Clamp(al);
+                            if (plC == null) ZLog.W("t:contract apply no player");
+                            else
+                            {
+                                bool relicOkA = ZhijiContract.Snapshot(plC, al);
+                                int goldBeforeA = plC.Gold;
+                                if (ZhijiContract.ThinMeal(al) && plC.Gold > ZhijiContract.ThinMealGold) plC.Gold = ZhijiContract.ThinMealGold;
+                                int potBeforeA = plC.MaxPotionCount;
+                                int potTargetA = ZhijiContract.PotionSlotsAfter(al, potBeforeA);
+                                if (potTargetA < potBeforeA) plC.SubtractFromMaxPotionCount(potBeforeA - potTargetA);
+                                ZLog.W("t:contract applied level=" + al + " relic=" + (relicOkA ? "ok" : "MISSING")
+                                    + " gold=" + goldBeforeA + "->" + plC.Gold + " potionSlots=" + potBeforeA + "->" + plC.MaxPotionCount);
+                            }
+                        }
+                        else if (argC.StartsWith("unlock:"))
+                        {
+                            var uv = argC.Substring(7).Trim();
+                            if (uv == "reset")
+                            {
+                                ZhijiPrefs.ContractUnlocked = ZhijiContract.DefaultUnlocked;
+                                if (ZhijiPrefs.ContractLevel > ZhijiPrefs.ContractUnlocked) ZhijiPrefs.ContractLevel = ZhijiPrefs.ContractUnlocked;
+                                ZhijiPrefs.Save();
+                                ZLog.W("t:contract unlock reset unlocked=" + ZhijiPrefs.ContractUnlocked + " select=" + ZhijiPrefs.ContractLevel);
+                            }
+                            else
+                            {
+                                int ul = 0; int.TryParse(uv, out ul);
+                                ZhijiPrefs.ContractUnlocked = ul <= 1 ? 1 : (ul >= 5 ? 5 : ul);
+                                if (ZhijiPrefs.ContractLevel > ZhijiPrefs.ContractUnlocked) ZhijiPrefs.ContractLevel = ZhijiPrefs.ContractUnlocked;
+                                ZhijiPrefs.Save();
+                                ZLog.W("t:contract unlock unlocked=" + ZhijiPrefs.ContractUnlocked + " select=" + ZhijiPrefs.ContractLevel);
+                            }
+                            try { CharPatches.RefreshAnimToggle(); } catch { }
+                        }
+                        else
+                        {
+                            int lvC = 0; int.TryParse(argC, out lvC);
+                            lvC = ZhijiContract.Clamp(lvC);
+                            if (lvC > ZhijiPrefs.ContractUnlocked)
+                            {
+                                ZLog.W("t:contract select rejected lv=" + lvC + " unlocked=" + ZhijiPrefs.ContractUnlocked);
+                            }
+                            else
+                            {
+                                ZhijiPrefs.ContractLevel = lvC;
+                                ZhijiPrefs.Save();
+                                ZLog.W("t:contract select=" + ZhijiPrefs.ContractLevel + " label=" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel));
+                                try { CharPatches.RefreshAnimToggle(); } catch { }
+                            }
+                        }
+                        ZLog.W("t:contract " + ZhijiContract.StateLine(plC));
+                    }
+                    catch (Exception eCt) { ZLog.W("t:contract fail " + eCt.GetBaseException().Message); }
+                }
                 if (cmd && cmdText.StartsWith("t:anim:"))
                 {
                     // 3.3.93：三态 开(1)/2x(2)/关(0)，与设置界面、选人页开关共用同一入口。
@@ -5522,9 +5596,9 @@ namespace Zhiji
                         {
                             var stF2 = ZhijiStore.Of(plF2);
                             int maxHp2 = (int)plF2.Creature.MaxHp;
-                            double k2 = 0.06;
+                            // 3.3.109：与真实结算共用 SelfK（饥约 2 级 7%）。
                             bool pet2 = plF2.Osty != null && !plF2.Osty.IsDead && plF2.Osty.CurrentHp > 0;
-                            if (pet2) k2 *= 0.5;
+                            double k2 = ZhijiContract.SelfK(ZhijiContract.LevelOf(plF2), pet2);
                             int loss2 = (int)System.Math.Ceiling(maxHp2 * (stF2.Hunger / 100.0) * k2);
                             int cap2 = (int)System.Math.Ceiling(maxHp2 * 0.08);
                             if (loss2 > cap2) loss2 = cap2;
@@ -6033,6 +6107,70 @@ namespace Zhiji
         }
 
         // 3.3.40：run 创建瞬间打印牌组，判断旧 15 张牌组是"创建时就有"还是"之后被改写"
+        // ===== 3.3.109（饥约）=====
+        // 开战在场敌人最大生命 +4%/级：只在“开战前”的 CreateCreature 上生效。
+        // 引擎依据：CombatRoom.StartCombat 在 CombatManager.SetUpCombat 之前逐个创建遭遇敌人（_turnState 仍为 null）；
+        // 读档进战斗（ShouldCreateCombat=false）不调用 CreateCreature，但会再次 SetUpCombat → 不会二次加成；
+        // 战中召唤/转阶段（CreatureCmd/PlayerCmd/SurprisePower 等）在 _turnState 非空后创建 → 按规则不加。
+        public static void CombatCreateCreaturePostfix(
+            MegaCrit.Sts2.Core.Combat.CombatState __instance,
+            MegaCrit.Sts2.Core.Combat.CombatSide side,
+            MegaCrit.Sts2.Core.Models.MonsterModel monster,
+            string slot,
+            MegaCrit.Sts2.Core.Entities.Creatures.Creature __result)
+        {
+            try
+            {
+                if (side != MegaCrit.Sts2.Core.Combat.CombatSide.Enemy || __result == null) return;
+                var cm = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+                if (cm != null && cm.DebugOnlyGetState() != null) return;      // 战中召唤/转阶段：不加
+                var rs = __instance != null ? __instance.RunState : null;
+                if (rs == null || rs.Players == null || rs.Players.Count == 0) return;
+                var pl = rs.Players[0];
+                if (pl == null || pl.Character == null || pl.Character.Id.Entry != "ZHIJI") return;
+                int lv = ZhijiContract.LevelOf(pl);
+                if (lv <= 0) return;
+                int baseHp = (int)__result.MaxHp;
+                int newHp = ZhijiContract.EnemyMaxHp(lv, baseHp);
+                if (newHp <= baseHp) return;
+                __result.SetMaxHpInternal(newHp);
+                __result.SetCurrentHpInternal(newHp);
+                ZLog.W("contract enemy hp base=" + baseHp + " -> " + newHp + " (lv=" + lv
+                    + " id=" + (monster != null ? monster.Id.Entry : "?") + ")");
+            }
+            catch (Exception e) { ZLog.W("contract enemy hp fail " + e.Message); }
+        }
+
+        // 通关解锁：通关 N 级 → 解锁 N+1（1 级默认开放，最高 5）。RunManager.OnEnded 是引擎唯一结算收口；
+        // 用 runLv == unlocked 保证只顺序解锁一次（OnEnded 重复调用 / postfix 再次进入都不会连跳）。
+        public static void ContractRunEndedPostfix(MegaCrit.Sts2.Core.Runs.RunManager __instance, bool isVictory)
+        {
+            try
+            {
+                if (__instance == null) return;
+                var rs = __instance.DebugOnlyGetState();
+                if (rs == null || rs.Players == null || rs.Players.Count == 0) return;
+                var pl = rs.Players[0];
+                if (pl == null || pl.Character == null || pl.Character.Id.Entry != "ZHIJI") return;
+                int runLv = ZhijiContract.LevelOf(pl);
+                ZhijiPrefs.Load();
+                int unlocked = ZhijiPrefs.ContractUnlocked;
+                if (unlocked < 1) unlocked = 1;
+                if (unlocked > ZhijiContract.MaxLevel) unlocked = ZhijiContract.MaxLevel;
+                if (isVictory && runLv == unlocked && unlocked < ZhijiContract.MaxLevel)
+                {
+                    ZhijiPrefs.ContractUnlocked = unlocked + 1;
+                    ZhijiPrefs.Save();
+                    ZLog.W("contract unlocked=" + ZhijiPrefs.ContractUnlocked + " (cleared level=" + runLv + " asc=" + rs.AscensionLevel + ")");
+                }
+                else
+                {
+                    ZLog.W("contract run ended: win=" + isVictory + " run=" + runLv + " unlocked=" + unlocked + " (no change)");
+                }
+            }
+            catch (Exception e) { ZLog.W("contract unlock fail " + e.Message); }
+        }
+
         public static void RunSetUpPostfix(MegaCrit.Sts2.Core.Runs.RunState state)
         {
             // 3.3.41：开局后隐藏选人页的「变身演出」按钮（它挂在 Root 上，否则会一直留在画面里）
@@ -6048,6 +6186,30 @@ namespace Zhiji
                 ZLog.W("run setup deck n=" + n + " [" + sb.ToString().Trim() + "] asc=" + state.AscensionLevel);
             }
             catch (Exception e) { ZLog.W("run setup postfix fail " + e.Message); }
+            // 3.3.109（饥约）：新局快照到 FleshStilts.ZhijiContract + 1 级薄餐（金币 99→75）/ 5 级无归（药水栏 −1）。
+            // 只在 SetUpNewSingleplayer（新局）执行；读档走 SetUpSavedSingleplayer，不会重复扣。
+            try
+            {
+                if (state == null || state.Players == null || state.Players.Count == 0) return;
+                var plC = state.Players[0];
+                if (plC == null || plC.Character == null || plC.Character.Id.Entry != "ZHIJI") return;
+                ZhijiPrefs.Load();
+                int unlocked = ZhijiPrefs.ContractUnlocked;
+                if (unlocked < 1) unlocked = 1;
+                if (unlocked > ZhijiContract.MaxLevel) unlocked = ZhijiContract.MaxLevel;
+                int lv = ZhijiContract.Clamp(System.Math.Min(ZhijiPrefs.ContractLevel, unlocked));
+                bool relicOk = ZhijiContract.Snapshot(plC, lv);
+                int goldBefore = plC.Gold;
+                if (ZhijiContract.ThinMeal(lv) && plC.Gold > ZhijiContract.ThinMealGold) plC.Gold = ZhijiContract.ThinMealGold;
+                int potBefore = plC.MaxPotionCount;
+                int potTarget = ZhijiContract.PotionSlotsAfter(lv, potBefore);
+                if (potTarget < potBefore) plC.SubtractFromMaxPotionCount(potBefore - potTarget);
+                ZLog.W("contract snapshot level=" + lv + " select=" + ZhijiPrefs.ContractLevel + " unlocked=" + unlocked
+                    + " relic=" + (relicOk ? "ok" : "MISSING") + " gold=" + goldBefore + "->" + plC.Gold
+                    + " potionSlots=" + potBefore + "->" + plC.MaxPotionCount
+                    + " enemyHpPerLevel=+" + (ZhijiContract.EnemyHpPerLevel * 100m).ToString("0") + "%");
+            }
+            catch (Exception eC) { ZLog.W("contract snapshot fail " + eC.Message); }
         }
 
         // 3.3.89：旧档迁移（新局与读档都会触发 RunStarted；新局没有旧 ID，全部为 0 操作）。
@@ -9773,8 +9935,10 @@ namespace Zhiji
                     try
                     {
                         // 回落：恢复缺失生命的一半，并对全体敌人造成等量伤害
+                        // 3.3.109 饥约：4 级「血祭」/4；5 级「无归」不回血（全体伤害仍保底 15）。
                         int missing = (int)(pl.Creature.MaxHp - pl.Creature.CurrentHp);
-                        int healAmt = missing > 0 ? missing / 2 : 0;
+                        int revertLv = ZhijiContract.LevelOf(pl);
+                        int healAmt = ZhijiContract.RevertHeal(revertLv, missing);
                         if (healAmt > 0) pl.Creature.HealInternal(healAmt);
                         int dmg = System.Math.Max(15, healAmt);   // 至少 15 点保底
                         var cs = pl.Creature != null ? pl.Creature.CombatState : null;
@@ -9786,7 +9950,7 @@ namespace Zhiji
                                 e.LoseHpInternal(dmg);
                             }
                         }
-                        ZLog.W("revert: heal=" + healAmt + " aoe=" + dmg);
+                        ZLog.W("revert: heal=" + healAmt + " aoe=" + dmg + " missing=" + missing + " lv=" + revertLv);
                         // 回落：红神牌会在弃牌时被移出战斗，无需还原
                         // 先切回幼年形态并加锁，避免归还的手牌被"红神转化"逻辑吃掉
                         st.Restoring = true;
@@ -9821,7 +9985,7 @@ namespace Zhiji
                         Visuals.PlayTransform("transform_back");
                         try { MegaCrit.Sts2.Core.Nodes.NGame.Instance?.ScreenShake(0, 0, 90f); } catch { }
                         ZhijiPowers.Sync(pl);
-                        ZLog.W("reverted to kid: aoe15, heal half missing, hunger reset, hand restored");
+                        ZLog.W("reverted to kid: heal=" + healAmt + " aoe=" + dmg + " missing=" + missing + " lv=" + revertLv + ", hunger reset, hand restored");
                     }
                     catch (Exception e2) { ZLog.W("revert fail " + e2.Message); }
                     return;
@@ -10161,11 +10325,11 @@ namespace Zhiji
                     {"RED_AFTERFEAST.title", "红神余宴"},
                     {"RED_AFTERFEAST.pages.INITIAL.description", "第三层的餐厅还没有打烊。长桌从门口一直铺到红神脚下，桌面上只剩冷掉的烛泪和一只空盘。\n红神坐在主位，胸口的心跳和你的重合在一起。它把空盘推向你，盘底压着一张菜单：\n「[gold]留下一样东西，再上楼。[/gold]」"},
                     {"RED_AFTERFEAST.options.LUGGAGE.title", "留下旧牌"},
-                    {"RED_AFTERFEAST.options.LUGGAGE.description", "随机移除牌组中 1 张基础牌（[gold]打击[/gold]或[gold]防御[/gold]），并获得 60 金币（进阶 3 起 45）。"},
+                    {"RED_AFTERFEAST.options.LUGGAGE.description", "随机移除牌组中 1 张基础牌（[gold]打击[/gold]或[gold]防御[/gold]），并获得 60 金币（进阶 3 起 45；饥约 1 级薄餐再 ×0.75）。"},
                     {"RED_AFTERFEAST.options.FLESH.title", "留下血肉"},
                     {"RED_AFTERFEAST.options.FLESH.description", "失去 8% 最大生命；随机升级牌组中 2 张未升级的牌。"},
                     {"RED_AFTERFEAST.options.LEAVE.title", "什么也不留"},
-                    {"RED_AFTERFEAST.options.LEAVE.description", "回复 15% 最大生命，获得 30 金币（进阶 3 起 22）。"},
+                    {"RED_AFTERFEAST.options.LEAVE.description", "回复 15% 最大生命，获得 30 金币（进阶 3 起 22；饥约 1 级薄餐再 ×0.75）。"},
                     {"RED_AFTERFEAST.pages.LUGGAGE.description", "你把一张旧牌放进空盘。红神没有咀嚼，只是把它收进袖口，又推来一小袋金币。牌组轻了一点。"},
                     {"RED_AFTERFEAST.pages.FLESH.description", "你割下一块血肉。红神嚼得很慢，像在替你数牌。两张旧牌在盘沿翻了个面，字迹忽然变得锋利。"},
                     {"RED_AFTERFEAST.pages.LEAVE.description", "你绕过长桌。红神没有抬头，只把空盘转了半圈。走廊尽头，楼梯还在。"},
@@ -10185,7 +10349,7 @@ namespace Zhiji
                     {"HATCH.options.ACCEPT.title", "签下名字"},
                     {"HATCH.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，本局不再回落幼年；当前牌组中的攻击/技能牌附魔【[gold]失控[/gold]】；获得【[gold]开席[/gold]】【[gold]增殖[/gold]】【[gold]献祭[/gold]】各 1 张。\n每场战斗仍用你的构筑牌组正常抽牌（不替换为红神牌）。"},
                     {"HATCH.options.REFUSE.title", "推开合同"},
-                    {"HATCH.options.REFUSE.description", "获得 75 金币（进阶 3 起 56），回复 10% 最大生命。\n拒绝后，本幕的下一个非远古/Neow 事件会出现【孵化·余温】：还能补签（只给 1 张召唤牌，失去 10% 最大生命），或彻底熄火（25 金，进阶 3 起 18，回复 8% 最大生命）。彻底熄火后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续红神事件。"},
+                    {"HATCH.options.REFUSE.description", "获得 75 金币（进阶 3 起 56；饥约 1 级薄餐再 ×0.75），回复 10% 最大生命。\n拒绝后，本幕的下一个非远古/Neow 事件会出现【孵化·余温】：还能补签（只给 1 张召唤牌，失去 10% 最大生命），或彻底熄火（25 金，进阶 3 起 18，饥约 1 级薄餐再 ×0.75，回复 8% 最大生命）。彻底熄火后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续红神事件。"},
                     {"HATCH.pages.ACCEPT.description", "笔尖落下的瞬间，[gold]饥饿[/gold]从胃里烧到眼睛。\n经理鼓掌：「上线成功。」"},
                     {"HATCH.pages.REFUSE.description", "你把合同推回去。经理叹了口气，把一袋金币放在桌上，像给离职员工的遣散费。"},
                     {"HATCH_LATE.title", "孵化·余温"},
@@ -10193,13 +10357,13 @@ namespace Zhiji
                     {"HATCH_LATE.options.ACCEPT.title", "把手按回去"},
                     {"HATCH_LATE.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，本局不再回落幼年；当前牌组中的攻击/技能牌附魔【[gold]失控[/gold]】；随机获得 1 张召唤牌（开席/增殖/献祭）。\n失去 10% 最大生命；之后的红神之心与余宴照常出现。每场战斗仍用你的构筑牌组正常抽牌。"},
                     {"HATCH_LATE.options.EXTINGUISH.title", "把余温也熄了"},
-                    {"HATCH_LATE.options.EXTINGUISH.description", "获得 25 金币（进阶 3 起 18），回复 8% 最大生命。\n本局不再遇到红神事件；奖励与商店不会出现召唤/失控牌。"},
+                    {"HATCH_LATE.options.EXTINGUISH.description", "获得 25 金币（进阶 3 起 18；饥约 1 级薄餐再 ×0.75），回复 8% 最大生命。\n本局不再遇到红神事件；奖励与商店不会出现召唤/失控牌。"},
                     {"HATCH_LATE.pages.ACCEPT.description", "你把手按回底座。余温顺着指尖爬回胃里，饥饿重新烧起来。\n经理把合同收好：「补签生效。这回赠品只剩一份了。」"},
                     {"HATCH_LATE.pages.EXTINGUISH.description", "你把最后一盏灯也关了。经理把一小袋金币和一卷绷带推过来。\n展厅彻底暗下去，只剩远处红神的心跳，慢慢听不见了。"},
                     {"HARVEST_FEST.title", "丰收祭"},
                     {"HARVEST_FEST.pages.INITIAL.description", "田埂上摆着去年的镰刀和今年的账本。\n戴草帽的会计抬头：「收成可以换钱，也可以换把新镰刀。」"},
                     {"HARVEST_FEST.options.SELL.title", "上交收成"},
-                    {"HARVEST_FEST.options.SELL.description", "清空[gold]收割[/gold]值，每 2 点换 1 金币（进阶 3 起金币 ×0.75，向下取整）。"},
+                    {"HARVEST_FEST.options.SELL.description", "清空[gold]收割[/gold]值，每 2 点换 1 金币（进阶 3 起金币 ×0.75，饥约 1 级薄餐再 ×0.75；均向下取整）。"},
                     {"HARVEST_FEST.options.SCYTHE.title", "领一把镰刀"},
                     {"HARVEST_FEST.options.SCYTHE.description", "获得卡牌【[gold]收割[/gold]之镰】。"},
                     {"HARVEST_FEST.options.LEAVE.title", "离开"},
@@ -10226,7 +10390,7 @@ namespace Zhiji
                     {"HUNGER_THEATER.options.ACT.title", "上台表演"},
                     {"HUNGER_THEATER.options.ACT.description", "获得 1 张随机能力牌；下一场战斗开始时 [gold]饥饿[/gold] +15。"},
                     {"HUNGER_THEATER.options.WATCH.title", "坐着当观众"},
-                    {"HUNGER_THEATER.options.WATCH.description", "获得 60 金币（进阶 3 起 45）；失去 5% 最大生命。"},
+                    {"HUNGER_THEATER.options.WATCH.description", "获得 60 金币（进阶 3 起 45；饥约 1 级薄餐再 ×0.75）；失去 5% 最大生命。"},
                     {"HUNGER_THEATER.options.LEAVE.title", "离开"},
                     {"HUNGER_THEATER.options.LEAVE.description", "回复 10% 最大生命。"},
                     {"HUNGER_THEATER.pages.ACT.description", "你在聚光灯下演了一段[gold]饥饿[/gold]。影子们鼓掌，塞给你一张还带着体温的牌。"},
@@ -10285,7 +10449,7 @@ namespace Zhiji
                     {"RED_CHURCH.options.LISTEN.title", "聆听布道"},
                     {"RED_CHURCH.options.LISTEN.description", "获得 2 张随机流血牌。"},
                     {"RED_CHURCH.options.SMASH.title", "砸碎神像"},
-                    {"RED_CHURCH.options.SMASH.description", "获得 100 金币（进阶 3 起 75）+ 1 张随机稀有卡。"},
+                    {"RED_CHURCH.options.SMASH.description", "获得 100 金币（进阶 3 起 75；饥约 1 级薄餐再 ×0.75）+ 1 张随机稀有卡。"},
                     {"RED_CHURCH.options.LEAVE.title", "离开"},
                     {"RED_CHURCH.options.LEAVE.description", "回复 10% 最大生命。"},
                     {"RED_CHURCH.pages.OFFER.description", "你的血渗进祭坛的裂缝。红袍们齐声念诵：「转化率 +1。」"},
@@ -10297,11 +10461,11 @@ namespace Zhiji
                     {"RED_CRADLE.options.LIE.title", "躺进摇篮"},
                     {"RED_CRADLE.options.LIE.description", "「别担心，第一次孵化都有 KPI。」\n获得遗物【猩红摇篮】；下一场战斗开始时 [gold]饥饿[/gold] +30。"},
                     {"RED_CRADLE.options.TEAR.title", "拆掉摇篮"},
-                    {"RED_CRADLE.options.TEAR.description", "「拆得好，材料费从你账上扣。」\n获得 120 金币（进阶 3 起 90）+ 2 张随机流血基础牌（割喉/放血/血债）。"},
+                    {"RED_CRADLE.options.TEAR.description", "「拆得好，材料费从你账上扣。」\n获得 120 金币（进阶 3 起 90；饥约 1 级薄餐再 ×0.75）+ 2 张随机流血基础牌（割喉/放血/血债）。"},
                     {"RED_CRADLE.options.CONTRACT.title", "问经理要合同"},
-                    {"RED_CRADLE.options.CONTRACT.description", "「你终于像个渠道商了。」\n获得 2 张随机幼年卡 + 75 金币（进阶 3 起 56）。"},
+                    {"RED_CRADLE.options.CONTRACT.description", "「你终于像个渠道商了。」\n获得 2 张随机幼年卡 + 75 金币（进阶 3 起 56；饥约 1 级薄餐再 ×0.75）。"},
                     {"RED_CRADLE.options.LEAVE.title", "盖上白布离开"},
-                    {"RED_CRADLE.options.LEAVE.description", "「样品不带走吗？」\n回复 15% 最大生命 + 50 金币（进阶 3 起 37）。"},
+                    {"RED_CRADLE.options.LEAVE.description", "「样品不带走吗？」\n回复 15% 最大生命 + 50 金币（进阶 3 起 37；饥约 1 级薄餐再 ×0.75）。"},
                     {"RED_CRADLE.pages.LIE.description", "摇篮记住了你的心跳。下一次[gold]饥饿[/gold]满时，它会轻轻推你一把。\n经理在背后记下：「孵化率 +1，疼痛转化正常。」"},
                     {"RED_CRADLE.pages.TEAR.description", "你扯断金线，合同纸碎了一地。经理微笑：「拆得好，材料费从你账上扣。」"},
                     {"RED_CRADLE.pages.CONTRACT.description", "经理把试用装塞进你牌组，像塞三张传单。"},
@@ -10310,7 +10474,7 @@ namespace Zhiji
                     {"DARK_DINER.pages.INITIAL.description", "门帘后飘出油与铁锈的味道。\n老板不抬头：「饿了吧？坐下吃。吃饱了，就不饿了。」"},
                     {"DARK_DINER.pages.LEAVE.description", "你掀帘离开。[gold]饥饿[/gold]还在。"},
                     {"DARK_DINER.options.EAT.title", "坐下吃饭"},
-                    {"DARK_DINER.options.EAT.description", "获得【黄金寿衣】：永久保持幼年形态（不会受到[gold]饥饿[/gold]自伤，变身时会被强制回转）；[gold]流血[/gold]无层数上限，每次施加 +50%，流血的敌人无法回复生命。\n红神牌移出本局；每张非流血幼年牌换 35 金币（进阶 3 起按总数 ×0.75 向下取整）；流血牌与原版牌保留。"},
+                    {"DARK_DINER.options.EAT.description", "获得【黄金寿衣】：永久保持幼年形态（不会受到[gold]饥饿[/gold]自伤，变身时会被强制回转）；[gold]流血[/gold]无层数上限，每次施加 +50%，流血的敌人无法回复生命。\n红神牌移出本局；每张非流血幼年牌换 35 金币（进阶 3 起按总数 ×0.75，饥约 1 级薄餐再 ×0.75；均向下取整）；流血牌与原版牌保留。"},
                     {"DARK_DINER.options.LEAVE.title", "离开"},
                     {"DARK_DINER.options.LEAVE.description", "什么也不做。"},
                     {"DARK_DINER.options.OPEN_SHOP.title", "打开商店"},

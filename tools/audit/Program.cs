@@ -397,6 +397,9 @@ class Program
         // ---- 原生晋升接入（3.3.101）：门槛/取整纯函数 + 事件金币全部走 AscScale ----
         AscensionAudit(errors);
 
+        // ---- 饥约 0–5 级（3.3.109）：常量/纯函数/存档字段/hooks/Events 调用点 ----
+        ContractAudit(errors);
+
         // ---- 卡池/遗物池结构审计（3.3.95，红队 P1 #9）----
         PoolAudit(cardTypes, errors);
 
@@ -544,6 +547,102 @@ class Program
             Console.WriteLine("ASC fail " + e.GetBaseException().Message);
             errors.Add("asc-audit-fail");
         }
+    }
+
+    // 3.3.109（饥约，P1）：0–5 级契约的 V1 审计——常量/纯函数期望写死，字段/hook 存在性反射，
+    // Events.cs 金币调用点全部走 Player 重载（无 AscScale.EventGold(asc…)/DinerPoints(asc…) 残留）。
+    static void ContractAudit(List<string> errors)
+    {
+        try
+        {
+            var C = typeof(Zhiji.ZhijiContract);
+            string names = string.Join("/", Zhiji.ZhijiContract.Names);
+            string flags = "";
+            for (int lv = 0; lv <= 5; lv++)
+            {
+                if (lv > 0) flags += ",";
+                flags += lv + ":" + (Zhiji.ZhijiContract.ThinMeal(lv) ? "T" : "F")
+                    + (Zhiji.ZhijiContract.HungryGut(lv) ? "T" : "F")
+                    + (Zhiji.ZhijiContract.SlowBanquet(lv) ? "T" : "F")
+                    + (Zhiji.ZhijiContract.BloodRite(lv) ? "T" : "F")
+                    + (Zhiji.ZhijiContract.NoReturn(lv) ? "T" : "F");
+            }
+            string enemy = string.Join("/", new[] { 0, 1, 2, 3, 4, 5 }.Select(lv => Zhiji.ZhijiContract.EnemyMaxHp(lv, 100)));
+            int e252 = Zhiji.ZhijiContract.EnemyMaxHp(3, 252);
+            int e7 = Zhiji.ZhijiContract.EnemyMaxHp(5, 7);
+            string selfK = Zhiji.ZhijiContract.SelfK(0, false).ToString("0.###") + "/"
+                + Zhiji.ZhijiContract.SelfK(2, false).ToString("0.###") + "/"
+                + Zhiji.ZhijiContract.SelfK(2, true).ToString("0.###") + "/"
+                + Zhiji.ZhijiContract.SelfK(1, true).ToString("0.###");
+            string red = string.Join("/", new[] { 0, 1, 2, 3, 4, 5 }.Select(lv => Zhiji.ZhijiContract.RedHandDraw(lv)));
+            string gifts = Zhiji.ZhijiContract.RelicGift(2, 8) + "/" + Zhiji.ZhijiContract.RelicGift(2, 6) + "/" + Zhiji.ZhijiContract.RelicGift(2, 10)
+                + ":" + Zhiji.ZhijiContract.RelicGift(1, 8);
+            string conv = Zhiji.ZhijiContract.FeastsFromConvert(1, 0, 20) + "/" + Zhiji.ZhijiContract.FeastsFromConvert(2, 0, 20) + "/"
+                + Zhiji.ZhijiContract.FeastsFromConvert(2, 40, 20);
+            string cost = Zhiji.ZhijiContract.BloodRiteCost(4, 139) + "/" + Zhiji.ZhijiContract.BloodRiteCost(4, 100) + "/"
+                + Zhiji.ZhijiContract.BloodRiteCost(4, 9) + "/" + Zhiji.ZhijiContract.BloodRiteCost(4, 1) + "/"
+                + Zhiji.ZhijiContract.BloodRiteCost(3, 139) + "/" + Zhiji.ZhijiContract.BloodRiteCost(5, 10);
+            string heal = Zhiji.ZhijiContract.RevertHeal(3, 39) + "/" + Zhiji.ZhijiContract.RevertHeal(4, 39) + "/"
+                + Zhiji.ZhijiContract.RevertHeal(5, 39) + "/" + Zhiji.ZhijiContract.RevertHeal(4, 0) + "/"
+                + Zhiji.ZhijiContract.RevertHeal(4, 3);
+            string pots = Zhiji.ZhijiContract.PotionSlotsAfter(5, 3) + "/" + Zhiji.ZhijiContract.PotionSlotsAfter(5, 1) + "/"
+                + Zhiji.ZhijiContract.PotionSlotsAfter(4, 3) + "/" + Zhiji.ZhijiContract.PotionSlotsAfter(5, 2);
+            string g1 = string.Join("/", new[] { 60, 120, 75, 100, 25, 30, 50 }.Select(v => Zhiji.AscScale.EventGold(0, 1, v)));
+            string g3 = string.Join("/", new[] { 60, 120, 75, 100, 25, 30, 50 }.Select(v => Zhiji.AscScale.EventGold(3, 1, v)));
+            string g0 = string.Join("/", new[] { 60, 120, 75, 100, 25, 30, 50 }.Select(v => Zhiji.AscScale.EventGold(0, 0, v)));
+            string g00 = string.Join("/", new[] { 60, 120, 75, 100, 25, 30, 50 }.Select(v => Zhiji.AscScale.EventGold(3, 0, v)));
+            string d1 = string.Join("/", new[] { 6, 3, 1, 0 }.Select(c => Zhiji.AscScale.DinerPoints(0, 1, c)));
+            string d3 = string.Join("/", new[] { 6, 3, 1, 0 }.Select(c => Zhiji.AscScale.DinerPoints(3, 1, c)));
+            string d0 = string.Join("/", new[] { 6, 3, 1, 0 }.Select(c => Zhiji.AscScale.DinerPoints(0, 0, c)));
+            string d30 = string.Join("/", new[] { 6, 3, 1, 0 }.Select(c => Zhiji.AscScale.DinerPoints(3, 0, c)));
+            bool fields = typeof(Zhiji.FleshStilts).GetProperty("ZhijiContract") != null
+                && typeof(Zhiji.ZhijiPrefs).GetField("ContractLevel") != null
+                && typeof(Zhiji.ZhijiPrefs).GetField("ContractUnlocked") != null;
+            bool hooks = typeof(Zhiji.ZhijiPatcher).GetMethod("CombatCreateCreaturePostfix") != null
+                && typeof(Zhiji.ZhijiPatcher).GetMethod("ContractRunEndedPostfix") != null;
+            bool consts = Zhiji.ZhijiContract.MaxLevel == 5 && Zhiji.ZhijiContract.DefaultUnlocked == 1
+                && Zhiji.ZhijiContract.ThinMealGold == 75 && Zhiji.ZhijiContract.ThinMealMult == 0.75m
+                && Zhiji.ZhijiContract.EnemyHpPerLevel == 0.04m && Zhiji.ZhijiContract.BloodRiteHpPct == 0.10m
+                && Zhiji.ZhijiContract.NoReturnMinPotion == 1;
+            bool labels = names == "关/1 级 薄餐/2 级 饥肠/3 级 慢宴/4 级 血祭/5 级 无归";
+            bool settingsOk = false;
+            try
+            {
+                settingsOk = Zhiji.ZhijiSettingsBridge.ContractOptions.Length == 6
+                    && string.Join("/", Zhiji.ZhijiSettingsBridge.ContractOptions) == names
+                    && Enumerable.Range(0, 6).All(lv =>
+                        Zhiji.ZhijiSettingsBridge.ContractModeFromLabel(Zhiji.ZhijiSettingsBridge.ContractLabelOf(lv)) == lv)
+                    && Zhiji.ZhijiSettingsBridge.ContractModeFromLabel("关") == 0
+                    && Zhiji.ZhijiSettingsBridge.ContractModeFromLabel("5 级 无归") == 5
+                    && Zhiji.ZhijiSettingsBridge.ContractModeFromLabel("3") == 3;
+            }
+            catch { settingsOk = false; }
+            string root = Directory.GetCurrentDirectory();
+            string eventsPath = Path.Combine(root, "src", "Events.cs");
+            int ascLeft = 0, callsTotal = 0;
+            if (File.Exists(eventsPath))
+            {
+                string src = Regex.Replace(File.ReadAllText(eventsPath), @"//[^\r\n]*", "");
+                ascLeft = Regex.Matches(src, @"AscScale\.(EventGold|DinerPoints)\(\s*asc").Count;
+                callsTotal = Regex.Matches(src, @"AscScale\.(EventGold|DinerPoints)\(").Count;
+            }
+            bool ok = flags == "0:FFFFF,1:TFFFF,2:TTFFF,3:TTTFF,4:TTTTF,5:TTTTT"
+                && enemy == "100/104/108/112/116/120" && e252 == 283 && e7 == 9
+                && selfK == "0.06/0.07/0.035/0.03" && red == "5/5/5/4/4/4"
+                && gifts == "4/3/5:8" && conv == "5/2/12"
+                && cost == "14/10/1/0/0/1" && heal == "19/9/0/0/0" && pots == "2/1/3/1"
+                && g1 == "45/90/56/75/18/22/37" && g3 == "33/67/42/56/13/16/27"
+                && g0 == "60/120/75/100/25/30/50" && g00 == "45/90/56/75/18/22/37"
+                && d1 == "157/78/26/0" && d3 == "117/58/19/0" && d0 == "210/105/35/0" && d30 == "157/78/26/0"
+                && fields && hooks && consts && labels && settingsOk && ascLeft == 0 && callsTotal == 11;
+            Console.WriteLine("CONTRACT names=[" + names + "] flags=" + flags + " enemy100=[" + enemy + "] e252=" + e252 + " e7=" + e7
+                + " selfK=[" + selfK + "] red=[" + red + "] gifts=" + gifts + " conv=" + conv + " bloodRite=" + cost + " revertHeal=" + heal
+                + " potions=" + pots + " g1=[" + g1 + "] g3=[" + g3 + "] d1=[" + d1 + "] d3=[" + d3 + "]"
+                + " fields=" + fields + " hooks=" + hooks + " consts=" + consts + " labels=" + labels + " settings=" + settingsOk
+                + " eventsLeft=" + ascLeft + " eventsCalls=" + callsTotal + " ok=" + ok);
+            if (!ok) errors.Add("contract-audit");
+        }
+        catch (Exception e) { Console.WriteLine("CONTRACT fail " + e.GetBaseException().Message); errors.Add("contract-audit-fail"); }
     }
 
     // 3.3.92（第 35 轮）：Harmony 钩子参数名漂移审计（V1）。

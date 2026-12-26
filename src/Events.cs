@@ -342,7 +342,7 @@ namespace Zhiji
                     {
                         int ascD = AscScale.Of(pl);
                         int basePts = converted * 35;
-                        int pts = AscScale.DinerPoints(ascD, converted);
+                        int pts = AscScale.DinerPoints(pl, converted);   // 3.3.109 饥约 1 级：晋升后再 ×0.75
                         pl.Gold += pts;
                         ZLog.W("diner: points +" + pts + " (base=" + basePts + " asc=" + ascD + " gold=" + pl.Gold + ")");
                     }
@@ -478,7 +478,7 @@ namespace Zhiji
                 if (pl != null)
                 {
                     int ascT = AscScale.Of(pl);
-                    int goldT = AscScale.EventGold(ascT, 120);
+                    int goldT = AscScale.EventGold(pl, 120);   // 3.3.109 饥约 1 级薄餐
                     pl.Gold += goldT;
                     AddRandomToDeck(pl, c => c is SlitThroat || c is BloodLet || c is BloodDebt, 2);
                     ZLog.W("red cradle: tear, gold=" + goldT + " (base=120 asc=" + ascT + " gold=" + pl.Gold + ") +2 dot");
@@ -497,7 +497,7 @@ namespace Zhiji
                 if (pl != null)
                 {
                     int ascC = AscScale.Of(pl);
-                    int goldC = AscScale.EventGold(ascC, 75);
+                    int goldC = AscScale.EventGold(pl, 75);
                     pl.Gold += goldC;
                     AddRandomToDeck(pl, c => c is ZhijiCard z && !z.DotStyle, 2);
                     ZLog.W("red cradle: contract, gold=" + goldC + " (base=75 asc=" + ascC + " gold=" + pl.Gold + ") +2 kid cards");
@@ -518,7 +518,7 @@ namespace Zhiji
                     int heal = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.15);
                     pl.Creature.HealInternal(heal);
                     int ascL = AscScale.Of(pl);
-                    int goldL = AscScale.EventGold(ascL, 50);
+                    int goldL = AscScale.EventGold(pl, 50);
                     pl.Gold += goldL;
                     ZLog.W("red cradle: leave heal=" + heal + " gold=" + goldL + " (base=50 asc=" + ascL + " total=" + pl.Gold + ")");
                 }
@@ -613,7 +613,7 @@ namespace Zhiji
                 if (pl != null)
                 {
                     int ascS = AscScale.Of(pl);
-                    int goldS = AscScale.EventGold(ascS, 100);
+                    int goldS = AscScale.EventGold(pl, 100);
                     pl.Gold += goldS;
                     AddCards(pl, c => c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Rare && !(c is ChildhoodEnd) && !(c is HungerFeast), 1);
                     ZLog.W("red church: smash, +" + goldS + " gold (base=100 asc=" + ascS + " total=" + pl.Gold + ") +1 rare");
@@ -1067,7 +1067,7 @@ namespace Zhiji
                 if (pl != null)
                 {
                     int ascW = AscScale.Of(pl);
-                    int goldW = AscScale.EventGold(ascW, 60);
+                    int goldW = AscScale.EventGold(pl, 60);
                     pl.Gold += goldW;
                     if (pl.Creature != null)
                     {
@@ -1254,7 +1254,7 @@ namespace Zhiji
                     var st = ZhijiStore.Of(pl);
                     int ascH = AscScale.Of(pl);
                     int baseGoldH = st.Reap / 2;
-                    int gold = AscScale.EventGold(ascH, baseGoldH);
+                    int gold = AscScale.EventGold(pl, baseGoldH);
                     st.Reap = 0;
                     pl.Gold += gold;
                     ZLog.W("harvest fest: sell reap -> gold " + gold + " (base=" + baseGoldH + " asc=" + ascH + " total=" + pl.Gold + ")");
@@ -1374,7 +1374,7 @@ namespace Zhiji
                 if (pl != null)
                 {
                     int ascR = AscScale.Of(pl);
-                    int goldR = AscScale.EventGold(ascR, 75);
+                    int goldR = AscScale.EventGold(pl, 75);
                     pl.Gold += goldR;
                     int healedR = 0;
                     if (pl.Creature != null) { healedR = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10); pl.Creature.HealInternal(healedR); }
@@ -1493,7 +1493,7 @@ namespace Zhiji
                 if (pl != null)
                 {
                     int ascE = AscScale.Of(pl);
-                    int goldE = AscScale.EventGold(ascE, ExtinguishGold);
+                    int goldE = AscScale.EventGold(pl, ExtinguishGold);
                     pl.Gold += goldE;
                     int healed = 0;
                     if (pl.Creature != null)
@@ -1725,7 +1725,7 @@ namespace Zhiji
                         catch (Exception eRm) { ZLog.W("red afterfeast remove fail " + eRm.Message); pick = null; }
                     }
                     int ascL2 = AscScale.Of(pl);
-                    int goldL2 = AscScale.EventGold(ascL2, Gold);
+                    int goldL2 = AscScale.EventGold(pl, Gold);
                     pl.Gold += goldL2;
                     ZLog.W("red afterfeast: luggage removed=" + (pick != null ? pick.Id.Entry : "none")
                         + " basics=" + basics.Count + " deck=" + (pl.Deck != null ? pl.Deck.Cards.Count : -1)
@@ -1806,7 +1806,7 @@ namespace Zhiji
                         pl.Creature.HealInternal(heal);
                     }
                     int ascA = AscScale.Of(pl);
-                    int goldA = AscScale.EventGold(ascA, LeaveGold);
+                    int goldA = AscScale.EventGold(pl, LeaveGold);
                     pl.Gold += goldA;
                     ZLog.W("red afterfeast: leave heal=" + heal + " gold=" + pl.Gold + " goldGain=" + goldA + " baseGold=" + LeaveGold + " asc=" + ascA);
                 }

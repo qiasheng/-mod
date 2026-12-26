@@ -267,10 +267,10 @@ namespace Zhiji
                 if (!st.GoldShroud && st.Form == ZhijiForm.Normal && st.Hunger > 0 && p.Creature != null)
                 {
                     // 3.3.55：与 ZhijiHooks.OnPlayerTurnStart 的实际结算保持一致（系数 0.06 / 有召唤物减半 / 封顶 8%）
+                    // 3.3.109：饥约 2 级 7%，共用 ZhijiContract.SelfK。
                     int maxHp = (int)p.Creature.MaxHp;
-                    double selfK = 0.06;
                     bool hasPet = p.Osty != null && !p.Osty.IsDead && p.Osty.CurrentHp > 0;
-                    if (hasPet) selfK *= 0.5;
+                    double selfK = ZhijiContract.SelfK(ZhijiContract.LevelOf(p), hasPet);
                     loss = (int)System.Math.Ceiling(maxHp * (st.Hunger / 100.0) * selfK);
                     int capLoss = (int)System.Math.Ceiling(maxHp * 0.08);
                     if (loss > capLoss) loss = capLoss;

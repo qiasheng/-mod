@@ -32,6 +32,10 @@ namespace Zhiji
         public static bool AnimOn = true;     // 变身动画是否播放（由 AnimMode 派生，保留兼容）
         public static int AnimSpeed = 1;      // 1 = 正常，2 = 两倍速（由 AnimMode 派生，保留兼容）
         public static int MotionMode = 0;     // 3.3.94：角色动态 0=完整（默认）/1=精简/2=关闭
+        // 3.3.109：饥约（吱咿专属难度契约，0=关；1–5 级，见 docs/优化/饥约-实现设计.md）。
+        // 1 级默认开放；通关 N 级解锁 N+1（RunManager.OnEnded postfix）。旧 prefs 缺键按 0 / 1。
+        public static int ContractLevel = 0;     // 上次选择 0..min(5, ContractUnlocked)
+        public static int ContractUnlocked = 1;  // 已解锁最高等级 1..5
         static bool _loaded;
 
         /// <summary>三态：0=关（完全跳过），1=开（原速），2=2x（两倍速）。</summary>
@@ -118,7 +122,47 @@ namespace Zhiji
                         if (int.TryParse(sbMot.ToString(), out vm2)) MotionMode = vm2 <= 0 ? 0 : (vm2 >= 2 ? 2 : 1);
                     }
                 }
-                ZLog.W("prefs loaded mode=" + AnimMode + " animOn=" + AnimOn + " speed=" + AnimSpeed + " motion=" + MotionMode);
+                // 3.3.109：饥约选择/解锁（缺省 0 / 1；越界一律钳制，不崩）。
+                int iCL = txt.IndexOf("contractLevel");
+                if (iCL >= 0)
+                {
+                    int colonCL = txt.IndexOf(':', iCL);
+                    if (colonCL > 0)
+                    {
+                        var sbCL = new System.Text.StringBuilder();
+                        for (int i = colonCL + 1; i < txt.Length; i++)
+                        {
+                            char ch = txt[i];
+                            if (ch >= '0' && ch <= '9') sbCL.Append(ch);
+                            else if (sbCL.Length > 0) break;
+                        }
+                        int vCL;
+                        if (int.TryParse(sbCL.ToString(), out vCL)) ContractLevel = vCL;
+                    }
+                }
+                int iCU = txt.IndexOf("contractUnlocked");
+                if (iCU >= 0)
+                {
+                    int colonCU = txt.IndexOf(':', iCU);
+                    if (colonCU > 0)
+                    {
+                        var sbCU = new System.Text.StringBuilder();
+                        for (int i = colonCU + 1; i < txt.Length; i++)
+                        {
+                            char ch = txt[i];
+                            if (ch >= '0' && ch <= '9') sbCU.Append(ch);
+                            else if (sbCU.Length > 0) break;
+                        }
+                        int vCU;
+                        if (int.TryParse(sbCU.ToString(), out vCU)) ContractUnlocked = vCU;
+                    }
+                }
+                if (ContractUnlocked < 1) ContractUnlocked = 1;
+                if (ContractUnlocked > 5) ContractUnlocked = 5;
+                if (ContractLevel < 0) ContractLevel = 0;
+                if (ContractLevel > ContractUnlocked) ContractLevel = ContractUnlocked;
+                ZLog.W("prefs loaded mode=" + AnimMode + " animOn=" + AnimOn + " speed=" + AnimSpeed + " motion=" + MotionMode
+                    + " contract=" + ContractLevel + "/" + ContractUnlocked);
             }
             catch (Exception e) { ZLog.W("prefs load fail " + e.Message); }
         }
@@ -128,7 +172,8 @@ namespace Zhiji
             try
             {
                 var gp = Godot.ProjectSettings.GlobalizePath(Path);
-                var json = "{\"animMode\":" + AnimMode + ",\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + ",\"motionMode\":" + MotionMode + "}";
+                var json = "{\"animMode\":" + AnimMode + ",\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + ",\"motionMode\":" + MotionMode
+                    + ",\"contractLevel\":" + ContractLevel + ",\"contractUnlocked\":" + ContractUnlocked + "}";
                 System.IO.File.WriteAllText(gp, json);
                 ZLog.W("prefs saved " + json);
             }
@@ -235,16 +280,18 @@ namespace Zhiji
             bool plate = false;
             try { plate = p != null && p.Relics != null && p.Relics.Any(r => r is EndlessPlate); } catch { }
             int keepStand = plate ? System.Math.Min(10, Stand) : 0;
+            // 3.3.109 饥约 2 级「饥肠」：转化 /2→/4、/4→/8，遗物赠餐 8/6/10→4/3/5（0–1 级与旧值完全一致）。
+            int contractLv = ZhijiContract.LevelOf(p);
             // 变身强度拆分：只转化一半搏动与四分之一替身，其余强度靠遗物/事件补
-            Feast += Pulse / 2 + (Stand - keepStand) / 4;
+            Feast += ZhijiContract.FeastsFromConvert(contractLv, Pulse, Stand - keepStand);
             // 遗物：变身赠餐（统一在这里结算，卡牌与调试路径一致）
             try
             {
                 if (p != null && p.Relics != null)
                 {
-                    if (p.Relics.Any(r => r is FleshStilts)) { Feast += 8; ZLog.W("evolve relic stilts +8"); }
-                    if (plate) { Feast += 6; ZLog.W("evolve relic plate +6 keepStand=" + keepStand); }
-                    if (p.Relics.Any(r => r is CrimsonVisor)) { Feast += 10; ZLog.W("evolve relic visor +10"); }
+                    if (p.Relics.Any(r => r is FleshStilts)) { int gS = ZhijiContract.RelicGift(contractLv, 8); Feast += gS; ZLog.W("evolve relic stilts +" + gS); }
+                    if (plate) { int gP = ZhijiContract.RelicGift(contractLv, 6); Feast += gP; ZLog.W("evolve relic plate +" + gP + " keepStand=" + keepStand); }
+                    if (p.Relics.Any(r => r is CrimsonVisor)) { int gV = ZhijiContract.RelicGift(contractLv, 10); Feast += gV; ZLog.W("evolve relic visor +" + gV); }
                 }
             }
             catch { }
@@ -639,6 +686,30 @@ namespace Zhiji
             if (cards <= 0) return 0;
             int baseGold = cards * 35;
             return Poverty(asc) ? (int)(baseGold * PovertyMult) : baseGold;
+        }
+
+        // ===== 3.3.109 饥约 1 级「薄餐」：在晋升结果上再 ×0.75（逐次向下取整）=====
+        // 逐次取整示例：base=60 → 进阶 3 得 45 → 饥约 1 得 33；base=25 → 18 → 13（不是 25×0.5625→14）。
+        /// 自建事件固定金币（含饥约）：等价 EventGold(Of(pl), LevelOf(pl), baseGold)。
+        public static int EventGold(Player pl, int baseGold)
+            => EventGold(Of(pl), ZhijiContract.LevelOf(pl), baseGold);
+
+        public static int EventGold(int asc, int contract, int baseGold)
+        {
+            int v = EventGold(asc, baseGold);
+            if (v > 0 && ZhijiContract.ThinMeal(contract)) v = (int)(v * ZhijiContract.ThinMealMult);
+            return v;
+        }
+
+        /// 阴暗饭馆换牌（含饥约）。
+        public static int DinerPoints(Player pl, int cards)
+            => DinerPoints(Of(pl), ZhijiContract.LevelOf(pl), cards);
+
+        public static int DinerPoints(int asc, int contract, int cards)
+        {
+            int v = DinerPoints(asc, cards);
+            if (v > 0 && ZhijiContract.ThinMeal(contract)) v = (int)(v * ZhijiContract.ThinMealMult);
+            return v;
         }
     }
 

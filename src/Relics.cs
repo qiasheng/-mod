@@ -35,6 +35,10 @@ namespace Zhiji
         // 3.3.98：收获（Harvest）每次打出永久 +2 自助餐；run 级成长，逐场战斗开始注入。
         [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
         public int ZhijiFeastGrowth { get; set; }
+        // 3.3.109：饥约等级快照（0=关；1–5 级，见 docs/优化/饥约-实现设计.md）。
+        // 新局由 RunSetUpPostfix 写入；读档随遗物恢复；旧档没有该字段 → 0（饥约关闭）。
+        [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+        public int ZhijiContract { get; set; }
     }
 
     /// 血色舞台：自助餐增伤+1且无上限；变身后每回合结束失去4生命
