@@ -324,7 +324,6 @@ namespace Zhiji
             catch { return 0; }
         }
 
-        public static void Reset(Player p) { try { if (p != null) Map.Remove(p); } catch { } }
         public static void ResetAll() { /* CWT 无法整体清空，随玩家对象回收自动释放 */ }
 
         // 每场战斗开始的临时标记清理

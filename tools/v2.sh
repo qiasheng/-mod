@@ -189,13 +189,30 @@ case "${1:-}" in
         run_case motion_full "t:motion:0"  "t:motion motion mode=0 label=完整" 30
         run_case fx_full_attack "t:fx:attack" "anim attack motion=full secs=0\.55 lunge=True" 30
         run_case rare       "t:rare:200" "t:rare rolls=[0-9]+ rareBefore=.*unbound=(True|False) gated=0 redgod=0" 90
+        # 3.3.95（红队 P1 #9）：FilterThroughEpochs 输出（奖励池 95 = 106 - 9 红神 - 2 特殊；无 null；三档齐全）
+        run_case poolreward "t:rare:20"  "pool reward filter in=106 out=95 skippedNull=0 redGod=9 special=2 rarities=ok" 90
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
+        # 3.3.95（红队 P1 #5）：基础牌【打击】【防御】只计攻防、不发空放奖励（旧实现不调用 CountUse）。
+        # 固定回归档（r35reg 系）进入战斗时 atk=0 def=0 pulse=0 block=0 energy=3；打 1 张打击 1 张防御后
+        # 应为 atk=1 def=1 block=5（仅防御牌面 5 点，没有空放 +5 格挡/+1 搏动）、pulse=0、energy=1。
+        run_case base_give_strike   "give:ZHIJI_STRIKE"  "debug give ZHIJI_STRIKE ok=True" 30
+        run_case base_play_strike   "play:ZHIJI_STRIKE"  "cpldone ZHIJI_STRIKE pulse=0 .*atk=1 def=0 block=0" 60
+        run_case base_give_defend   "give:ZHIJI_DEFEND"  "debug give ZHIJI_DEFEND ok=True" 30
+        run_case base_play_defend   "play:ZHIJI_DEFEND"  "cpldone ZHIJI_DEFEND pulse=0 .*atk=1 def=1 block=5" 60
+        run_case base_count_state   "state"              "state form=.* pulse=0 .* atk=1 def=1 .* block=5 energy=1 debt=0 reap=0 \\| enemy" 30
         run_case desc       "desc:GLEAN" "desc GLEAN up="   30
         run_case tips       "tips:GLEAN" "tips GLEAN cards=1 withTips=1 entries=1 .*\[tip title=收割 text=" 30
         # 3.3.65：新红神三牌 + 本轮重做牌的文案/变量回归（防 Loc/升级值再次漂移）
         run_case desc_rage  "desc:BLOOD_RAGE" "desc BLOOD_RAGE up=.*vars=\[Str\]" 30
         run_case desc_lance "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\]" 30
+        # 3.3.95（红队 P1 #7）：红神牌总公式（基础/骰点 + 自助餐加成 + 目标每15层流血再+25%）、流血施加链、卑贱公式
+        run_case desc_gluttony "desc:GLUTTONY"    "desc GLUTTONY up=.*vars=\[Damage\] text=.*自助餐加成.*目标每 15 层流血再 \+25%" 30
+        run_case desc_missing  "desc:THE_MISSING" "desc THE_MISSING up=.*vars=\[Damage\] text=.*自助餐加成.*目标每 15 层流血再 \+25%" 30
+        run_case desc_rend     "desc:FLESH_REND"  "desc FLESH_REND up=.*vars=\[Damage\] text=.*自助餐加成.*两段.*目标每 15 层流血再 \+25%" 30
+        run_case desc_balance  "desc:BALANCE_BLADE" "desc BALANCE_BLADE up=.*vars=\[Damage\] text=.*自助餐加成.*攻防计数之和" 30
+        run_case desc_lancepop "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\] text=.*力量×2）×骰点倍率" 30
+        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*自助餐加成 \+ 当前生命/6（目标每15层流血再\+25%）" 30
         run_case desc_poise "desc:POISE" "desc POISE up=.*vars=\[Block,Grow\]" 30
         run_case desc_blade "desc:BALANCE_BLADE" "每打出一次，攻防计数各 \+1" 30
         run_case desc_rain  "desc:BLOOD_RAIN" "desc BLOOD_RAIN up=.*vars=\[Bleed\]" 30
@@ -238,6 +255,7 @@ case "${1:-}" in
         # 3.3.70（W4）：红神变身规则可见化（卡面+机制词条）与 HUD 形态预告（t:hudtest 验证 HUD 共用的 StatFormHint）
         run_case desc_child "desc:CHILDHOOD_END" "desc CHILDHOOD_END up=.*变身形态由攻防计数决定" 30
         run_case tips_count "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1 entries=5 .*\[tip title=搏动 text=.*\[tip title=饥饿 text=.*\[tip title=自助餐 text=.*\[tip title=攻防计数 text=.*\[tip title=替身 text=" 30
+        run_case tips_count_base "tips:CHILDHOOD_END" "tips CHILDHOOD_END cards=1 withTips=1 entries=5 .*\[tip title=攻防计数 text=.*含基础牌【打击】【防御】" 30
         run_case hudtest    "t:hudtest" "t:hudtest war=\[下次变身→红神·战（攻3/守0） +变身就绪\] guard=\[下次变身→红神·守（攻0/守3）\] balance=\[下次变身→红神·均（攻1/守1）\] shroud=\[黄金寿衣：永久幼年\] red=\[攻3/守1\]" 30
         # 3.3.83（W4/HUD）：替身可见化纯函数（0/负数隐藏、常规、上限、超限按上限显示）
         run_case standhud   "t:standhud" "t:standhud zero=\[\] neg=\[\] one=\[替身 1/20\] nine=\[替身 9/20\] full=\[替身 20/20\] over=\[替身 20/20\]" 30
@@ -277,6 +295,9 @@ case "${1:-}" in
         # 3.3.86（第 29 轮）：牌池去铁甲 + 自有 Basic 打击/防御（Strike/Defend 标签）+ LargeCapsule 原生路径
         # + 召唤物公开名（血肉/眷属，PetOwner）+ 先古开局选项 ToyBox 剔除
         run_case poolcount "poolcount" "poolcount total=106 vanilla=0" 30
+        # 3.3.95（红队 P1 #9）：卡池/遗物池启动与 t:poolcount 硬校验（期望模型/稀有度/Basic 标签/空值）
+        run_case poolvalidate "poolcount" "pool validate cards: cards=106 expected=106 types=106 null=0 vanilla=0 common=38 uncommon=38 rare=17 basic=13 strike=1 defend=1 ok=True" 30
+        run_case relicpoolvalidate "poolcount" "pool validate relics: relics=29 expected=29 types=31 null=0 common=8 uncommon=11 rare=9 starter=1 other=0 sigils=111 ok=True" 30
         run_case desc_zstrike "desc:ZHIJI_STRIKE" "desc ZHIJI_STRIKE up=.*vars=\[Damage\] text=造成 6 点伤害" 30
         run_case desc_zdefend "desc:ZHIJI_DEFEND" "desc ZHIJI_DEFEND up=.*vars=\[Block\] text=获得 5 点格挡" 30
         run_case capsulecheck "t:capsulecheck" "t:capsulecheck strike=ZHIJI_STRIKE defend=ZHIJI_DEFEND" 30
@@ -296,17 +317,21 @@ case "${1:-}" in
         # 3.3.87（第 30 轮，O-70）：机制定义从卡面/单条「机制说明」改为每个关键词一条独立 HoverTip
         # （原生 易伤/虚弱/力量 直接借用游戏 HoverTipFactory.FromPower）；卡面只留规则与数字。
         run_case tips_escape  "tips:ESCAPE" "tips ESCAPE cards=1 withTips=1 entries=5 .*\[tip title=空放 text=.*\[tip title=搏动 text=.*\[tip title=流血 text=.*\[tip title=骰点 text=.*\[tip title=Vulnerable text=" 30
+        run_case tips_bleed   "tips:ESCAPE" "\[tip title=流血 text=回合开始受到等同层数.*施加时加成：红神形态×1\.5；黄金寿衣再×1\.5（向上取整）；越割越深每层再\+50%（向上取整）；血肉砧板 \+2；血之本能 \+层；血契之钉每场首次 \+2；血之容器 \+层；血之漏斗每回合首次 \+1。.*红神伤害牌对流血目标每 15 层再 \+25%" 30
+        run_case tips_bleed_esc "tips:ESCAPE" "\[tip title=流血 text=.*红神伤害牌对流血目标每 15 层再 \+25%（【收获】守/均形态除外）" 30
+        run_case tips_vile    "tips:VILE_RECKONING" "tips VILE_RECKONING cards=1 withTips=1 entries=1 .*\[tip title=卑贱之物 text=.*叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；【卑贱清算】消耗全部层数，每层造成 3 点伤害（升级 4；至少 1）" 30
         run_case tips_snarl   "tips:SNARL" "tips SNARL cards=1 withTips=1 entries=3 .*\[tip title=搏动 text=.*\[tip title=Vulnerable text=.*\[tip title=Weak text=" 30
         run_case tips_summon  "tips:SUMMON_GUEST" "tips SUMMON_GUEST cards=1 withTips=1 entries=2 .*\[tip title=血肉 text=.*\[tip title=眷属 text=" 30
         run_case tips_foretell "tips:FORETELL" "tips FORETELL cards=1 withTips=1 entries=1 .*\[tip title=预判 text=" 30
         run_case tips_omen    "tips:OMEN" "tips OMEN cards=1 withTips=1 entries=1 .*\[tip title=预判 text=" 30
         run_case tips_pulseaid "tips:PULSE_AID" "tips PULSE_AID cards=1 withTips=1 entries=2 .*\[tip title=空放 text=.*\[tip title=搏动 text=" 30
+        run_case tips_pulseaid_base "tips:PULSE_AID" "\[tip title=空放 text=.*基础牌【打击】【防御】只计攻防，不获得此奖励" 30
         run_case tips_none    "tips:ZHIJI_STRIKE" "tips ZHIJI_STRIKE cards=1 withTips=0 entries=0" 30
         run_case tips_rage    "tips:BLOOD_RAGE" "tips BLOOD_RAGE cards=1 withTips=1 entries=1 .*\[tip title=Strength text=" 30
         run_case tips_leftover "tips:LEFTOVER_USE" "tips LEFTOVER_USE cards=1 withTips=1 entries=1 .*\[tip title=残渣 text=" 30
         # 关键词同时扫描卡名与描述：失控·撕咬（卡名「失控」）、血肉撕裂（卡名「血肉」+ 描述「自助餐」）、饥饿共鸣（卡名「饥饿」+ 描述「搏动」）
         run_case tips_unbound "tips:UNBOUND_BITE" "tips UNBOUND_BITE cards=1 withTips=1 entries=1 .*\[tip title=失控 text=" 30
-        run_case tips_fleshrend "tips:FLESH_REND" "tips FLESH_REND cards=1 withTips=1 entries=2 .*\[tip title=自助餐 text=.*\[tip title=血肉 text=" 30
+        run_case tips_fleshrend "tips:FLESH_REND" "tips FLESH_REND cards=1 withTips=1 entries=3 .*\[tip title=自助餐 text=.*\[tip title=流血 text=.*\[tip title=血肉 text=" 30
         run_case tips_hungerecho "tips:HUNGER_ECHO" "tips HUNGER_ECHO cards=1 withTips=1 entries=2 .*\[tip title=搏动 text=.*\[tip title=饥饿 text=" 30
         # 3.3.88（第 31 轮，O-69）：DOT Common Power「渗血」——每回合开始对随机敌人施加流血；
         # 自建 DOT/Common Power 后 Diner DOT 商店移除 3 张原版 Power 兜底。

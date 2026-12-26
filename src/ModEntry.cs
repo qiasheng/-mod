@@ -131,33 +131,6 @@ namespace Zhiji
         }
     }
 
-    public static class LogCopy
-    {
-        public static void Run()
-        {
-            try
-            {
-                string userDir = Godot.OS.GetUserDataDir();
-                if (string.IsNullOrEmpty(userDir)) return;
-                string logs = System.IO.Path.Combine(userDir, "logs");
-                if (!System.IO.Directory.Exists(logs)) return;
-                var files = System.IO.Directory.GetFiles(logs, "*.log");
-                var best = (string)null;
-                var bestTime = DateTime.MinValue;
-                foreach (var f in files)
-                {
-                    var t = System.IO.File.GetLastWriteTime(f);
-                    if (t > bestTime) { bestTime = t; best = f; }
-                }
-                if (best == null) return;
-                string dst = "/storage/emulated/0/Android/data/com.megacrit.sts2re/files/zhiji_godotlog.txt";
-                System.IO.File.Copy(best, dst, true);
-                ZLog.W("copied godot log " + System.IO.Path.GetFileName(best));
-            }
-            catch (Exception e) { ZLog.W("logcopy fail " + e.Message); }
-        }
-    }
-
     public static class ZhijiHooks
     {
         static readonly System.Random _autoRng = new System.Random();
@@ -771,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.94");
+            ZLog.W("entry build 3.3.95");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -2341,15 +2314,19 @@ namespace Zhiji
                     try
                     {
                         var pool = MegaCrit.Sts2.Core.Models.ModelDb.CardPool<ZhijiCardPool>();
-                        int total = 0, vanilla = 0;
+                        int total = 0, vanilla = 0, nulls = 0;
                         var sb = new System.Text.StringBuilder();
                         if (pool != null && pool.AllCards != null)
                             foreach (var c in pool.AllCards)
                             {
                                 total++;
+                                if (c == null) { nulls++; continue; }
                                 if (!(c is ZhijiCard)) { vanilla++; if (vanilla <= 12) sb.Append(c.Id.Entry).Append(" "); }
                             }
-                        ZLog.W("poolcount total=" + total + " vanilla=" + vanilla + " | " + sb.ToString());
+                        ZLog.W("poolcount total=" + total + " vanilla=" + vanilla + " null=" + nulls + " | " + sb.ToString());
+                        // 3.3.95（红队 P1 #9）：卡池/遗物池硬校验（期望模型/三稀有度/Basic+Strike+Defend/空值）
+                        ZLog.W("pool validate cards: " + ZhijiCardPool.ValidateRuntime());
+                        ZLog.W("pool validate relics: " + ZhijiRelicPool.ValidateRuntime());
                     }
                     catch (Exception ePC) { ZLog.W("poolcount fail " + ePC.GetBaseException().Message); }
                 }
@@ -8606,7 +8583,7 @@ namespace Zhiji
 
         public static void CombatUiExitPostfix(object __instance)
         {
-            try { Visuals.HideOverlay(); Visuals.RestorePlayerCreature(); Visuals.HideDeathSprite("ui exit"); Visuals.Despawn(); } catch (Exception e) { ZLog.W("ui exit fail " + e.Message); }
+            try { Visuals.HideOverlay(); Visuals.RestorePlayerCreature(); Visuals.HideDeathSprite("ui exit"); } catch (Exception e) { ZLog.W("ui exit fail " + e.Message); }
         }
 
         public static void CreateVisualsPostfix(object __instance, object __result)
@@ -8859,6 +8836,11 @@ namespace Zhiji
                     + " char=" + (ModelDb.GetByIdOrNull<CharacterModel>(cid) != null)
                     + " relic=" + (ModelDb.GetByIdOrNull<RelicModel>(rid) != null)
                     + " power=" + (ModelDb.GetByIdOrNull<PowerModel>(pid) != null));
+                // 3.3.95（红队 P1 #9）：卡池/遗物池硬校验——启动即核对期望模型、稀有度、Basic 标签与空值。
+                try { ZLog.W("pool validate cards: " + ZhijiCardPool.ValidateRuntime()); }
+                catch (Exception ePVC) { ZLog.W("pool validate cards fail " + ePVC.GetBaseException().Message); }
+                try { ZLog.W("pool validate relics: " + ZhijiRelicPool.ValidateRuntime()); }
+                catch (Exception ePVR) { ZLog.W("pool validate relics fail " + ePVR.GetBaseException().Message); }
             }
             catch (Exception e) { ZLog.W("dbcheck fail " + e.Message); }
         }
@@ -9472,19 +9454,19 @@ namespace Zhiji
         // 原生状态（易伤/虚弱/力量）不放进这张表，由 ZhijiCard 直接调用游戏的 HoverTipFactory.FromPower。
         public static readonly MechanicTip[] MechanicTips = new MechanicTip[]
         {
-            new MechanicTip("空放", "mechanic_empty.title", "未选择敌方目标（拖到空白处/打给自己，或自身、友方目标牌）：计为防守，并获得 3+费用×2 格挡与 1 搏动", null),
+            new MechanicTip("空放", "mechanic_empty.title", "未选择敌方目标（拖到空白处/打给自己，或自身、友方目标牌）：计为防守。吱咿专属牌空放时获得 3+费用×2 格挡与 1 搏动；基础牌【打击】【防御】只计攻防，不获得此奖励", null),
             new MechanicTip("搏动", "mechanic_pulse.title", "每 4 点转化为 1 点饥饿（自然余数 0~3）；使骰点最多 +3。获得搏动时同时累积替身：每 2 点 +1（至少 +1，上限 20）", "icon_pulse"),
             new MechanicTip("饥饿", "mechanic_hunger.title", "达到 100 获得【童年的终结】；回合开始按饥饿比例失去生命（红神/黄金寿衣/回落中不触发）；≥75 时回合开始 +2 搏动并失去 3 点生命", "icon_hunger"),
-            new MechanicTip("自助餐", "mechanic_buffet.title", "红神牌按点消耗以增伤：每点 +1，血色舞台每点再 +1，迫切饥饿每 4 层再 +1；不足时每张透支 3 点，回合结束按透支值失去生命", "icon_feast"),
-            new MechanicTip("攻防计数", "mechanic_count.title", "幼年时打出攻击牌（敌方目标/全体敌方）攻 +1，防守牌或空放守 +1；变身时 攻>守→红神·战，攻<守→红神·守，相等→红神·均（红神牌不计）", "icon_balance"),
-            new MechanicTip("流血", "mechanic_bleed.title", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限", "icon_bleed"),
+            new MechanicTip("自助餐", "mechanic_buffet.title", "红神牌按点消耗以增伤：自助餐加成 = 消耗点数 ×（1 + 血色舞台 1 + 迫切饥饿/4）；无血色舞台单次至多消耗 8 点，不足时每张透支 3 点，回合结束按透支值失去生命", "icon_feast"),
+            new MechanicTip("攻防计数", "mechanic_count.title", "幼年时打出攻击牌（敌方目标/全体敌方）攻 +1，防守牌或空放守 +1（含基础牌【打击】【防御】）；变身时 攻>守→红神·战，攻<守→红神·守，相等→红神·均（红神牌不计）", "icon_balance"),
+            new MechanicTip("流血", "mechanic_bleed.title", "回合开始受到等同层数的伤害，然后层数 -1；无层数上限。\n施加时加成：红神形态×1.5；黄金寿衣再×1.5（向上取整）；越割越深每层再+50%（向上取整）；血肉砧板 +2；血之本能 +层；血契之钉每场首次 +2；血之容器 +层；血之漏斗每回合首次 +1。\n红神伤害牌对流血目标每 15 层再 +25%（【收获】守/均形态除外）", "icon_bleed"),
             new MechanicTip("替身", "mechanic_stand.title", "每层挡 1 点，每次最多挡该次伤害的一半；每消耗 5 层获得 10 搏动与 1 饥饿，吸收后额外 +10 饥饿；上限 20", "icon_stand"),
             new MechanicTip("失控", "mechanic_unbound.title", "附魔牌伤害 +50%，打出后反伤（伤害的一半，最多 10）；持失控之心时每回合自燃 2，15% 概率自动出牌", "icon_unboundheart"),
             new MechanicTip("血肉", "mechanic_guest.title", "召唤物：替本体承受攻击伤害（直到生命耗尽）；每回合开始咬敌人 3 点（开饭铃 +4）并 +1 搏动、-1 饥饿。最大生命上限 60（红神之心的眷属 80）；血肉已在场时，召唤牌改为叠加最大生命并回复等量", "icon_buff_diner_guest"),
             new MechanicTip("眷属", "mechanic_vassal.title", "持红神之心的血肉：首次进化/召唤时最大生命 +10（仅一次）；召唤时生命 +50%（上限 60），成长上限 80；每回合开始对首个敌人造成最大生命 1/3（至少 4）的伤害并自损 2；死亡时对全体敌人造成最大生命一半的伤害", "icon_redheart"),
             new MechanicTip("收割", "mechanic_reap.title", "幼年与红神都能累积到 100；红神满 100 自动获得【收获】，也可用收割之镰等兑现", "icon_buff_reap"),
             new MechanicTip("残渣", "mechanic_leftover.title", "【残渣利用】：血肉每次死亡时，每层回复 6 生命并获得 3 自助餐", "icon_buff_leftover"),
-            new MechanicTip("卑贱之物", "mechanic_vile.title", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；卑贱清算可消耗全部层数造成伤害", "icon_buff_vile_thing"),
+            new MechanicTip("卑贱之物", "mechanic_vile.title", "叠满 10 层消耗 10 层获得一次额外回合（每场最多 2 次）；【卑贱清算】消耗全部层数，每层造成 3 点伤害（升级 4；至少 1）", "icon_buff_vile_thing"),
             new MechanicTip("闪避", "mechanic_dodge.title", "基础 10%（残影斗篷 +5%，闪避能力每层 +1%，上限 60%）：受击时按概率完全免除该次伤害；玩家与血肉共用同一概率", "icon_buff_dodge_chance"),
             new MechanicTip("预判", "mechanic_foretell.title", "每层让下一次受到的伤害视为闪避成功并消耗 1 层（自伤/反噬/预览不触发）；【预兆】也会消耗 1 层来追加伤害并抽牌", "icon_buff_foretell"),
             new MechanicTip("骰点", "mechanic_dice.title", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制", null)
@@ -9907,23 +9889,23 @@ namespace Zhiji
                     {"childhood_end.title", "童年的终结"},
                     {"childhood_end.description", "0费。[gold]饥饿[/gold]满100时自动获得一张，饥饿满即可使用。\n变身【红神】：[gold]搏动[/gold]与[gold]替身[/gold]转为[gold]自助餐[/gold]。\n变身形态由攻防计数决定。\n使用后能量补满，手牌替换为红神牌。"},
                     {"gluttony.title", "贪食"},
-                    {"gluttony.description", "造成{Damage}点伤害（随骰点浮动），消耗[gold]自助餐[/gold]增伤。\n骰点≥9 时：施加8层[gold]流血[/gold]并回复6点生命。\n击杀：额外获得7点[gold]自助餐[/gold]。"},
+                    {"gluttony.description", "造成 {Damage}×骰点倍率 + 自助餐加成 点伤害（加成见【自助餐】；目标每 15 层流血再 +25%）。\n骰点≥9 时：施加 8 层[gold]流血[/gold]并回复 6 点生命。\n击杀：额外获得 7 点[gold]自助餐[/gold]。"},
                     {"the_missing.title", "存在的缺失"},
-                    {"the_missing.description", "对所有敌人造成{Damage}点伤害。\n消耗[gold]自助餐[/gold]增伤。\n命中：6层[gold]流血[/gold]，获得3点力量；每击杀一个敌人获得2点[gold]自助餐[/gold]。"},
+                    {"the_missing.description", "对所有敌人造成 {Damage} + 自助餐加成 点伤害（加成见【自助餐】；目标每 15 层流血再 +25%）。\n命中：6 层[gold]流血[/gold]，获得 3 点力量；每击杀一个敌人获得 2 点[gold]自助餐[/gold]。"},
                     {"flesh_rend.title", "血肉撕裂"},
-                    {"flesh_rend.description", "造成{Damage}点伤害（两段），每段回复2点生命。\n消耗[gold]自助餐[/gold]增伤（两段均计入）。\n击杀：获得2点[gold]自助餐[/gold]。"},
+                    {"flesh_rend.description", "造成 {Damage} + 自助餐加成 点伤害（两段，加成两段均计入；加成见【自助餐】；目标每 15 层流血再 +25%），每段回复 2 点生命。\n击杀：获得 2 点[gold]自助餐[/gold]。"},
                     {"flesh_wall.title", "血肉壁障"},
                     {"flesh_wall.description", "获得{Block}点格挡，回复{Heal}点生命，给予全体敌人{Bleed}层[gold]流血[/gold]。"},
                     {"balance_blade.title", "均衡之刃"},
-                    {"balance_blade.description", "造成{Damage}点伤害，按[gold]自助餐[/gold]与攻防计数增伤。\n击杀：获得2点[gold]自助餐[/gold]。\n每打出一次，攻防计数各 +1。"},
+                    {"balance_blade.description", "造成 {Damage} + 自助餐加成 + 攻防计数之和 点伤害（加成见【自助餐】；目标每 15 层流血再 +25%）。\n击杀：获得 2 点[gold]自助餐[/gold]。\n每打出一次，攻防计数各 +1。"},
                     {"blood_rage.title", "血怒"},
                     {"blood_rage.description", "获得{Str}点[gold]力量[/gold]，失去 2 点生命。"},
                     {"blood_lance.title", "血矛"},
-                    {"blood_lance.description", "造成{Damage}点伤害；每有 1 点【[gold]力量[/gold]】，额外造成{Per}点伤害。"},
+                    {"blood_lance.description", "造成（{Damage} + 力量×{Per}）×骰点倍率 点伤害（目标每 15 层流血再 +25%）。"},
                     {"poise.title", "均势"},
                     {"poise.description", "获得{Block}点格挡，抽 1 张牌。\n攻防计数各 +{Grow}。"},
                     {"harvest.title", "收获"},
-                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐/2 + 当前生命/8，回复4生命。\n每击杀一个敌人：额外获得7点[gold]自助餐[/gold]。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
+                    {"harvest.description", "【大招】[gold]收割[/gold]值满100才可打出；打出时失去当前生命的一半。\n战：5段，每段 {Damage}×骰点 + 自助餐加成 + 当前生命/6（目标每15层流血再+25%）。\n守：获得格挡（当前生命/2 + 自助餐加成 + {Damage}×骰点），对全体造成其一半的伤害并回复5生命。\n均：全体3轮，每段 2/3×{Damage}×骰点 + 自助餐加成/2 + 当前生命/8，回复4生命。\n每击杀一个敌人：额外获得7点[gold]自助餐[/gold]；自助餐加成见【自助餐】。\n打出后结束回合会回落幼年：回复已损失生命的一半，对全体造成等量伤害（至少15）。"}
                 };
                 case "characters": return new Dictionary<string, string>
                 {

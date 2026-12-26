@@ -19,6 +19,17 @@ whose bare name appears only at its own declaration inside that class. Harmony's
 magic names (`TargetMethod`/`Postfix`/...) are allowlisted because the call is
 reflection, not a source reference.
 
+3.3.95 (red-team P1 #8): a third check covers **public/protected non-override**
+methods (outside `ZhijiPatcher`, whose public hooks are covered above). It
+caught unbounded UI waits (`Visuals.Choose`/`ChooseMany` -> `PickEnemy`) and
+older dead APIs (`Visuals.Spawn`/`Despawn`/`ShowRelicButton`/`PlayScreenZoom`/
+`IsRed`/`HasSprite`/`InCombat`/`IsCombatVisuals`/`SetOverlayBehindUi`/
+`IsOverlayVisible`/`HideSpine`/`OneShot`/`SetForm`, `LogCopy.Run`,
+`ZhijiStore.Reset`). `override` members are skipped (called by the engine/base
+class); a name still referenced from another member/file (or a same-named
+property, e.g. `*.OneShot`) counts as used and is not reported. Tokens are
+counted across all `src/*.cs` after comment stripping.
+
 Usage:
     python3 tools/audit/deadcode.py            # exit 1 if any dead public hook or private helper
     python3 tools/audit/deadcode.py --all      # also list the total hook count
@@ -158,9 +169,43 @@ def main() -> int:
             (" [" + ",".join(private_dead) + "]") if private_dead else "",
         )
     )
+
+    # --- public/protected non-override helpers: per-class block -------------------
+    public_total = 0
+    public_dead = []
+    pub_method_re = re.compile(
+        r"^        ((?:public|protected)\s+"
+        r"((?:static\s+)?(?:async\s+)?(?:virtual\s+)?(?:sealed\s+)?(?:new\s+)?"
+        r"[\w<>\[\],\.\?]+\s+(\w+)\s*\([^)]*\)))",
+        re.M,
+    )
+    for f in files:
+        text = texts[f]
+        starts = [(m.start(), m.group(1)) for m in class_re.finditer(text)]
+        for i, (pos, cls) in enumerate(starts):
+            if cls == "ZhijiPatcher":
+                continue
+            end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
+            block = text[pos:end]
+            for m in pub_method_re.finditer(block):
+                head, name = m.group(1), m.group(3)
+                if "override" in head.split("(")[0].split():
+                    continue
+                public_total += 1
+                if counts.get(name, 0) <= 1 and name not in REFLECTION_ALLOW:
+                    public_dead.append("%s.%s(%s)" % (cls, name, os.path.basename(f)))
+    public_dead = sorted(set(public_dead))
+    print(
+        "DEADCODE publicMethods=%d dead=%d%s"
+        % (
+            public_total,
+            len(public_dead),
+            (" [" + ",".join(public_dead) + "]") if public_dead else "",
+        )
+    )
     if "--all" in sys.argv:
         print("DEADCODE all=" + ",".join(uniq))
-    return 1 if (dead or private_dead) else 0
+    return 1 if (dead or private_dead or public_dead) else 0
 
 
 if __name__ == "__main__":

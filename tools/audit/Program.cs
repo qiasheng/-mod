@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using MegaCrit.Sts2.Core.Entities.Potions;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 
 // 吱咿 Zhiji 反射审计（V1）：把原 /tmp/zhiji_verify 的程序迁入仓库，并加入卡图/升级图审计。
@@ -393,6 +394,9 @@ class Program
         // ---- 角色动态设置（3.3.94）：三态映射 + 时长/开关纯函数 + 本地偏好往返 ----
         MotionAudit(errors);
 
+        // ---- 卡池/遗物池结构审计（3.3.95，红队 P1 #9）----
+        PoolAudit(cardTypes, errors);
+
         // ---- 重名 ----
         var dup = cardTypes
             .Select(t => { var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t); cardsLoc.TryGetValue(c.Id.Entry.ToLowerInvariant() + ".title", out var title); return (id: c.Id.Entry, title); })
@@ -585,6 +589,73 @@ class Program
         {
             Console.WriteLine("HOOKS fail " + e.GetBaseException().Message);
             errors.Add("hooks-ex:" + e.GetBaseException().Message);
+        }
+    }
+
+    // 3.3.95（红队 P1 #9）：V1 卡池/遗物池结构硬校验（离线、不依赖 ModelDb 运行期）。
+    // 运行期的实际 AllCards/AllRelics、null=0、期望数量由启动 pool validate 与 t:poolcount 断言。
+    // 这里无条件检查：自有卡三稀有度齐全、Basic+Strike / Basic+Defend 标签存在、
+    // 池类与 ValidateRuntime 方法存在、遗物类型数 = 池内期望（事件遗物 2 件不入池）。
+    static void PoolAudit(List<Type> cardTypes, List<string> errors)
+    {
+        try
+        {
+            int common = 0, uncommon = 0, rare = 0, basic = 0, redgod = 0;
+            bool strikeBasic = false, defendBasic = false;
+            var tagPi = typeof(CardModel).GetProperty("CanonicalTags", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            foreach (var t in cardTypes)
+            {
+                var c = (Zhiji.ZhijiCard)Activator.CreateInstance(t);
+                if (c.RedGod) { redgod++; continue; }
+                if (c.Rarity == CardRarity.Common) common++;
+                else if (c.Rarity == CardRarity.Uncommon) uncommon++;
+                else if (c.Rarity == CardRarity.Rare) rare++;
+                else if (c.Rarity == CardRarity.Basic) basic++;
+                if (c.Rarity == CardRarity.Basic && tagPi != null)
+                {
+                    try
+                    {
+                        var tags = tagPi.GetValue(c) as System.Collections.IEnumerable;
+                        if (tags != null)
+                            foreach (var x in tags)
+                            {
+                                string n = x != null ? x.ToString() : "";
+                                if (n == "Strike") strikeBasic = true;
+                                else if (n == "Defend") defendBasic = true;
+                            }
+                    }
+                    catch { }
+                }
+            }
+            var asm = typeof(Zhiji.ZhijiCard).Assembly;
+            int relicTypes = asm.GetTypes().Count(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t) && t.Namespace == "Zhiji");
+            int relicPoolExpected = relicTypes - 2;   // RedGodHeart / UnboundHeart 为事件遗物，不入池
+            bool cardPoolType = asm.GetType("Zhiji.ZhijiCardPool") != null;
+            bool relicPoolType = asm.GetType("Zhiji.ZhijiRelicPool") != null;
+            bool cardValidate = asm.GetType("Zhiji.ZhijiCardPool")?.GetMethod("ValidateRuntime", BindingFlags.Public | BindingFlags.Static) != null;
+            bool relicValidate = asm.GetType("Zhiji.ZhijiRelicPool")?.GetMethod("ValidateRuntime", BindingFlags.Public | BindingFlags.Static) != null;
+            var problems = new List<string>();
+            if (cardTypes.Count != 106) problems.Add("cards(" + cardTypes.Count + "!=106)");
+            if (common <= 0) problems.Add("no-common");
+            if (uncommon <= 0) problems.Add("no-uncommon");
+            if (rare <= 0) problems.Add("no-rare");
+            if (!strikeBasic) problems.Add("no-basic-strike");
+            if (!defendBasic) problems.Add("no-basic-defend");
+            if (redgod != 9) problems.Add("redgod(" + redgod + "!=9)");
+            if (!cardPoolType || !relicPoolType) problems.Add("pool-type-missing");
+            if (!cardValidate || !relicValidate) problems.Add("pool-validate-missing");
+            if (relicPoolExpected != 29) problems.Add("relic-pool(" + relicPoolExpected + "!=29)");
+            bool ok = problems.Count == 0;
+            Console.WriteLine($"POOL cards={cardTypes.Count} common={common} uncommon={uncommon} rare={rare} basic={basic} redgod={redgod} "
+                + $"strikeBasic={(strikeBasic ? 1 : 0)} defendBasic={(defendBasic ? 1 : 0)} relicTypes={relicTypes} relicPool={relicPoolExpected} "
+                + $"cardPool={cardPoolType} relicPoolType={relicPoolType} validate={cardValidate && relicValidate} ok={ok}"
+                + (problems.Count > 0 ? " PROBLEMS[" + string.Join(",", problems) + "]" : ""));
+            errors.AddRange(problems.Select(x => "pool:" + x));
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("POOL fail " + e.GetBaseException().Message);
+            errors.Add("pool-ex:" + e.GetBaseException().Message);
         }
     }
 }

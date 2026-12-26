@@ -202,7 +202,9 @@ namespace Zhiji
         // 流血不再限制层数（用户建议：限制回复而不是限制流血）
         protected static int BleedCapValue(bool shroud, bool board) => 999;
 
-        protected void CountUse(CardPlay play)
+        // 3.3.95（红队 P1 #5）：基础牌【打击】【防御】只计攻防、不发空放奖励（emptyPlayReward=false）。
+        // 旧实现完全不调用 CountUse，导致「打出攻击牌攻+1 / 防守牌守+1」的词条对 3+3 张基础牌不成立。
+        protected void CountUse(CardPlay play, bool emptyPlayReward = true)
         {
             try
             {
@@ -226,47 +228,33 @@ namespace Zhiji
                 if (isDef)
                 {
                     St.DefCount++;
-                    // 3.3.38（W3）：空放=「对自己打出」不再只是计形态，给实打实的收益：
-                    // 获得格挡（费用越高越多）+ 1 搏动，让"守"这一手有存在感。
-                    try
+                    if (emptyPlayReward)
                     {
-                        int cost = 0;
-                        try { cost = EnergyCost != null ? EnergyCost.GetResolved() : 0; } catch { }
-                        int blk = 3 + cost * 2;
-                        if (Owner != null && Owner.Creature != null)
+                        // 3.3.38（W3）：空放=「对自己打出」不再只是计形态，给实打实的收益：
+                        // 获得格挡（费用越高越多）+ 1 搏动，让"守"这一手有存在感。
+                        try
                         {
-                            _ = MegaCrit.Sts2.Core.Commands.CreatureCmd.GainBlock(Owner.Creature, blk,
-                                MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, play, false);
-                            St.AddPulse(1);
-                            ZLog.W("self play: " + Id.Entry + " block+" + blk + " pulse+1");
+                            int cost = 0;
+                            try { cost = EnergyCost != null ? EnergyCost.GetResolved() : 0; } catch { }
+                            int blk = 3 + cost * 2;
+                            if (Owner != null && Owner.Creature != null)
+                            {
+                                _ = MegaCrit.Sts2.Core.Commands.CreatureCmd.GainBlock(Owner.Creature, blk,
+                                    MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, play, false);
+                                St.AddPulse(1);
+                                ZLog.W("self play: " + Id.Entry + " block+" + blk + " pulse+1");
+                            }
                         }
+                        catch (Exception eSP) { ZLog.W("self play bonus fail " + eSP.Message); }
                     }
-                    catch (Exception eSP) { ZLog.W("self play bonus fail " + eSP.Message); }
+                    else
+                    {
+                        ZLog.W("count only: " + Id.Entry + " def+1 (no empty-play reward)");
+                    }
                 }
                 else St.AtkCount++;
             }
             catch { }
-        }
-
-        // 选择敌人：单敌直接返回，多敌弹列表
-        protected async Task<Creature> PickEnemy()
-        {
-            try
-            {
-                var cs = Owner.Creature != null ? Owner.Creature.CombatState : null;
-                var alive = new List<Creature>();
-                if (cs != null && cs.Enemies != null)
-                    foreach (var e in cs.Enemies) if (e != null && !e.IsDead) alive.Add(e);
-                if (alive.Count == 0) return null;
-                if (alive.Count == 1) return alive[0];
-                var labels = new string[alive.Count];
-                for (int i = 0; i < alive.Count; i++)
-                    labels[i] = alive[i].Name + "  (" + alive[i].CurrentHp + "/" + alive[i].MaxHp + ")";
-                int idx = await Visuals.ChooseMany("选择目标", labels);
-                if (idx < 0 || idx >= alive.Count) idx = 0;
-                return alive[idx];
-            }
-            catch (Exception e) { ZLog.W("pick enemy fail " + e.Message); return null; }
         }
 
         protected float RollDice(out int value)
@@ -622,7 +610,9 @@ namespace Zhiji
     /// `AllCards.First(c => c.Rarity == CardRarity.Basic && c.Tags.Contains(CardTag.Strike))`；
     /// 旧实现初始牌组用铁甲 Strike/Defend 且它们不在本卡池，绕过 mod 前缀的路径会抛
     /// "Sequence contains no matching element"，让先古事件/巨大扭蛋的 await 永不完成。
-    /// 数值与铁甲基础牌一致（1 费 6 伤，升级 +3）；不调用 CountUse，保持旧初始牌组的攻防计数行为。
+    /// 数值与铁甲基础牌一致（1 费 6 伤，升级 +3）。
+    /// 3.3.95（红队 P1 #5）：调用 CountUse(play, false) 只计攻防，不发空放奖励；
+    /// 与「攻防计数」词条（含基础牌）一致，同时不引入空放格挡/搏动收益。
     /// </summary>
     public sealed class ZhijiStrike : ZhijiCard
     {
@@ -635,6 +625,7 @@ namespace Zhiji
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play, false);
             await Hit(ctx, play, play.Target, DV("Damage", 6), "vfx/vfx_attack_slash");
             Sync(ctx);
         }
@@ -643,6 +634,7 @@ namespace Zhiji
     /// <summary>
     /// 吱咿自有基础防御（3.3.86）：Basic 稀有度 + Defend 标签，进 ZhijiCardPool 与初始牌组。
     /// 与 ZhijiStrike 同一原因（LargeCapsule.GetDefendForCharacter 的 .First 假设）；1 费 5 格挡，升级 +3。
+    /// 3.3.95（红队 P1 #5）：调用 CountUse(play, false) 只计防守，不发空放格挡/搏动奖励。
     /// </summary>
     public sealed class ZhijiDefend : ZhijiCard
     {
@@ -656,6 +648,7 @@ namespace Zhiji
         }
         protected override async Task OnPlay(PlayerChoiceContext ctx, CardPlay play)
         {
+            CountUse(play, false);
             await CreatureCmd.GainBlock(Owner.Creature, DV("Block", 5), ValueProp.Move, play, false);
             Sync(ctx);
         }

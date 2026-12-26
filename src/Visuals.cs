@@ -10,7 +10,6 @@ namespace Zhiji
     /// 战斗内的小人：用 GIF 拆帧做成 AnimatedSprite2D
     public static class Visuals
     {
-        static AnimatedSprite2D _sprite;
         static bool _red;
 
         static bool IsUnboundMode()
@@ -106,11 +105,6 @@ namespace Zhiji
                 {
                     ApplyIdleMotion(_overlay);
                     if (_overlay != null && GodotObject.IsInstanceValid(_overlay)) n++;
-                }
-                catch { }
-                try
-                {
-                    if (_sprite != null && GodotObject.IsInstanceValid(_sprite)) { ApplyIdleMotion(_sprite); n++; }
                 }
                 catch { }
                 for (int i = _sceneSprites.Count - 1; i >= 0; i--)
@@ -680,7 +674,6 @@ namespace Zhiji
                         if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = false;
                         if (_fxLayer != null && GodotObject.IsInstanceValid(_fxLayer)) _fxLayer.Visible = false;
                         if (_zoomLayer != null && GodotObject.IsInstanceValid(_zoomLayer)) _zoomLayer.Visible = false;
-                        if (_choiceLayer != null && GodotObject.IsInstanceValid(_choiceLayer)) _choiceLayer.Visible = false;
                         return;
                     }
                     else if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = true;
@@ -1482,8 +1475,6 @@ namespace Zhiji
             catch (Exception e) { ZLog.W("harvest end fail " + e.Message); }
         }
 
-        static readonly List<CanvasItem> Hidden = new List<CanvasItem>();
-
         static bool _overlayWanted;
 
         /// 打开抽牌/弃牌/消耗堆界面时，把自己的立绘藏起来，避免盖住 UI
@@ -1690,7 +1681,7 @@ namespace Zhiji
             try
             {
                 HideOverlay();
-                Godot.CanvasLayer[] layers = { _statLayer, _fxLayer, _zoomLayer, _choiceLayer };
+                Godot.CanvasLayer[] layers = { _statLayer, _fxLayer, _zoomLayer };
                 int n = 0;
                 foreach (var cl in layers)
                 {
@@ -2056,25 +2047,6 @@ void fragment() {
             catch (Exception e) { ZLog.W("screen zoom init fail " + e.Message); }
         }
 
-        /// 实时放大横带内的游戏画面：zoom 从 z0→z1，焦点从 f0→f1，dur 秒
-        public static void PlayScreenZoom(float z0, float z1, float f0, float f1, float dur, float bandTop = 0.06f, float bandBottom = 0.75f)
-        {
-            try
-            {
-                EnsureScreenZoom();
-                if (_zoomRect == null || _zoomMat == null) return;
-                _z0 = z0; _z1 = z1; _f0 = f0; _f1 = f1;
-                _zDur = Math.Max(0.05f, dur); _zT = 0f;
-                _bt = bandTop; _bb = bandBottom;
-                _zActive = true;
-                _zoomRect.Visible = true;
-                ApplyZoom(z0, f0);
-                if (_zoomTimer != null) _zoomTimer.Start();
-                ZLog.W("screen zoom start " + z0 + "->" + z1 + " focus " + f0 + "->" + f1 + " dur=" + dur);
-            }
-            catch (Exception e) { ZLog.W("screen zoom play fail " + e.Message); }
-        }
-
         /// 带 X 焦点的版本（瞄准目标用）
         public static void PlayScreenZoomXY(float z0, float z1, float fx0, float fy0, float fx1, float fy1, float dur, float bandTop = 0.05f, float bandBottom = 0.95f)
         {
@@ -2101,17 +2073,6 @@ void fragment() {
             _zoomMat.SetShaderParameter("zoom", z);
             _zoomMat.SetShaderParameter("focus_x", fx);
             _zoomMat.SetShaderParameter("focus_y", fy);
-            _zoomMat.SetShaderParameter("band_top", _bt);
-            _zoomMat.SetShaderParameter("band_bottom", _bb);
-            _zoomMat.SetShaderParameter("alpha", 1.0f);
-        }
-
-        static void ApplyZoom(float z, float f)
-        {
-            if (_zoomMat == null) return;
-            _zoomMat.SetShaderParameter("zoom", z);
-            _zoomMat.SetShaderParameter("focus_x", 0.5f);
-            _zoomMat.SetShaderParameter("focus_y", f);
             _zoomMat.SetShaderParameter("band_top", _bt);
             _zoomMat.SetShaderParameter("band_bottom", _bb);
             _zoomMat.SetShaderParameter("alpha", 1.0f);
@@ -2316,104 +2277,6 @@ void fragment() {
             catch { return -2f; }
         }
 
-        // ===== 一牌两用：战斗内二选一按钮 =====
-        static CanvasLayer _choiceLayer;
-        static int _choiceResult;
-
-        public static int ChoiceResult { get { return _choiceResult; } set { _choiceResult = value; } }
-
-        public static async System.Threading.Tasks.Task<int> Choose(string left, string right)
-        {
-            _choiceResult = -1;
-            try
-            {
-                var tree = Engine.GetMainLoop() as SceneTree;
-                if (tree == null) return 0;
-                var vp = tree.Root.GetVisibleRect().Size;
-                _choiceLayer = new CanvasLayer();
-                _choiceLayer.Layer = 85;
-                tree.Root.AddChild(_choiceLayer);
-                var box = new Godot.HBoxContainer();
-                box.Position = new Vector2(vp.X * 0.5f - 320, vp.Y * 0.72f);
-                box.Size = new Vector2(640, 90);
-                box.AddThemeConstantOverride("separation", 24);
-                _choiceLayer.AddChild(box);
-                for (int i = 0; i < 2; i++)
-                {
-                    var b = new Godot.Button();
-                    b.Text = i == 0 ? left : right;
-                    b.CustomMinimumSize = new Vector2(300, 80);
-                    b.AddThemeFontSizeOverride("font_size", 30);
-                    int idx = i;
-                    b.Pressed += () => { _choiceResult = idx; };
-                    box.AddChild(b);
-                }
-                ZLog.W("choice shown: " + left + " / " + right);
-                while (_choiceResult < 0)
-                {
-                    var t = tree.CreateTimer(0.05);
-                    await t.ToSignal(t, "timeout");
-                }
-                var r = _choiceResult;
-                HideChoice();
-                ZLog.W("choice picked " + r);
-                return r;
-            }
-            catch (Exception e) { ZLog.W("choice fail " + e.Message); HideChoice(); return 0; }
-        }
-
-        // 多选项（选择敌人等）
-        public static async System.Threading.Tasks.Task<int> ChooseMany(string title, string[] labels)
-        {
-            _choiceResult = -1;
-            try
-            {
-                var tree = Engine.GetMainLoop() as SceneTree;
-                if (tree == null) return 0;
-                var vp = tree.Root.GetVisibleRect().Size;
-                _choiceLayer = new CanvasLayer();
-                _choiceLayer.Layer = 85;
-                tree.Root.AddChild(_choiceLayer);
-                var box = new Godot.VBoxContainer();
-                box.Position = new Vector2(vp.X * 0.5f - 260, vp.Y * 0.55f);
-                box.AddThemeConstantOverride("separation", 14);
-                _choiceLayer.AddChild(box);
-                if (!string.IsNullOrEmpty(title))
-                {
-                    var lbl = new Godot.Label();
-                    lbl.Text = title;
-                    lbl.AddThemeFontSizeOverride("font_size", 26);
-                    box.AddChild(lbl);
-                }
-                for (int i = 0; i < labels.Length; i++)
-                {
-                    var b = new Godot.Button();
-                    b.Text = labels[i];
-                    b.CustomMinimumSize = new Vector2(520, 64);
-                    b.AddThemeFontSizeOverride("font_size", 26);
-                    int idx = i;
-                    b.Pressed += () => { _choiceResult = idx; };
-                    box.AddChild(b);
-                }
-                ZLog.W("choose-many shown n=" + labels.Length);
-                while (_choiceResult < 0)
-                {
-                    var t = tree.CreateTimer(0.05);
-                    await t.ToSignal(t, "timeout");
-                }
-                var r = _choiceResult;
-                HideChoice();
-                return r;
-            }
-            catch (Exception e) { ZLog.W("choose-many fail " + e.Message); HideChoice(); return 0; }
-        }
-
-        public static void HideChoice()
-        {
-            try { if (_choiceLayer != null && GodotObject.IsInstanceValid(_choiceLayer)) _choiceLayer.QueueFree(); } catch { }
-            _choiceLayer = null;
-        }
-
         // ===== 强化敌人开关 =====
         // 0=关  1=普通（5/10/20 倍）  2=测试（4000 倍，方便测机制）
         public static int BuffMode = 0;   // 已停用（强化敌人开关移除）
@@ -2450,49 +2313,6 @@ void fragment() {
                 ZLog.W("difficulty toggle shown");
             }
             catch (Exception e) { ZLog.W("difficulty toggle fail " + e.Message); }
-        }
-
-        // ===== 测试用：一键获得「巨大扭蛋」 =====
-        static CanvasLayer _relicBtnLayer;
-
-        public static void ShowRelicButton(MegaCrit.Sts2.Core.Entities.Players.Player player)
-        {
-            try
-            {
-                var tree = Engine.GetMainLoop() as SceneTree;
-                if (tree == null || player == null) return;
-                if (_relicBtnLayer != null && GodotObject.IsInstanceValid(_relicBtnLayer)) return;
-                var vp = tree.Root.GetVisibleRect().Size;
-                _relicBtnLayer = new CanvasLayer();
-                _relicBtnLayer.Layer = 95;
-                tree.Root.AddChild(_relicBtnLayer);
-                var b = new Button();
-                b.Text = "获得巨大扭蛋";
-                b.Position = new Vector2(24, vp.Y - 120);
-                b.Size = new Vector2(300, 64);
-                b.AddThemeFontSizeOverride("font_size", 24);
-                b.Pressed += () =>
-                {
-                    try
-                    {
-                        var canonical = MegaCrit.Sts2.Core.Models.ModelDb.Relic<MegaCrit.Sts2.Core.Models.Relics.ToyBox>();
-                        if (canonical == null) { ZLog.W("toybox model null"); return; }
-                        var model = canonical.ToMutable();   // 关键：canonical 不可变，必须取 mutable 副本
-                        var t = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain(model, player);
-                        _ = t.ContinueWith(x =>
-                        {
-                            ZLog.W("toybox obtain status=" + x.Status);
-                            if (x.Exception != null) ZLog.W("toybox ex: " + x.Exception.GetBaseException());
-                        });
-
-                        ZLog.W("debug: obtaining ToyBox");
-                    }
-                    catch (Exception e) { ZLog.W("obtain toybox fail " + e.Message); }
-                };
-                _relicBtnLayer.AddChild(b);
-                ZLog.W("relic button shown");
-            }
-            catch (Exception e) { ZLog.W("relic button fail " + e.Message); }
         }
 
         // ===== 全屏变身演出（用 Godot Timer 驱动，逐帧懒加载） =====
@@ -2878,24 +2698,6 @@ void fragment() {
             catch (Exception e) { ZLog.W("dice tick fail " + e.Message); }
         }
 
-        // 商店等全屏 UI 打开时，把战斗立绘层压到 UI 下面（layer -1），而不是直接隐藏
-        public static void SetOverlayBehindUi(bool behind)
-        {
-            try
-            {
-                if (_layer == null || !GodotObject.IsInstanceValid(_layer)) return;
-                int want = behind ? -1 : 1;
-                if (_layer.Layer != want) _layer.Layer = want;
-            }
-            catch { }
-        }
-
-        public static bool IsOverlayVisible()
-        {
-            try { return _overlay != null && GodotObject.IsInstanceValid(_overlay) && _overlay.Visible; }
-            catch { return false; }
-        }
-
         public static void HideOverlay()
         {
             try
@@ -2974,105 +2776,6 @@ void fragment() {
             catch (Exception e) { ZLog.W("overlay oneshot fail " + e.Message); }
         }
 
-        public static bool IsRed() { return _red; }
-
-        public static bool HasSprite()
-        {
-            return _sprite != null && GodotObject.IsInstanceValid(_sprite);
-        }
-
-        public static bool IsCombatVisuals(Node node)
-        {
-            try
-            {
-                var p = node;
-                for (int i = 0; i < 12 && p != null; i++)
-                {
-                    string n = p.GetType().Name;
-                    if (n.Contains("Combat")) return true;
-                    p = p.GetParent();
-                }
-            }
-            catch { }
-            return false;
-        }
-
-        public static bool InCombat()
-        {
-            try
-            {
-                var cm = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
-                if (cm == null) return false;
-                return cm.IsInProgress || cm.IsStarting || cm.CurrentCombatId != null;
-            }
-            catch { return false; }
-        }
-
-        public static void HideSpine(Node parent)
-        {
-            try
-            {
-                Hidden.Clear();
-                foreach (var c in parent.GetChildren())
-                {
-                    var cn = c as Node;
-                    if (cn == null) continue;
-                    var nm = cn.Name.ToString();
-                    if (nm == "Visuals" || nm.Contains("Spine") || nm == "SpineSprite")
-                    {
-                        var ci = cn as CanvasItem;
-                        if (ci != null && ci.Visible) { ci.Visible = false; Hidden.Add(ci); }
-                    }
-                }
-                ZLog.W("hid spine nodes=" + Hidden.Count);
-            }
-            catch (Exception e) { ZLog.W("hide spine fail " + e.Message); }
-        }
-
-        public static bool Spawn(Node parent, bool red)
-        {
-            try
-            {
-                if (_sprite != null && GodotObject.IsInstanceValid(_sprite))
-                {
-                    if (_sprite.GetParent() == parent) return true;
-                    _sprite.QueueFree();
-                }
-                _sprite = null;
-                _red = red;
-                _sprite = new AnimatedSprite2D();
-                _sprite.Name = "ZhijiAnim";
-                _sprite.SpriteFrames = Build(red ? RedP("idle") : KidPrefix("kid_idle"));
-                _sprite.Centered = false;
-                _sprite.ZIndex = 20;
-                var s = red ? 1.50f : 0.62f;
-                _sprite.Scale = new Vector2(s, s);
-                _sprite.Position = new Vector2(red ? -300f : -110f, red ? -520f : -230f);
-                parent.AddChild(_sprite);
-                _sprite.Play("default");
-                ApplyIdleMotion(_sprite);
-                ZLog.W("animated sprite spawned red=" + red + " scale=" + _sprite.Scale.X + " pos=" + _sprite.Position.X + "," + _sprite.Position.Y);
-                return true;
-            }
-            catch (Exception e) { ZLog.W("visuals spawn fail " + e.Message); return false; }
-        }
-
-        public static void Despawn()
-        {
-            try
-            {
-                if (_sprite != null && GodotObject.IsInstanceValid(_sprite)) _sprite.QueueFree();
-                _sprite = null;
-                foreach (var h in Hidden)
-                {
-                    try { if (h != null && GodotObject.IsInstanceValid(h)) h.Visible = true; } catch { }
-                }
-                Hidden.Clear();
-                ZLog.W("sprite despawned");
-            }
-            catch (Exception e) { ZLog.W("despawn fail " + e.Message); }
-        }
-
         static readonly Dictionary<string, SpriteFrames> Cache = new Dictionary<string, SpriteFrames>();
 
         public static int FrameCount(string prefix)
@@ -3088,24 +2791,6 @@ void fragment() {
             f = Build(prefix, fps);
             Cache[prefix] = f;
             return f;
-        }
-
-        public static void OneShot(string prefix, float secs)
-        {
-            try
-            {
-                if (_sprite == null || !GodotObject.IsInstanceValid(_sprite)) return;
-                var f = Frames(prefix);
-                if (f == null || f.GetFrameCount("default") == 0) return;
-                _sprite.SpriteFrames = f;
-                _sprite.Play("default");
-                var spr = _sprite;
-                var tree = _sprite.GetTree();
-                if (tree == null) return;
-                var timer = tree.CreateTimer(secs);
-                timer.Timeout += () => { try { if (spr != null && GodotObject.IsInstanceValid(spr)) SetForm(_red); } catch { } };
-            }
-            catch (Exception e) { ZLog.W("oneshot fail " + prefix + " " + e.Message); }
         }
 
         public static void Attack()
@@ -3224,23 +2909,6 @@ void fragment() {
                 OneShotOverlay(KidPrefix("kid_defend"), MotionActionSecs(motion, 0.4f)); ZLog.W("anim hit kid(fallback)" + mt);
             }
             catch { }
-        }
-
-        public static void SetForm(bool red)
-        {
-            try
-            {
-                _red = red;
-                if (_sprite == null || !GodotObject.IsInstanceValid(_sprite)) return;
-                _sprite.SpriteFrames = Build(red ? RedP("idle") : KidPrefix("kid_idle"));
-                var s = red ? 1.50f : 0.62f;
-                _sprite.Scale = new Vector2(s, s);
-                _sprite.Position = new Vector2(red ? -300f : -110f, red ? -520f : -230f);
-                _sprite.Play("default");
-                ApplyIdleMotion(_sprite);
-                ZLog.W("form switched red=" + red);
-            }
-            catch (Exception e) { ZLog.W("form switch fail " + e.Message); }
         }
 
         public static void Flash(Node parent)
