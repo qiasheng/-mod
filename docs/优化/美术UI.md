@@ -1436,3 +1436,14 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **UI/代码边界**：`src/Visuals.cs` 本轮未改（3.3.102 的 `_ostyLayer`/`HoverTipCoversHud`/`t:uistate` 保留，3.3.103 的 HUD 2 倍速文案保留）；`src/Events.cs` 只改事件逻辑/日志（失败恢复选项时 `SetEventState` 仍走原 UI 重建路径，不新增/改贴图、不改选项布局）；`tools/v2-wave5.sh` 新增 events/oldsave 为文本/日志门禁，不涉及截图。
 - **事件页/旧档 V3 未拍**：3.3.104 未运行 GPU 截图；3.3.103/3.3.104 的卡面/事件页真实鼠标截图留给下一轮/QA。3.3.102 的 V3 仍有效（`r54v-3.3.102-selfdrawn/`），16:10 HUD 由 qa-runner 补（`eba3284` PASS）。
 - **未做/下一轮**：事件失败后恢复初始页的 V3 截图（`t:failobtain` + 选项重建）；旧档 flags=65/97/3 的 V3（`t:runflags`/`t:hatchlate` 已 V2 覆盖）；美术 P2-3/4/5。
+
+## 50. 第 47 轮（3.3.105）：药水池补全 2 瓶本地图标（回镰油/预判露）+ 旧 4 瓶保护
+
+- **新增美术资源（本地，不入 git；6 个文件）**：
+  - `pkg/zhiji/art/potion_reap_oil.png`（128×128 透明底）：琥珀色油瓶 + 金环月牙镰纹（收割/自助餐）；`potion_reap_oil_big.png`（512×512 Lanczos）、`potion_reap_oil_outline.png`（128×128 白色剪影，`-fill white -colorize 100 -morphology Dilate Disk:2`，PotionLab 池色描边用）。
+  - `pkg/zhiji/art/potion_foretell_dew.png`（128×128）：青蓝露瓶 + 眼纹（预判）；`potion_foretell_dew_big.png`（512×512）、`potion_foretell_dew_outline.png`（128×128 白色剪影）。
+  - **来源/许可**：全部由 `tools/art/make-potion-art.sh` 以 ImageMagick 基础图元（圆/圆角矩形/多边形）程序化绘制，不取样/不复制任何原版或第三方素材；本项目自有（CC BY 4.0，随 mod 分发）。art 顶层 321→**327**（递归 927；6 个新文件）。
+- **旧 4 瓶保护**：`make-potion-art.sh` 默认只生成新增 2 瓶（+ `_big`/`_outline`），**不再覆盖** 3.3.100 art-applier 的 4 瓶精细图标（旧图元已被取代）；确需重生成旧 4 瓶用 `ZHIJI_POTION_ALL=1`。首跑曾误覆盖 4 瓶 → 已从本次备份恢复（sha256 逐个核对一致）；备份 `/home/firefly/zhiji-art-backup/20261226-1900-potions/`（12 个旧药水文件）；`transform*`/开大动画本体/时长/裁切/来源未触碰、未入 git。
+- **UI 代码**：`src/Potions.cs` 新增 `ReapOil`/`ForetellDew`（`IconName` → 本地图，`PotionImagePrefix` 自动命中；`PotionOutlinePrefix` 自动命中 `_outline`）；`ZhijiPotionPool` 4→6；`ModEntry` `potions` Loc 4 键（标题/描述，`MechanicTipsForPotion` 按描述含「收割/自助餐/预判」自动挂词条）；无新界面/布局/版式改动。
+- **验证**：V1 `POTION potions=6 missingTitle=0 missingDesc=0 missingVar=0 iconsMissing=0 poolType=True rarities=Common:3,Rare:1,Uncommon:2`、`COUNTS potions=6`；V2 r57reg **204/204**：`t:potion count=6 pool=6/6 loc=12/12 icons=6/6 outlines=6/6 options=6/6 gameTitle=6/6 roll=300/300 seen=6/6 rarities=Common:3,Rare:1,Uncommon:2 ids=BLEED_FLASK,CRIMSON_FEAST,FORETELL_DEW,PULSE_DEW,REAP_OIL,VILE_BREW`、`potionfmt_reap`/`potionfmt_foretell` 占位符代入正确；`wave8` 39/39（真实发放/使用：回镰油幼年+25 收割、红神+5 自助餐；预判露+2 层预判、两次 hurt 预判闪避触发残影风铃、第三击不闪避）；V3 `zhs` 实拍见 `docs/优化/交接-验证.md` §59 / `evidence/w8v-3.3.105/`（药水栏 + 两瓶悬停 tooltip）。
+- **未做/下一轮**：PotionLab 图鉴 6 瓶实拍（真实鼠标）；16:10 药水栏；美术 P2-3/4/5 无候选；**`transform*`/开大动画本体/帧/裁切/时长/来源永久禁止**。
