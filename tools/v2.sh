@@ -343,6 +343,33 @@ case "${1:-}" in
         # 3.3.90：药水描述 {Pulse}/{Bleed}/... 必须由游戏 SmartFormat 代入（r34b 实测 tooltip 显示字面量
         # {Pulse}：LocTextPrefix 直接返回原文绕过了格式化；已对 potions 表放行原生 GetFormattedText）。
         run_case potionfmt "t:potion" "t:potion detail PULSE_DEW vars=\[Pulse\] text=\[获得 7 点【搏动】。\]" 60
+        # 3.3.97（并行内容提案 P0）：「孵化·余温」晚签——拒绝 Hatch 后本幕下一个事件可补签或熄火。
+        # 初始 state：HatchSeen 已置（旧档/真实拒绝后）、无 HatchRefused、无 UnboundHeart、首幕。
+        run_case hatchlate_pure  "t:hatchlate" "t:hatchlate title=孵化·余温 options=2 keys=8/8 loss=10 gold=25 heal=8 gate=True seen=True refused=False late=False act=0 heart=False force=False" 30
+        run_case hatchlate_reset "t:hatchlate:reset" "t:hatchlate reset seen=True refused=False late=False" 30
+        run_case hatchlate_refuse "t:hatchlate:refuse" "t:hatchlate refuse seen=True refused=True late=False" 30
+        run_case hatchlate_force "t:hatchlate" "t:hatchlate title=孵化·余温 .*refused=True late=False act=0 heart=False force=True" 30
+        # 出事件房 → 进入本幕下一个事件（RoundTeaParty 真实宿主）；force=True / 标题与 2 选项被替换。
+        run_case hatchlate_leave "proceed" "debug proceed invoked" 30
+        run_case hatchlate_evm   "t:evm:RoundTeaParty" "event room ready host=RoundTeaParty force=True" 90
+        run_case hatchlate_event "t:event" "t:event host=RoundTeaParty title=孵化·余温 options=2 \[把手按回去\|把余温也熄了\]" 60
+        # 熄火分支：+25 金、回复 8% 最大生命、置 HatchLateDone；完成后 force=False 且回到宿主标题/结果页。
+        run_case hatchlate_ext   "press:把余温也熄了" "hatchlate extinguished: gold \+25 heal [0-9]+ now=[0-9]+/[0-9]+ gold=[0-9]+" 60
+        run_case hatchlate_after_ext "t:hatchlate" "t:hatchlate title=孵化·余温 .*late=True act=0 heart=False force=False" 30
+        run_case hatchlate_page  "t:event" "t:event host=RoundTeaParty .*finished=True desc=你把最后一盏灯也关了" 30
+        # 晚签分支：另一个宿主（ShrineOfTheWarlord）重新触发 → 接受：失控之心 + 全牌组附魔 + 1 张召唤牌 −10% 生命。
+        run_case hatchlate_leave2 "proceed" "debug proceed invoked" 30
+        run_case hatchlate_reset2 "t:hatchlate:reset" "t:hatchlate reset seen=True refused=False late=False" 30
+        run_case hatchlate_refuse2 "t:hatchlate:refuse" "t:hatchlate refuse seen=True refused=True late=False" 30
+        run_case hatchlate_evm2  "t:evm:ShrineOfTheWarlord" "event room ready host=ShrineOfTheWarlord force=True" 90
+        run_case hatchlate_event2 "t:event" "t:event host=ShrineOfTheWarlord title=孵化·余温 options=2 \[把手按回去\|把余温也熄了\]" 60
+        run_case hatchlate_accept "press:把手按回去" "hatchlate accepted: enchanted [0-9]+ cards maxhp -[0-9]+ max=[0-9]+" 60
+        run_case hatchlate_done  "t:hatchlate" "t:hatchlate title=孵化·余温 .*late=True act=0 heart=True force=False" 30
+        run_case hatchlate_deck  "deck" "deck\(15\): .*(FEAST_CALL|MULTIPLY_GUEST|SACRIFICE_GUEST)" 30
+        run_case hatchlate_page2 "t:event" "t:event host=ShrineOfTheWarlord .*finished=True desc=你把手按回底座" 30
+        # 注：晚签后 Act2 红神之心照常出现，由独立 V2 会话（干净 profile，= 无调试红神之心）验证：
+        # t:act:1 + t:evm:RoundTeaParty -> event room ready host=RoundTeaParty force=True / title=红神之心 options=3；
+        # 固定回归档在 relic_redheart 用例后已持 RED_GOD_HEART（人为状态），ShouldForceRedGodHeart 会跳过，故此处不重复。
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

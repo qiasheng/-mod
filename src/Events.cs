@@ -1158,10 +1158,127 @@ namespace Zhiji
                     pl.Gold += 75;
                     if (pl.Creature != null) pl.Creature.HealInternal((int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10));
                     try { ZhijiRun.Set(pl, ZhijiRun.HatchSeen); } catch { }
+                    // 3.3.97（并行内容提案 P0）：记下拒绝，让本幕下一个非远古事件可以出现「孵化·余温」。
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchRefused); } catch { }
                 }
             }
             catch (Exception e) { ZLog.W("hatch refuse fail " + e.Message); }
             Finish(ev, "HATCH.pages.REFUSE.description");
+            await Task.CompletedTask;
+        }
+    }
+
+    // 3.3.97（并行内容提案 P0）：红神三连第二入口「孵化·余温」。
+    // 在首幕拒绝「孵化完成」后，本幕下一个非远古/Neow 事件被劫持为余温：仍可补签（失控之心 +
+    // 全牌组附魔 + 1 张随机召唤牌，失去 10% 最大生命），或彻底熄火（+25 金、回复 8% 最大生命）。
+    // 完成后 Act2 红神之心 / Act3 红神余宴照常出现；比早签少 2 张召唤牌并多付 10% 生命作为“晚签成本”。
+    public static class HatchLateEvent
+    {
+        public const int MaxHpLossPercent = 10;
+        public const int ExtinguishGold = 25;
+        public const int ExtinguishHealPercent = 8;
+
+        static LocString L(string key) => new LocString("events", key);
+        public static LocString Title() => L("HATCH_LATE.title");
+        public static LocString InitialDescription() => L("HATCH_LATE.pages.INITIAL.description");
+
+        // 纯函数门槛：首幕 + 未持失控之心 + 已见过孵化 + 已拒绝 + 尚未晚签。
+        public static bool Eligible(int actIndex, bool hasUnboundHeart, bool hatchSeen, bool hatchRefused, bool hatchLateDone)
+            => actIndex == 0 && !hasUnboundHeart && hatchSeen && hatchRefused && !hatchLateDone;
+
+        public static IReadOnlyList<EventOption> BuildOptions(EventModel ev)
+        {
+            var accept = new EventOption(ev, EvGuard.Wrap(ev, "HATCH_LATE.pages.INITIAL.description", "hatchlate accept", () => Accept(ev)), L("HATCH_LATE.options.ACCEPT.title"), L("HATCH_LATE.options.ACCEPT.description"), "ACCEPT", System.Array.Empty<IHoverTip>());
+            var extinguish = new EventOption(ev, EvGuard.Wrap(ev, "HATCH_LATE.pages.INITIAL.description", "hatchlate extinguish", () => Extinguish(ev)), L("HATCH_LATE.options.EXTINGUISH.title"), L("HATCH_LATE.options.EXTINGUISH.description"), "EXTINGUISH", System.Array.Empty<IHoverTip>());
+            return new List<EventOption> { accept, extinguish };
+        }
+
+        static void Finish(EventModel ev, string key)
+        {
+            try
+            {
+                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (m != null) m.Invoke(ev, new object[] { L(key) });
+            }
+            catch (Exception e) { ZLog.W("hatch late finish fail " + e.Message); }
+        }
+
+        // 全牌组 Attack/Skill 附魔「失控」——与早签共用同一规则（早签在 HatchEvent.Accept 内联）。
+        public static int EnchantDeck(Player pl, string tag)
+        {
+            int n = 0;
+            try
+            {
+                if (pl != null && pl.Deck != null && pl.Deck.Cards != null)
+                    foreach (var c in pl.Deck.Cards)
+                    {
+                        if (c == null) continue;
+                        if (c.Type != MegaCrit.Sts2.Core.Entities.Cards.CardType.Attack && c.Type != MegaCrit.Sts2.Core.Entities.Cards.CardType.Skill) continue;
+                        try { MegaCrit.Sts2.Core.Commands.CardCmd.Enchant<UnboundRage>(c, 1m); n++; } catch { }
+                    }
+            }
+            catch (Exception e) { ZLog.W(tag + " enchant fail " + e.Message); }
+            return n;
+        }
+
+        static async Task Accept(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    bool already = false;
+                    try { if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { already = true; break; } } catch { }
+                    if (!already)
+                    {
+                        _ = MegaCrit.Sts2.Core.Commands.RelicCmd.Obtain<UnboundHeart>(pl)
+                            .ContinueWith(x => ZLog.W("hatchlate heart ok=" + (x.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)));
+                    }
+                    int ench = EnchantDeck(pl, "hatchlate");
+                    int lost = 0;
+                    if (pl.Creature != null)
+                    {
+                        lost = (int)System.Math.Ceiling(pl.Creature.MaxHp * MaxHpLossPercent / 100.0);
+                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - lost));
+                    }
+                    // 随机 1 张基础召唤牌（早签给三张，晚签只给一张，作为迟到的成本）。
+                    try
+                    {
+                        RedCradleEvent.AddCardsPublic(pl, c => c is FeastCall || c is MultiplyGuest || c is SacrificeGuest, 1, true);
+                    }
+                    catch (Exception eGs) { ZLog.W("hatchlate grant summon fail " + eGs.Message); }
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateDone); } catch { }
+                    ZLog.W("hatchlate accepted: enchanted " + ench + " cards maxhp -" + lost + " max=" + (pl.Creature != null ? pl.Creature.MaxHp : -1));
+                }
+            }
+            catch (Exception e) { ZLog.W("hatchlate accept fail " + e.Message); }
+            Finish(ev, "HATCH_LATE.pages.ACCEPT.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Extinguish(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    pl.Gold += ExtinguishGold;
+                    int healed = 0;
+                    if (pl.Creature != null)
+                    {
+                        healed = (int)System.Math.Ceiling(pl.Creature.MaxHp * ExtinguishHealPercent / 100.0);
+                        pl.Creature.HealInternal(healed);
+                    }
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateDone); } catch { }
+                    ZLog.W("hatchlate extinguished: gold +" + ExtinguishGold + " heal " + healed
+                        + " now=" + (pl.Creature != null ? pl.Creature.CurrentHp : -1) + "/" + (pl.Creature != null ? pl.Creature.MaxHp : -1)
+                        + " gold=" + pl.Gold);
+                }
+            }
+            catch (Exception e) { ZLog.W("hatchlate extinguish fail " + e.Message); }
+            Finish(ev, "HATCH_LATE.pages.EXTINGUISH.description");
             await Task.CompletedTask;
         }
     }

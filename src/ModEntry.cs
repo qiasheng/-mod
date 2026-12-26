@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.96");
+            ZLog.W("entry build 3.3.97");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3378,6 +3378,69 @@ namespace Zhiji
                                     + " leaveGold=" + RedAfterFeastEvent.LeaveGold + " gate=" + gate);
                             }
                             catch (Exception eRf) { ZLog.W("t:redfeast fail " + eRf.GetBaseException().Message); }
+                        }
+                        else if (which == "hatchlate" || which == "hatchlate:refuse" || which == "hatchlate:reset")
+                        {
+                            // 3.3.97（并行内容提案 P0）：「孵化·余温」——Loc 8 键/2 选项/门槛纯函数/当前局 flags/force。
+                            // :refuse 模拟「推开合同」之后（HatchSeen+HatchRefused、清 HatchLateDone）；
+                            // :reset 清 HatchRefused+HatchLateDone，模拟没有拒绝位的旧档。
+                            try
+                            {
+                                var plHl = DebugPlayer();
+                                if (plHl == null) ZLog.W("t:" + which + " no player");
+                                else if (which == "hatchlate:refuse")
+                                {
+                                    ZhijiRun.Set(plHl, ZhijiRun.HatchSeen);
+                                    ZhijiRun.Set(plHl, ZhijiRun.HatchRefused);
+                                    ZhijiRun.Clear(plHl, ZhijiRun.HatchLateDone);
+                                    ZLog.W("t:hatchlate refuse seen=" + ZhijiRun.Has(plHl, ZhijiRun.HatchSeen)
+                                        + " refused=" + ZhijiRun.Has(plHl, ZhijiRun.HatchRefused)
+                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone));
+                                }
+                                else if (which == "hatchlate:reset")
+                                {
+                                    ZhijiRun.Clear(plHl, ZhijiRun.HatchRefused);
+                                    ZhijiRun.Clear(plHl, ZhijiRun.HatchLateDone);
+                                    ZLog.W("t:hatchlate reset seen=" + ZhijiRun.Has(plHl, ZhijiRun.HatchSeen)
+                                        + " refused=" + ZhijiRun.Has(plHl, ZhijiRun.HatchRefused)
+                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone));
+                                }
+                                else
+                                {
+                                    string[] keysHl = {
+                                        "HATCH_LATE.title", "HATCH_LATE.pages.INITIAL.description",
+                                        "HATCH_LATE.options.ACCEPT.title", "HATCH_LATE.options.ACCEPT.description",
+                                        "HATCH_LATE.options.EXTINGUISH.title", "HATCH_LATE.options.EXTINGUISH.description",
+                                        "HATCH_LATE.pages.ACCEPT.description", "HATCH_LATE.pages.EXTINGUISH.description"
+                                    };
+                                    int nHl = 0; string titleHl = "?";
+                                    foreach (var kHl in keysHl)
+                                    {
+                                        if (Loc.TryGet("events", kHl, out string vHl)) { nHl++; if (kHl == "HATCH_LATE.title") titleHl = vHl; }
+                                    }
+                                    var evHl = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.RoundTeaParty>();
+                                    var opsHl = HatchLateEvent.BuildOptions(evHl);
+                                    bool gateHl = HatchLateEvent.Eligible(0, false, true, true, false)
+                                        && !HatchLateEvent.Eligible(0, false, true, false, false)
+                                        && !HatchLateEvent.Eligible(0, false, false, true, false)
+                                        && !HatchLateEvent.Eligible(0, true, true, true, false)
+                                        && !HatchLateEvent.Eligible(1, false, true, true, false)
+                                        && !HatchLateEvent.Eligible(0, false, true, true, true);
+                                    bool heartHl = false;
+                                    if (plHl.Relics != null) foreach (var rHl in plHl.Relics) if (rHl is UnboundHeart) { heartHl = true; break; }
+                                    int actHl = -1;
+                                    try { actHl = plHl.RunState.CurrentActIndex; } catch { }
+                                    bool forceHl = ShouldForceHatchLate(evHl);
+                                    ZLog.W("t:hatchlate title=" + titleHl + " options=" + opsHl.Count + " keys=" + nHl + "/" + keysHl.Length
+                                        + " loss=" + HatchLateEvent.MaxHpLossPercent + " gold=" + HatchLateEvent.ExtinguishGold + " heal=" + HatchLateEvent.ExtinguishHealPercent
+                                        + " gate=" + gateHl + " seen=" + ZhijiRun.Has(plHl, ZhijiRun.HatchSeen)
+                                        + " refused=" + ZhijiRun.Has(plHl, ZhijiRun.HatchRefused)
+                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone)
+                                        + " act=" + actHl + " heart=" + heartHl + " force=" + forceHl
+                                        + " gold=" + plHl.Gold + " hp=" + (plHl.Creature != null ? plHl.Creature.CurrentHp + "/" + plHl.Creature.MaxHp : "?"));
+                                }
+                            }
+                            catch (Exception eHl) { ZLog.W("t:hatchlate fail " + eHl.GetBaseException().Message); }
                         }
                         else if (which == "reaptest")
                         {
@@ -6773,7 +6836,7 @@ namespace Zhiji
                 if (__instance == null) return;
                 var f = __instance.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
                 var model = f != null ? f.GetValue(__instance) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                bool force = model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model));
+                bool force = model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model) || ShouldForceHatchLate(model));
                 // 3.3.80：红神之心/余宴的事件底图只在事件被劫持时显示，离开后不再污染后续事件房间
                 //（此前 _redHeartArtActive 置 true 后从不复位，红神之心之后的任意事件都会沿用红心底图）。
                 _redHeartArtActive = force;
@@ -6858,7 +6921,7 @@ namespace Zhiji
                     {
                         var f = __instance.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
                         var model = f != null ? f.GetValue(__instance) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                        if (model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model))) _redHeartArtActive = true;
+                        if (model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model) || ShouldForceHatchLate(model))) _redHeartArtActive = true;
                     }
                     catch { }
                 }
@@ -6963,6 +7026,36 @@ namespace Zhiji
             return false;
         }
 
+        // 3.3.97（并行内容提案 P0）：拒绝「孵化完成」后，本幕下一个非远古/Neow 事件 →「孵化·余温」。
+        // 晚签=失控之心+全牌组附魔+1 张召唤牌、失去 10% 最大生命；熄火=+25 金+回复 8% 最大生命。
+        public static bool ShouldForceHatchLate(MegaCrit.Sts2.Core.Models.EventModel ev)
+        {
+            try
+            {
+                if (!IsZhijiRun()) return false;
+                if (ev != null)
+                {
+                    var tn = ev.GetType().FullName ?? "";
+                    if (tn.Contains("Ancient") || tn.Contains("Neow") || tn.Contains("Deprecated")) return false;
+                    if (tn.Contains("MockEventModel")) return false;
+                }
+                var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                var rs = rm != null ? rm.DebugOnlyGetState() : null;
+                var pl = rs != null && rs.Players != null && rs.Players.Count > 0 ? rs.Players[0] : null;
+                if (pl == null) return false;
+                bool hasHeart = false;
+                if (pl.Relics != null) foreach (var r in pl.Relics) if (r is UnboundHeart) { hasHeart = true; break; }
+                int act = -1;
+                try { act = pl.RunState.CurrentActIndex; } catch { }
+                bool ok = HatchLateEvent.Eligible(act, hasHeart,
+                    ZhijiRun.Has(pl, ZhijiRun.HatchSeen), ZhijiRun.Has(pl, ZhijiRun.HatchRefused), ZhijiRun.Has(pl, ZhijiRun.HatchLateDone));
+                if (ok) _redHeartArtActive = true;
+                return ok;
+            }
+            catch { }
+            return false;
+        }
+
         public static bool HatchForceOptionsPrefix(MegaCrit.Sts2.Core.Models.EventModel __instance,
             ref System.Collections.Generic.IReadOnlyList<MegaCrit.Sts2.Core.Events.EventOption> __result)
         {
@@ -6986,6 +7079,11 @@ namespace Zhiji
                     __result = HatchEvent.BuildOptions(__instance);
                     return false;
                 }
+                if (__instance != null && ShouldForceHatchLate(__instance))
+                {
+                    __result = HatchLateEvent.BuildOptions(__instance);
+                    return false;
+                }
             }
             catch (Exception e) { ZLog.W("hatch force fail " + e.Message); }
             return true;
@@ -7001,6 +7099,7 @@ namespace Zhiji
                     if (!IsZhijiRun()) return true;
                     if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.Title(); return false; }
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.Title(); return false; }
+                    if (ShouldForceHatchLate(__instance)) { __result = HatchLateEvent.Title(); return false; }
                     if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.Title(); return false; }
                     if (fn == DinerEvent.Hijacked) { __result = DinerEvent.Title(); return false; }
                     if (fn == RedCradleEvent.Hijacked) { __result = RedCradleEvent.Title(); return false; }
@@ -7028,6 +7127,7 @@ namespace Zhiji
                     if (!IsZhijiRun()) return true;
                     if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.InitialDescription(); return false; }
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.InitialDescription(); return false; }
+                    if (ShouldForceHatchLate(__instance)) { __result = HatchLateEvent.InitialDescription(); return false; }
                     if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.InitialDescription(); return false; }
                     if (fn == DinerEvent.Hijacked) { __result = DinerEvent.InitialDescription(); return false; }
                     if (fn == RedCradleEvent.Hijacked) { __result = RedCradleEvent.InitialDescription(); return false; }
@@ -9609,11 +9709,19 @@ namespace Zhiji
                     {"HATCH.title", "孵化完成"},
                     {"HATCH.pages.INITIAL.description", "展厅里那台摇篮彻底打开了。\n经理把一份合同推过来：「KPI 达标。签了字，你就是产品本身。」\n吱咿看着合同上自己的名字，饿得几乎握不住笔。"},
                     {"HATCH.options.ACCEPT.title", "签下名字"},
-                    {"HATCH.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，全牌组附魔【失控】。\n本局不再回落幼年。"},
+                    {"HATCH.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，本局不再回落幼年；当前牌组中的攻击/技能牌附魔【[gold]失控[/gold]】；获得【[gold]开席[/gold]】【[gold]增殖[/gold]】【[gold]献祭[/gold]】各 1 张。\n每场战斗仍用你的构筑牌组正常抽牌（不替换为红神牌）。"},
                     {"HATCH.options.REFUSE.title", "推开合同"},
-                    {"HATCH.options.REFUSE.description", "获得 75 金币，回复 10% 最大生命。\n拒绝后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续的红神事件。"},
+                    {"HATCH.options.REFUSE.description", "获得 75 金币，回复 10% 最大生命。\n拒绝后，本幕的下一个非远古/Neow 事件会出现【孵化·余温】：还能补签（只给 1 张召唤牌，失去 10% 最大生命），或彻底熄火（25 金，回复 8% 最大生命）。彻底熄火后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续红神事件。"},
                     {"HATCH.pages.ACCEPT.description", "笔尖落下的瞬间，[gold]饥饿[/gold]从胃里烧到眼睛。\n经理鼓掌：「上线成功。」"},
                     {"HATCH.pages.REFUSE.description", "你把合同推回去。经理叹了口气，把一袋金币放在桌上，像给离职员工的遣散费。"},
+                    {"HATCH_LATE.title", "孵化·余温"},
+                    {"HATCH_LATE.pages.INITIAL.description", "展厅的灯已经熄了，那台摇篮还温着。\n你走出门时，经理没有拦你，只把合同翻到最后一页，压在发烫的底座上。\n「[gold]反悔期。[/gold]」他说，「签不签，都随你。」"},
+                    {"HATCH_LATE.options.ACCEPT.title", "把手按回去"},
+                    {"HATCH_LATE.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，本局不再回落幼年；当前牌组中的攻击/技能牌附魔【[gold]失控[/gold]】；随机获得 1 张召唤牌（开席/增殖/献祭）。\n失去 10% 最大生命；之后的红神之心与余宴照常出现。每场战斗仍用你的构筑牌组正常抽牌。"},
+                    {"HATCH_LATE.options.EXTINGUISH.title", "把余温也熄了"},
+                    {"HATCH_LATE.options.EXTINGUISH.description", "获得 25 金币，回复 8% 最大生命。\n本局不再遇到红神事件；奖励与商店不会出现召唤/失控牌。"},
+                    {"HATCH_LATE.pages.ACCEPT.description", "你把手按回底座。余温顺着指尖爬回胃里，饥饿重新烧起来。\n经理把合同收好：「补签生效。这回赠品只剩一份了。」"},
+                    {"HATCH_LATE.pages.EXTINGUISH.description", "你把最后一盏灯也关了。经理把一小袋金币和一卷绷带推过来。\n展厅彻底暗下去，只剩远处红神的心跳，慢慢听不见了。"},
                     {"HARVEST_FEST.title", "丰收祭"},
                     {"HARVEST_FEST.pages.INITIAL.description", "田埂上摆着去年的镰刀和今年的账本。\n戴草帽的会计抬头：「收成可以换钱，也可以换把新镰刀。」"},
                     {"HARVEST_FEST.options.SELL.title", "上交收成"},
@@ -10002,7 +10110,7 @@ namespace Zhiji
                     {"sated_stomach.title", "饱食之胃"},
                     {"sated_stomach.description", "每回合第一次失去生命时，回复该次伤害的一半。"},
                     {"unbound_heart.title", "失控之心"},
-                    {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤（最多 10）。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；每回合开始若【[gold]血肉[/gold]】不在场则自动复活（持有红神之心时：每场首次免费，之后每次消耗 2 [gold]自助餐[/gold]）。"},
+                    {"unbound_heart.description", "永久红神形态，本局不再回落。\n牌组中的攻击/技能牌附魔【[gold]失控[/gold]】：伤害+50%，打出后反伤（最多 10）。\n每回合开始失去 2 点生命；每回合有 15% 概率自动打出一张牌；每回合开始若【[gold]血肉[/gold]】不在场则自动复活（持有红神之心时：每场首次免费，之后每次消耗 2 [gold]自助餐[/gold]）。\n每场战斗用你的构筑牌组正常抽牌（不替换为红神牌）；用攻击击杀敌人时回复 8 点生命。"},
                     {"old_scythe.title", "旧镰刀"},
                     {"old_scythe.description", "每场战斗第一次回合开始时，获得 15 点[gold]收割[/gold]值。"},
                     {"reapstone.title", "回刃石"},

@@ -407,6 +407,8 @@ namespace Zhiji
         public const int VassalGrown = 1 << 2;    // 红神之心带来的眷属 +10 最大生命已结算
         public const int DinerSeen = 1 << 3;      // 阴暗饭馆已被安排过（预留）
         public const int RedFeastDone = 1 << 4;   // 第三层「红神余宴」已完成（3.3.80）
+        public const int HatchRefused = 1 << 5;   // 第一层「孵化完成」被拒绝（3.3.97：允许本幕晚签「孵化·余温」）
+        public const int HatchLateDone = 1 << 6;  // 「孵化·余温」已完成（晚签或熄火，3.3.97）
 
         static string KeyOf(int flag) => "runflag_" + flag;
 
