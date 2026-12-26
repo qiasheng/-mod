@@ -1680,7 +1680,9 @@ namespace Zhiji
                 EnsureFx();
                 HidePlayedCards();
                 var n = CreatureNorm(target);
-                PlayScreenZoomXY(1.0f, 1.9f, 0.5f, 0.55f, n.X, n.Y, 0.45f, 0.02f, 0.98f);
+                // 3.3.107（P2 #6）：推镜到 1.9 后保持（hold=true），直到 HarvestEnd 才收镜；
+                // 旧行为在 0.45s tween 结束时就 StopScreenZoom 隐藏 zoom 层（中段斩击无缩放/红光）。
+                PlayScreenZoomXY(1.0f, 1.9f, 0.5f, 0.55f, n.X, n.Y, 0.45f, 0.02f, 0.98f, true);
                 SetZoomPulse(0.5f);
                 SetZoomVignette(0.55f);
                 ZLog.W("harvest cine start focus=" + n.X.ToString("0.00") + "," + n.Y.ToString("0.00"));
@@ -1737,7 +1739,9 @@ namespace Zhiji
                     ZLog.W("harvest cine end reduced motion=reduced");
                     return;
                 }
-                PlayScreenZoomXY(1.9f, 1.0f, _fx0, _f0, 0.5f, 0.55f, 0.40f, 0.02f, 0.98f);
+                // 3.3.107（P2 #6）：从当前 zoom/focus 平滑收回 1.0/屏幕中心（旧代码从固定 1.9 + 固定
+                // 中心的 _fx0/_f0 起步：推镜未完成时开场跳变，且焦点在收镜瞬间从目标跳回中心）。
+                PlayScreenZoomXY(_zCur, 1.0f, _fxCur, _fyCur, 0.5f, 0.55f, 0.40f, 0.02f, 0.98f);
                 SetZoomPulse(0f);
                 SetZoomVignette(0f);
                 Flash(0.5f, 0.03f, 0.35f);
@@ -2279,6 +2283,8 @@ namespace Zhiji
         static float _fx0 = 0.5f, _fx1 = 0.5f;   // focus X 起止
         static float _bt, _bb;          // 横带上下边界（0~1）
         static bool _zActive;
+        static bool _zHold;                     // 3.3.107：tween 完成后保持 zoom/pulse/vignette（Harvest 中段）
+        static float _zCur = 1f, _fxCur = 0.5f, _fyCur = 0.55f;   // 当前 zoom/focus（HarvestEnd 从此处平滑收回）
 
         const string ZoomShader = @"
 shader_type canvas_item;
@@ -2347,7 +2353,7 @@ void fragment() {
         }
 
         /// 带 X 焦点的版本（瞄准目标用）
-        public static void PlayScreenZoomXY(float z0, float z1, float fx0, float fy0, float fx1, float fy1, float dur, float bandTop = 0.05f, float bandBottom = 0.95f)
+        public static void PlayScreenZoomXY(float z0, float z1, float fx0, float fy0, float fx1, float fy1, float dur, float bandTop = 0.05f, float bandBottom = 0.95f, bool hold = false)
         {
             try
             {
@@ -2358,16 +2364,18 @@ void fragment() {
                 _zDur = Math.Max(0.05f, dur); _zT = 0f;
                 _bt = bandTop; _bb = bandBottom;
                 _zActive = true;
+                _zHold = hold;
                 _zoomRect.Visible = true;
                 ApplyZoomXY(z0, fx0, fy0);
                 if (_zoomTimer != null) _zoomTimer.Start();
-                ZLog.W("zoom-xy " + z0 + "->" + z1 + " focus " + fx0 + "," + fy0 + " -> " + fx1 + "," + fy1 + " dur=" + dur);
+                ZLog.W("zoom-xy " + z0 + "->" + z1 + " focus " + fx0 + "," + fy0 + " -> " + fx1 + "," + fy1 + " dur=" + dur + " hold=" + hold);
             }
             catch (Exception e) { ZLog.W("zoom-xy fail " + e.Message); }
         }
 
         static void ApplyZoomXY(float z, float fx, float fy)
         {
+            _zCur = z; _fxCur = fx; _fyCur = fy;
             if (_zoomMat == null) return;
             _zoomMat.SetShaderParameter("zoom", z);
             _zoomMat.SetShaderParameter("focus_x", fx);
@@ -2397,7 +2405,20 @@ void fragment() {
                 float p = Math.Min(1f, _zT / _zDur);
                 float e = p * p * (3f - 2f * p);
                 ApplyZoomXY(_z0 + (_z1 - _z0) * e, _fx0 + (_fx1 - _fx0) * e, _f0 + (_f1 - _f0) * e);
-                if (p >= 1f) { _zActive = false; StopScreenZoom(); }
+                if (p >= 1f)
+                {
+                    _zActive = false;
+                    // 3.3.107：hold=true 时停在终值（zoom 层保持可见、pulse/vignette 保留）；收镜由
+                    // HarvestEnd 的另一次 PlayScreenZoomXY(hold=false) 完成。旧代码在 tween 结束时
+                    // 直接 StopScreenZoom → 收镜 0.45s（P2 #6）。
+                    if (_zHold)
+                    {
+                        if (_zoomTimer != null) _zoomTimer.Stop();
+                        ZLog.W("zoom-xy held z=" + _zCur.ToString("0.00") + " fx=" + _fxCur.ToString("0.00")
+                            + " fy=" + _fyCur.ToString("0.00"));
+                    }
+                    else StopScreenZoom();
+                }
             }
             catch (Exception e) { ZLog.W("zoom tick fail " + e.Message); StopScreenZoom(); }
         }
@@ -2405,10 +2426,15 @@ void fragment() {
         public static void StopScreenZoom()
         {
             _zActive = false;
+            _zHold = false;
             try
             {
                 if (_zoomTimer != null) _zoomTimer.Stop();
-                if (_zoomRect != null) _zoomRect.Visible = false;
+                if (_zoomRect != null)
+                {
+                    if (_zoomRect.Visible) ZLog.W("screen zoom stopped");
+                    _zoomRect.Visible = false;
+                }
             }
             catch { }
         }

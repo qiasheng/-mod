@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.106");
+            ZLog.W("entry build 3.3.107");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;

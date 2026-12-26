@@ -77,6 +77,9 @@ class Session:
         self.enemy_hp0 = None
         self.harvest_dmg = None
         self.total_loss = None
+        self.harvest_turn = None
+        self.turn_start_block = {}
+        self.harvest_inputs = {}
         self.evdir.mkdir(parents=True, exist_ok=True)
         self.runlog_path = evdir / "run.log"
         self.runlog = open(self.runlog_path, "w", encoding="utf-8")
@@ -341,6 +344,7 @@ class Session:
             any_revert = False
             for turn in (1, 2, 3):
                 st = self.get_state()
+                self.turn_start_block[turn] = st["block"]
                 if self.sigil:
                     self.sigil_turn_check(turn, st)
                 hand, hand_s = self.get_hand()
@@ -453,6 +457,8 @@ class Session:
             # 3.3.99（A-P1 #8）：均形态收获公式自证（每段含攻防计数之和、4 轮）
             if self.form == "balance":
                 self.harvest_formula_check()
+            self.harvest_turn = harvest_turn
+            self.harvest_inputs_check()
             if self.sigil:
                 key = {"war": "war sigil +2 feast", "guard": "guard sigil +3 block",
                        "balance": "balance sigil: atk="}[self.form]
@@ -542,6 +548,49 @@ class Session:
             return
         self.check("balance_harvest_formula", False, "no 'harvest balance per=' log found")
 
+    def harvest_inputs_check(self):
+        """3.3.107：抽出本次 Harvest 的原始输入（骰点倍率/feast bonus/已付生命/均形态 per），
+        供同一口径（同一 m/bonus/hpCost/grow）下比较战与均的公式总伤；不改任何游戏行为。"""
+        lines = self.log_lines()
+        ins = {}
+        for ln in reversed(lines):
+            m = re.search(r"骰点 (\d+)\((\d+)\+(\d+)\) .* x([0-9.]+)", ln)
+            if m:
+                ins["m"] = float(m.group(4))
+                ins["roll"] = int(m.group(1))
+                break
+        for ln in reversed(lines):
+            m = re.search(r"feast bonus=(\d+) \(spend=(\d+) per=(\d+) craving=(\d+)\)", ln)
+            if m:
+                ins["bonus"] = int(m.group(1))
+                ins["spend"] = int(m.group(2))
+                break
+        for ln in reversed(lines):
+            m = re.search(r"harvest hp cost=(\d+)", ln)
+            if m:
+                ins["hpCost"] = int(m.group(1))
+                break
+        if self.form == "balance":
+            rxp = re.compile(
+                r"harvest balance per=(\d+) base=(\d+) perBase=(\d+) perBonus=(\d+) perHp=(\d+) "
+                r"grow=(\d+) atk=(\d+) def=(\d+) rounds=(\d+)")
+            for ln in reversed(lines):
+                m = rxp.search(ln)
+                if m:
+                    keys = ["per", "base", "perBase", "perBonus", "perHp", "grow", "atk", "def", "rounds"]
+                    for k, v in zip(keys, m.groups()):
+                        ins[k] = int(v)
+                    break
+        elif self.form == "war":
+            for ln in reversed(lines):
+                m = re.search(r"harvest form=War dmg=(\d+)", ln)
+                if m:
+                    ins["war_dmg"] = int(m.group(1))
+                    break
+        self.harvest_inputs = ins
+        if ins:
+            self.log("harvest inputs: " + " ".join(f"{k}={v}" for k, v in ins.items()))
+
 
 def main():
     ap = argparse.ArgumentParser(description="V3 红神三形态脚本化样本（O-31；--sigil 为纹章样本）")
@@ -589,6 +638,30 @@ def main():
         if "war" in totals and "balance" in totals and totals["war"][1]:
             gap = (totals["war"][1] - totals["balance"][1]) * 100.0 / totals["war"][1]
             line += f" | war_vs_balance_gap={gap:.1f}%"
+        agg.append(line)
+        p(line)
+    # 3.3.107（均 Harvest 复评）：用本次均形态样本的真实输入（m/bonus/hpCost/grow）同口径复算
+    # 战 vs 均的纯公式总伤（不含 ScaleDamage/力量/慢速），并记录 Harvest 回合/起手格挡等 O-31 指标。
+    bals = [s for s in sessions if s.form == "balance" and s.harvest_inputs]
+    if bals:
+        bi = bals[0].harvest_inputs
+        if all(k in bi for k in ("m", "bonus", "hpCost", "grow")):
+            m = bi["m"]; bonus = bi["bonus"]; hp_cost = bi["hpCost"]; grow = bi["grow"]
+            war_same = 5 * (int(12 * m) + bonus + hp_cost // 3)
+            bal_same = 4 * max(1, int(8 * m) + bonus // 2 + hp_cost // 4 + grow)
+            gap_same = (war_same - bal_same) * 100.0 / war_same if war_same else 0.0
+            line = (f"same_caliber(balance inputs): m={m:.2f} bonus={bonus} hpCost={hp_cost} grow={grow} "
+                    f"war5={war_same} balance4={bal_same} gap={gap_same:.1f}%")
+            agg.append(line)
+            p(line)
+    metrics = []
+    for s in sessions:
+        if s.harvest_turn is None:
+            continue
+        metrics.append(f"{s.form}: harvest_turn={s.harvest_turn} start_block={s.turn_start_block.get(s.harvest_turn)} "
+                       f"total_loss={s.total_loss} harvest_dmg={s.harvest_dmg}")
+    if metrics:
+        line = "metrics: " + " | ".join(metrics)
         agg.append(line)
         p(line)
     (evroot / "summary.txt").write_text("\n".join(agg), encoding="utf-8")
