@@ -1209,3 +1209,59 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 选人页开关为 Root 层绝对坐标 `(60,640)`；16:10/窄屏（O-64）与 `zh_CN` 界面未复测（红队 P1 #6）。
 - 角色选择/转场 SFX 仍为 ironclad、卡框材质仍 `card_frame_red`、能量色仍 `ironclad`（O-75）；Hatch 新文案未另拍事件页截图（沿用既有事件页 UI 路径）。
+
+
+## 40. 第 36 轮（3.3.93）：用户「角色动态优化」——变身演出三态设置（Mod Settings 原生 UI）+ 2x 真两倍速 + 回落仅首次全屏 + 选人页开关三态同步（无美术文件改动）
+
+**范围**：用户 2026-12-26 反馈「变身动画看多了疲劳」，要求 mod 设置里提供「变身演出：开 / 2x / 关」、关闭完全跳过、立即生效、持久化，同时保留/同步选人页开关，无 JmcModLib 时回退。本轮新增 `src/SettingsBridge.cs`（纯反射接入 JmcModLib 设置 UI），改 `src/State.cs`（三态偏好）、`src/Visuals.cs`（2x 帧推进、播放中关闭立即停、回落每局仅首次全屏）、`src/CharPatches.cs`（选人页三态开关）、`src/ModEntry.cs`（启动注册、`t:anim` 三态/状态）。**未改任何美术文件**：`pkg/zhiji/art` 仍 310 个，无新增/覆盖/删除/重命名/备份；无新纹理、无新音效。默认仍为「开」，界面默认状态与 3.3.92 一致。
+
+### 40.1 美术/动态资源与改动清单
+
+| 项目 | 改动 | 验证/证据 |
+|---|---|---|
+| 美术文件（art 310） | **无改动** | `AUDIT ART files=310 cards=106 baseOwn=106 upOwn=106`；`git status` 无 art 变更（art 本来就不入库） |
+| 变身全屏序列（`transform` 217 帧 / 30fps ≈ 7.2s；`transform_back` 同） | 复用既有序列；**2x 时帧号按 2 倍推进**、tick 间隔 1/60；`关` 时完全不创建 CanvasLayer/计时器/预取线程 | 1x `ms=7229`（frames=216, prefetchHits=215/216, stalls=0, maxFrameMs=4）；2x `ms=3627`（frames=109, prefetchHits=107/109, stalls=0, maxFrameMs=5）；mode 0 → `transform anim disabled, skip ...`，无 `transform anim start` |
+| 回落演出 | 每局第一次全屏；第二次起 `transform_back in place (#N)`（不创建全屏层），与变身同规则 | r37b：第一次 `folder=transform_back` `ms=7210`；第二次 `transform_back in place (#2)` |
+| 播放中关闭 | `OnAnimTick` 检测到 `AnimOn=false` → 立即 `StopTransform()`（下一拍，≤1/60~1/30s） | r37b：`transform anim disabled mid-play, stop folder=transform` |
+| HUD 状态行 | 复用既有「变身演出 关 / 2x」提示（关/2x 时显示，开时不显示）；本轮截图确认关闭时显示 | `r37b-12-redgod-off.png`：HUD 第二行末尾「变身演出 关」 |
+| 选人页开关（Root 层，60,640，240×52） | 文案扩为三态「变身演出：开 / 2x / 关」；点击循环 开→2x→关→开；tooltip「左键切换：开 → 2x → 关；也可在 设置 → 模组设置 中修改（立即生效）」；设置桥变更时 `RefreshAnimToggle` 同步文案 | `r37a`：`18-zhiji-selected-off.png`（「关」）、`19-toggle-on.png`（「开」）、`20-toggle-2x.png`（「2x」）、`21-toggle-off.png`（「关」）；`r37c-04-toggle-2x.png`（无加载器，2x） |
+| JmcModLib Mod Settings 入口（新增，非美术资源） | 纯反射注册 `变身演出` 下拉（开/2x/关）；`Mod Settings` 页出现 `吱咿 Zhiji v3.3.93` 分区（作者 dsh、描述沿用 manifest），显示「变身演出 [开 ▾]」 | `06-mod-settings.png`、`07-dropdown-open.png`、`15-picked.png`（显示「关」）；Jmc 配置 `mods/config/zhiji.json` = `{"Groups":{"吱咿 Zhiji":{"zhiji_anim_mode":"关"}}}` |
+| 无 JmcModLib 回退 | 无新增 UI；沿用选人页开关 + `t:anim`；启动只输出 `settings bridge: JmcModLib not loaded (fallback: ...)` | `r37c`：`--no-loader` 下选吱咿仍有开关，三态点击 + prefs 落盘；`t:anim:status` → `bridge=none registered=False attempts=3` |
+
+### 40.2 动态（动画/特效）盘点（供下一轮「减少动态效果」专题，O-81）
+
+| 动态 | 位置 | 当前时长/节奏 | 可跳过/设置 | 备注 |
+|---|---|---|---|---|
+| 变身全屏 | `Visuals.PlayTransform` | 217 帧 @30fps ≈ 7.2s；每局第一次；2x ≈ 3.6s；`关` 完全跳过 | 开/2x/关 + 空格/Esc/左键跳过 | **本轮已治理**；预取线程、低帧率跳帧 |
+| 回落全屏 | `PlayTransform("transform_back")` | 同上；**本轮起每局仅第一次**，其后就地 | 同上 | 减少红神循环重复 |
+| 攻击 | `Visuals.Attack` + `Lunge` | overlay one-shot 0.55s；Lunge 0.12s 前冲 + 0.18s 回位（0.30s tween） | 无设置 | 下次可入「精简/关闭」 |
+| 防御 | `Visuals.Defend` | overlay one-shot 0.5s | 无设置 | 同上 |
+| 闪避/受击 | `Dodge` 0.45s / `Hit` 0.45s（kid 无 hit 时 fallback 0.4s） | 无设置 | 同上 |
+| 待机 | `Spawn`/`SetForm` 的 `kid_idle`/`red_idle`/`gold_idle`（10fps；gold 20fps） | 常驻循环 | 无设置 | 关闭动态时可停或降帧 |
+| 白色瞬闪 | `Visuals.Flash` / `Flash(parent)` | 0.45s 淡出 | 无设置 | 变身/受击反馈 |
+| 收割分镜 | `HarvestStart/HarvestHit/HarvestEnd` | 多段定时 + 闪白/斩击带（`SlashBand` 6 步） | 无设置 | 长局多次触发，疲劳候选 |
+| 骰子 | `ShowDice` | 0.075s×20 帧 + 0.35s 上浮淡出（约 1.5s+） | 无设置 | 每次打出骰点牌触发；可缩短 |
+| 飘字 | `Popup` | 1.6s | 无设置 | 低风险 |
+| 屏幕缩放 | `PlayScreenZoom*` | 60Hz tween，时长由调用方给 | 调试/特效 | 关注与眩晕/晕动 |
+
+- **本轮结论**：变身演出是重复疲劳的主要来源（每次红神循环：变身 + 回落；旧实现两次都全屏 7.2s），已用三态设置 + 2x 修复 + 回落就地解决；其余动态时长短（≤0.55s）且未接到统一开关，列为 O-81 的下一批。
+
+### 40.3 截图与证据（GPU 无头 1920×1080，真实鼠标）
+
+| 文件（`evidence/r37a-3.3.93-settings/`） | 操作/结果 |
+|---|---|
+| `05-settings.png`、`06-mod-settings.png` | 主菜单 Settings → Mod Settings 标签；出现 `JmcModLib v1.10.0` 与 `吱咿 Zhiji v3.3.93`，后者可见「变身演出 开」下拉 |
+| `07-dropdown-open.png` | 打开下拉，可见「开」行（弹窗可视高度约 1.5 行；O-82） |
+| `15-picked.png` | 聚焦并点击「关」→ 下拉开合后字段显示「关」；日志 `anim mode=0 (关) source=jmc`、Jmc 配置与 prefs 同步落盘 |
+| `17-charselect.png`、`18-zhiji-selected-off.png`、`19-toggle-on.png`、`20-toggle-2x.png`、`21-toggle-off.png` | 选人页背景 `zhiji_bg` + 三态开关；真实鼠标点击循环 关→开→2x→关，每次 `settings push jmc ... ok=True` |
+| `r37b-12-redgod-off.png` | 关闭模式下真实变身：红神·战立绘、红神手牌（贪食×4/血肉撕裂）、HUD「变身演出 关」、End Turn 1 可用 |
+| `r37c-04-toggle-2x.png` | 无 JmcModLib（`--no-loader`）选人页「变身演出：2x」 |
+| `r37b-05-dropdown-full.png`、`r37b-06..09-*.png` | O-82 现象记录：折叠 JmcModLib 分区后弹窗仍约 1.5 行；`↓` 焦点在 r37b 未稳定滚动（r37a 可行） |
+
+### 40.4 仍开放
+
+- O-81：攻击/受击/闪避/待机/收割/骰子的「减少动态效果」统一开关与时长精简（默认保持现状）。
+- O-82：JmcModLib 1.10.0 下拉弹窗可视行数/焦点导航；若升级 JmcModLib 再复测；必要时评估自有入口。
+- 中/英文界面：本次设置界面在 `eng` UI 下中文显示正常；`zh_CN` 下 Mod Settings 页与选人页开关未复测（红队 P1 #6）。
+- 16:10/窄屏：选人页开关坐标 `(60,640)` 与 Jmc 设置页布局未复测（O-64）。
+- 音效：本轮无音效变化；`CharacterSelectSfx`/`CharacterTransitionSfx` 仍 ironclad（O-75）。
