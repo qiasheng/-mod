@@ -771,7 +771,7 @@ namespace Zhiji
         {
             try
             {
-                ZLog.W("entry build 3.3.89");
+                ZLog.W("entry build 3.3.90");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1126,6 +1126,9 @@ namespace Zhiji
             TryPatchPostfixTwo(harmony, "MegaCrit.Sts2.Core.Nodes.Combat.NTargetManager", "FinishTargeting", "TargetingFinishedPostfix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PowerModel", "get_Icon", "PowerIconPrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PowerModel", "get_BigIcon", "PowerIconPrefix");
+            // 3.3.90（第 33 轮）：自有药水图标——原版药水图标走 pck 里的 potion_atlas 图集（按 Id.Entry 查 .tres），
+            // 新药水没有该资源；在 get_Image 处重定向到本地 art（Art.Get ≤128px PNG，界面按 60×60 等比缩放）。
+            TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.PotionModel", "get_Image", "PotionImagePrefix");
             TryPatchPrefix(harmony, "MegaCrit.Sts2.Core.Models.RelicModel", "get_Icon", "RelicIconPrefix");
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Relics.NRelic", "Create", "NRelicCreatePostfix");
             TryPatchPostfixRef(harmony, "MegaCrit.Sts2.Core.Nodes.Cards.NCard", "UpdatePortrait", "NCardPortraitPostfix");
@@ -2899,6 +2902,169 @@ namespace Zhiji
                                     + " card=" + cardSp + " inPool=" + poolSp + " bleed=" + bleedSp + " dot=" + dotSp + " power=" + (pTSp && pDSp));
                             }
                             catch (Exception eSp2) { ZLog.W("t:seep fail " + eSp2.GetBaseException().Message); }
+                        }
+                        else if (which == "potion")
+                        {
+                            // 3.3.90（第 33 轮）：自有药水池（4 瓶）——Loc/图标/池成员/选项/随机生成/游戏内标题全覆盖
+                            try
+                            {
+                                int nPo = 0, locPo = 0, iconPo = 0, poolPo = 0, optPo = 0, gtPo = 0;
+                                var rarPo = new SortedDictionary<string, int>();
+                                var idsPo = new List<string>();
+                                var listPo = new List<MegaCrit.Sts2.Core.Models.PotionModel>();
+                                var zpool = MegaCrit.Sts2.Core.Models.ModelDb.PotionPool<ZhijiPotionPool>();
+                                var optsPo = new List<MegaCrit.Sts2.Core.Models.PotionModel>();
+                                if (plT != null)
+                                {
+                                    try { optsPo.AddRange(MegaCrit.Sts2.Core.Factories.PotionFactory.GetPotionOptions(plT)); }
+                                    catch (Exception eO) { ZLog.W("t:potion options fail " + eO.GetBaseException().Message); }
+                                }
+                                foreach (var pPo in MegaCrit.Sts2.Core.Models.ModelDb.AllPotions)
+                                {
+                                    if (pPo == null || !(pPo is ZhijiPotion)) continue;
+                                    listPo.Add(pPo);
+                                    nPo++;
+                                    string idPo = pPo.Id.Entry;
+                                    idsPo.Add(idPo);
+                                    string tiPo = null, dePo = null;
+                                    bool okT = Loc.TryGet("potions", idPo + ".title", out tiPo);
+                                    bool okD = Loc.TryGet("potions", idPo + ".description", out dePo);
+                                    if (okT && okD && !string.IsNullOrEmpty(tiPo) && !string.IsNullOrEmpty(dePo)) locPo += 2;
+                                    bool iconOk = false;
+                                    try { iconOk = pPo.Image != null; } catch { }
+                                    if (iconOk) iconPo++;
+                                    bool inPool = false;
+                                    try
+                                    {
+                                        if (zpool != null && zpool.AllPotionIds != null)
+                                            foreach (var pid in zpool.AllPotionIds) if (pid == pPo.Id) { inPool = true; break; }
+                                    }
+                                    catch { }
+                                    if (inPool) poolPo++;
+                                    bool inOpt = false;
+                                    foreach (var oPo in optsPo) if (oPo != null && oPo.Id == pPo.Id) { inOpt = true; break; }
+                                    if (inOpt) optPo++;
+                                    try
+                                    {
+                                        var gt = pPo.Title.GetFormattedText();
+                                        if (!string.IsNullOrEmpty(gt) && gt == tiPo) gtPo++;
+                                    }
+                                    catch { }
+                                    // 3.3.90 回归护栏：验证 DynamicVars 被 PotionModel 的 DynamicDescription 正确代入
+                                    // （r34b 曾显示字面量 {Pulse}；r34c/r34d 定位为 LocTextPrefix 绕过 SmartFormat +
+                                    //  Loc.Ensure 缺混合大小写键，已修；本行防止占位符再次裸露）
+                                    try
+                                    {
+                                        string keysD = string.Join(",", pPo.DynamicVars.Keys);
+                                        string fmtD = pPo.DynamicVars.Count > 0 ? pPo.DynamicDescription.GetFormattedText() : "";
+                                        ZLog.W("t:potion detail " + idPo + " vars=[" + keysD + "] text=[" + fmtD + "]");
+                                    }
+                                    catch (Exception eD) { ZLog.W("t:potion detail " + idPo + " fail " + eD.GetBaseException().Message); }
+                                    string rn = pPo.Rarity.ToString();
+                                    int rc; rarPo.TryGetValue(rn, out rc); rarPo[rn] = rc + 1;
+                                }
+                                int rollOk = 0, rollSeen = 0, rollErr = 0;
+                                var seenPo = new bool[listPo.Count];
+                                if (plT != null)
+                                {
+                                    try
+                                    {
+                                        var rngPo = new MegaCrit.Sts2.Core.Random.Rng(20261226UL);
+                                        for (int iPo = 0; iPo < 300; iPo++)
+                                        {
+                                            try
+                                            {
+                                                var rpPo = MegaCrit.Sts2.Core.Factories.PotionFactory.CreateRandomPotionOutOfCombat(plT, rngPo);
+                                                if (rpPo != null)
+                                                {
+                                                    rollOk++;
+                                                    for (int jPo = 0; jPo < listPo.Count; jPo++) if (listPo[jPo].Id == rpPo.Id) seenPo[jPo] = true;
+                                                }
+                                            }
+                                            catch { rollErr++; }
+                                        }
+                                        foreach (var sPo in seenPo) if (sPo) rollSeen++;
+                                    }
+                                    catch (Exception eR) { ZLog.W("t:potion roll fail " + eR.GetBaseException().Message); }
+                                }
+                                string rarStr = "";
+                                foreach (var kv in rarPo) rarStr += (rarStr.Length > 0 ? "," : "") + kv.Key + ":" + kv.Value;
+                                bool poolIsZhiji = false;
+                                try { poolIsZhiji = plT != null && plT.Character != null && plT.Character.PotionPool is ZhijiPotionPool; } catch { }
+                                ZLog.W("t:potion count=" + nPo + " pool=" + poolPo + "/" + nPo + " loc=" + locPo + "/" + (nPo * 2)
+                                    + " icons=" + iconPo + "/" + nPo + " options=" + optPo + "/" + nPo + " gameTitle=" + gtPo + "/" + nPo
+                                    + " poolIsZhiji=" + poolIsZhiji + " roll=" + rollOk + "/300 seen=" + rollSeen + "/" + nPo + " err=" + rollErr
+                                    + " rarities=" + rarStr + " ids=" + string.Join(",", idsPo));
+                            }
+                            catch (Exception ePo2) { ZLog.W("t:potion fail " + ePo2.GetBaseException().Message); }
+                        }
+                        else if (which.StartsWith("potiongive:"))
+                        {
+                            // 3.3.90：发放一瓶自带药水到药水栏（V2 测试/截图用）
+                            try
+                            {
+                                string entryPo = which.Substring("potiongive:".Length).Trim().ToUpperInvariant();
+                                var plPo = plT;
+                                MegaCrit.Sts2.Core.Models.PotionModel protoPo = null;
+                                foreach (var pPo in MegaCrit.Sts2.Core.Models.ModelDb.AllPotions)
+                                    if (pPo != null && pPo.Id.Entry == entryPo) { protoPo = pPo; break; }
+                                if (plPo == null || protoPo == null) ZLog.W("t:potiongive missing " + entryPo + " player=" + (plPo != null));
+                                else
+                                {
+                                    var mutPo = protoPo.ToMutable();
+                                    // silent=false：必须发出 PotionProcured 事件，让 NPotionContainer 建药水栏节点；
+                                    // 否则随后 UsePotionAction 的 RemoveBeforeUse 会因 UI 里找不到该药水而抛异常（r34a 实测）。
+                                    var resPo = plPo.AddPotionInternal(mutPo, -1, false);
+                                    int slotPo = -1;
+                                    try
+                                    {
+                                        for (int iPo = 0; iPo < plPo.PotionSlots.Count; iPo++)
+                                            if (plPo.PotionSlots[iPo] != null && plPo.PotionSlots[iPo].Id.Entry == entryPo) slotPo = iPo;
+                                    }
+                                    catch { }
+                                    ZLog.W("t:potiongive " + entryPo + " ok=" + (resPo != null && resPo.success) + " slot=" + slotPo);
+                                }
+                            }
+                            catch (Exception ePg) { ZLog.W("t:potiongive fail " + ePg.GetBaseException().Message); }
+                        }
+                        else if (which.StartsWith("potionuse:"))
+                        {
+                            // 3.3.90：走真实 UsePotionAction 路径喝下药水（EnqueueManualUse，与 UI 一致）
+                            try
+                            {
+                                string entryPu = which.Substring("potionuse:".Length).Trim().ToUpperInvariant();
+                                var plPu = plT;
+                                MegaCrit.Sts2.Core.Models.PotionModel potPu = null;
+                                if (plPu != null)
+                                {
+                                    try
+                                    {
+                                        for (int iPu = 0; iPu < plPu.PotionSlots.Count; iPu++)
+                                            if (plPu.PotionSlots[iPu] != null && plPu.PotionSlots[iPu].Id.Entry == entryPu) { potPu = plPu.PotionSlots[iPu]; break; }
+                                    }
+                                    catch { }
+                                }
+                                if (potPu == null) ZLog.W("t:potionuse missing " + entryPu);
+                                else
+                                {
+                                    MegaCrit.Sts2.Core.Entities.Creatures.Creature tgtPu = null;
+                                    try
+                                    {
+                                        if (potPu.TargetType == MegaCrit.Sts2.Core.Entities.Cards.TargetType.AnyEnemy)
+                                        {
+                                            var cmPu = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+                                            var csPu = cmPu != null ? cmPu.DebugOnlyGetState() : null;
+                                            if (csPu != null && csPu.Enemies != null)
+                                                foreach (var ePu in csPu.Enemies) if (ePu != null && !ePu.IsDead) { tgtPu = ePu; break; }
+                                        }
+                                        else tgtPu = plPu.Creature;
+                                    }
+                                    catch { }
+                                    potPu.EnqueueManualUse(tgtPu);
+                                    ZLog.W("t:potionuse " + entryPu + " queued=True target=" + (tgtPu != null ? tgtPu.Name : "none"));
+                                }
+                            }
+                            catch (Exception ePu2) { ZLog.W("t:potionuse fail " + ePu2.GetBaseException().Message); }
                         }
                         else if (which == "foresee")
                         {
@@ -6348,6 +6514,31 @@ namespace Zhiji
             catch { }
         }
 
+        // 3.3.90（第 33 轮）：自有药水图标走本地 art（pkg/zhiji/art/potion_*.png）。
+        // 原版药水仍走 PotionModel 原路径（pck 图集）；找不到本地图时退回原逻辑并记一次日志。
+        public static bool PotionImagePrefix(MegaCrit.Sts2.Core.Models.PotionModel __instance, ref Godot.Texture2D __result)
+        {
+            try
+            {
+                var zp = __instance as ZhijiPotion;
+                if (zp == null) return true;
+                var tex = Art.Get(zp.IconName);
+                if (tex == null)
+                {
+                    if (!_potionIconWarned.Contains(zp.IconName))
+                    {
+                        _potionIconWarned.Add(zp.IconName);
+                        ZLog.W("potion icon missing " + zp.IconName + " (fallback)");
+                    }
+                    return true;
+                }
+                __result = tex;
+                return false;
+            }
+            catch { return true; }
+        }
+        static readonly HashSet<string> _potionIconWarned = new HashSet<string>();
+
         static long _lastRunTick;
         public static void NRunProcessPostfix()
         {
@@ -8251,6 +8442,27 @@ namespace Zhiji
         {
             try
             {
+                // 3.3.90（第 33 轮）：药水描述带 DynamicVars 占位符（{Pulse}/{Bleed}/...）。本前缀直接把
+                // Loc 原文当结果返回，会绕过游戏 SmartFormat，导致药水 tooltip 显示字面量 {Pulse}
+                // （r34b 实测）。potions 表交还游戏原生格式化：先确保表已合并，再放行原 GetFormattedText。
+                try
+                {
+                    if (__instance != null && __instance.LocTable == "potions")
+                    {
+                        try
+                        {
+                            var lmP = MegaCrit.Sts2.Core.Localization.LocManager.Instance;
+                            if (lmP != null)
+                            {
+                                var ltP = lmP.GetTable("potions");
+                                if (ltP != null) Loc.Ensure("potions", ltP);
+                            }
+                        }
+                        catch { }
+                        return true;
+                    }
+                }
+                catch { }
                 string v;
                 if (__instance != null && Loc.TryGet(__instance.LocTable, __instance.LocEntryKey, out v))
                 {
@@ -8972,6 +9184,7 @@ namespace Zhiji
     public static class Loc
     {
         static readonly Dictionary<string, List<MechanicTip>> _tipsByCard = new Dictionary<string, List<MechanicTip>>();
+        static readonly Dictionary<string, List<MechanicTip>> _tipsByPotion = new Dictionary<string, List<MechanicTip>>();
         static Dictionary<string, string> _all;
         static readonly HashSet<string> Done = new HashSet<string>();
 
@@ -8979,7 +9192,7 @@ namespace Zhiji
         {
             if (_all != null) return _all;
             _all = new Dictionary<string, string>();
-            foreach (var t in new[] { "cards", "characters", "relics", "powers", "events", "enchantments" })
+            foreach (var t in new[] { "cards", "characters", "relics", "powers", "events", "enchantments", "potions" })
             {
                 var d = Build(t);
                 if (d == null) continue;
@@ -9032,6 +9245,18 @@ namespace Zhiji
                     if (!upper.ContainsKey(k)) upper[k] = kv.Value;
                 }
                 foreach (var kv in upper) if (!d.ContainsKey(kv.Key)) d[kv.Key] = kv.Value;
+                // 3.3.90（第 33 轮）：游戏按「大写 Id.Entry + 小写后缀」查表（如 PULSE_DEW.description）。
+                // 上面只补了全小写与全大写；这里再补一份「大写前缀 + 原后缀」，让药水等走原生
+                // SmartFormat 的路径能直接命中（r34d 实测 potions 表缺 PULSE_DEW.description 而 KeyNotFound）。
+                var mixedCase = new List<KeyValuePair<string, string>>();
+                foreach (var kv in d)
+                {
+                    int dot = kv.Key.IndexOf('.');
+                    if (dot <= 0) continue;
+                    var mk = kv.Key.Substring(0, dot).ToUpperInvariant() + kv.Key.Substring(dot);
+                    if (!d.ContainsKey(mk)) mixedCase.Add(new KeyValuePair<string, string>(mk, kv.Value));
+                }
+                foreach (var kv in mixedCase) d[kv.Key] = kv.Value;
                 t.MergeWith(d);
                 Done.Add(table);
                 ZLog.W("loc " + table + " +" + d.Count);
@@ -9077,34 +9302,54 @@ namespace Zhiji
             new MechanicTip("骰点", "mechanic_dice.title", "1d12 + 搏动（最多 +3）：1 点=12%，12 点=150%；≥10 爆击，5~9 命中，≤4 压制", null)
         };
 
-        // 按卡牌 ID 缓存该卡描述里出现的关键词（顺序与 MechanicTips 一致）。
-        public static List<MechanicTip> MechanicTipsForCard(string cardId)
+        // 按卡牌/药水 ID 缓存其卡名+描述里出现的关键词（顺序与 MechanicTips 一致）。
+        static List<MechanicTip> MechanicTipsFor(string table, string id, Dictionary<string, List<MechanicTip>> cache)
         {
-            var key = (cardId ?? "").ToUpperInvariant();
+            var key = (id ?? "").ToUpperInvariant();
             List<MechanicTip> list;
-            if (_tipsByCard.TryGetValue(key, out list)) return list;
+            if (cache.TryGetValue(key, out list)) return list;
             list = new List<MechanicTip>();
             try
             {
                 // 3.3.87：同时扫描卡名与描述——如「失控·撕咬」的机制词只出现在卡名里，
                 // 也要能悬停看到「失控」定义；「血肉撕裂/血肉壁障」同理。
                 string desc, title;
-                TryGet("cards", key + ".DESCRIPTION", out desc);
-                TryGet("cards", key + ".TITLE", out title);
+                TryGet(table, key + ".DESCRIPTION", out desc);
+                TryGet(table, key + ".TITLE", out title);
                 var text = ((title ?? "") + "\n" + (desc ?? "")).Trim();
                 if (!string.IsNullOrEmpty(text))
                     foreach (var mt in MechanicTips)
                         if (!string.IsNullOrEmpty(mt.Term) && text.Contains(mt.Term)) list.Add(mt);
             }
             catch { }
-            _tipsByCard[key] = list;
+            cache[key] = list;
             return list;
         }
+
+        public static List<MechanicTip> MechanicTipsForCard(string cardId)
+            => MechanicTipsFor("cards", cardId, _tipsByCard);
+
+        // 3.3.90：药水（potions 表）同样按名字+描述匹配机制词条，供悬停窗显示。
+        public static List<MechanicTip> MechanicTipsForPotion(string potionId)
+            => MechanicTipsFor("potions", potionId, _tipsByPotion);
 
         static Dictionary<string, string> Build(string table)
         {
             switch (table)
             {
+                // 3.3.90（第 33 轮）：自有药水（potions 表）。键为小写 Id.Entry + .title/.description，
+                // 与游戏 PotionModel（Id.Entry + ".title"/".description"）一致；Ensure 会合并并补大写副本。
+                case "potions": return new Dictionary<string, string>
+                {
+                    {"pulse_dew.title", "悸动滴露"},
+                    {"pulse_dew.description", "获得 {Pulse} 点【搏动】。"},
+                    {"bleed_flask.title", "蚀血瓶"},
+                    {"bleed_flask.description", "对一名敌人施加 {Bleed} 层【流血】。"},
+                    {"vile_brew.title", "卑贱血酿"},
+                    {"vile_brew.description", "获得 {Vile} 层【卑贱之物】。"},
+                    {"crimson_feast.title", "猩红圣餐"},
+                    {"crimson_feast.description", "获得 {Strength} 层【力量】；若你处于红神形态，再获得 {Feast} 点【自助餐】。"},
+                };
                 case "events": return new Dictionary<string, string>
                 {
                     {"RED_AFTERFEAST.title", "红神余宴"},

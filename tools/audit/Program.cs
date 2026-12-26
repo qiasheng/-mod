@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.Models;
 
 // 吱咿 Zhiji 反射审计（V1）：把原 /tmp/zhiji_verify 的程序迁入仓库，并加入卡图/升级图审计。
@@ -208,6 +209,53 @@ class Program
                 + (noBigList.Count > 0 ? " NOBIG[" + string.Join(",", noBigList) + "]" : ""));
         }
 
+        // ---- 药水审计（3.3.90，第 33 轮）----
+        // 自有药水池 4 瓶：potions 表 title/description 齐全、描述占位符都有对应 DynamicVar、
+        // 本地图标（potion_*.png）存在、稀有度分布可读。池成员/选项/随机生成由 V2 t:potion 实机核对。
+        var potionsLoc = Build("potions");
+        var potionTypes = asm.GetTypes()
+            .Where(t => !t.IsAbstract && typeof(PotionModel).IsAssignableFrom(t) && typeof(Zhiji.ZhijiPotion).IsAssignableFrom(t))
+            .OrderBy(t => t.Name).ToList();
+        int potMissTitle = 0, potMissDesc = 0, potMissVar = 0, potIconMissing = 0;
+        var potRarities = new SortedDictionary<string, int>();
+        var potProblems = new List<string>();
+        foreach (var t in potionTypes)
+        {
+            Zhiji.ZhijiPotion p = null;
+            try { p = (Zhiji.ZhijiPotion)Activator.CreateInstance(t); } catch { }
+            if (p == null) { potProblems.Add("noinstance:" + t.Name); continue; }
+            string pid = p.Id.Entry;
+            string pkey = pid.ToLowerInvariant();
+            potionsLoc.TryGetValue(pkey + ".title", out var ptitle);
+            potionsLoc.TryGetValue(pkey + ".description", out var pdesc);
+            if (string.IsNullOrEmpty(ptitle)) { potMissTitle++; potProblems.Add("no-title:" + pid); }
+            if (string.IsNullOrEmpty(pdesc)) { potMissDesc++; potProblems.Add("no-desc:" + pid); }
+            var pkeys = p.DynamicVars.Keys.ToList();
+            if (pdesc != null)
+                foreach (Match m in Regex.Matches(pdesc, @"\{([A-Za-z_][A-Za-z0-9_]*)\}"))
+                    if (!pkeys.Contains(m.Groups[1].Value)) { potMissVar++; potProblems.Add("var:" + pid + ":" + m.Groups[1].Value); }
+            string icon = p.IconName;
+            if (ArtDir == null || string.IsNullOrEmpty(icon) || !artFiles.Contains(icon))
+            { potIconMissing++; potProblems.Add("icon:" + pid + "->" + (icon ?? "?")); }
+            string rar = p.Rarity.ToString();
+            int rcount; potRarities.TryGetValue(rar, out rcount); potRarities[rar] = rcount + 1;
+            if (Verbose) Console.WriteLine("POTION " + pid + " | " + (ptitle ?? "?") + " | " + rar + " | " + p.Usage + " | " + p.TargetType + " | icon=" + icon);
+        }
+        // 池存在性：反射查 ZhijiPotionPool 类型（PotionPoolModel 子类）
+        bool poolType = asm.GetType("Zhiji.ZhijiPotionPool") != null;
+        if (!poolType) potProblems.Add("pool-type-missing");
+        // 同池药水标题不得重复（与原版药水的 ID 冲突在 IDCONFLICT 段统一核对）
+        var potDupTitles = potionTypes
+            .Select(t => { var p = (Zhiji.ZhijiPotion)Activator.CreateInstance(t); potionsLoc.TryGetValue(p.Id.Entry.ToLowerInvariant() + ".title", out var tt); return (id: p.Id.Entry, title: tt); })
+            .Where(x => x.title != null).GroupBy(x => x.title).Where(g => g.Count() > 1).ToList();
+        foreach (var g in potDupTitles) potProblems.Add("dup-title:" + g.Key);
+        string potRarStr = "";
+        foreach (var kv in potRarities) potRarStr += (potRarStr.Length > 0 ? "," : "") + kv.Key + ":" + kv.Value;
+        Console.WriteLine($"POTION potions={potionTypes.Count} missingTitle={potMissTitle} missingDesc={potMissDesc} missingVar={potMissVar} "
+            + $"iconsMissing={potIconMissing} poolType={poolType} rarities={potRarStr}"
+            + (potProblems.Count > 0 ? " PROBLEMS[" + string.Join(",", potProblems) + "]" : ""));
+        errors.AddRange(potProblems.Select(x => "potion:" + x));
+
         // ---- 文案/能力/遗物覆盖 ----
         // 3.3.87（O-70）：机制定义改为每个关键词一条独立 HoverTip。notes=至少命中一个关键词的卡数，
         // tips=卡面关键词总命中数，keywords=关键词表条目数；每条定义的标题键/文本/图标都要齐全。
@@ -295,7 +343,7 @@ class Program
         Console.WriteLine($"COVER relicsMissing={relicMissList.Count} [{string.Join(",", relicMissList)}] relicsFlavorMissing={relicFlavorMissList.Count} [{string.Join(",", relicFlavorMissList)}] powersMissing={powerMissList.Count} [{string.Join(",", powerMissList)}]");
         int relicCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(RelicModel).IsAssignableFrom(t));
         int powerCount = asm.GetTypes().Count(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t));
-        Console.WriteLine($"COUNTS cards={cardTypes.Count} relics={relicCount} powers={powerCount}");
+        Console.WriteLine($"COUNTS cards={cardTypes.Count} relics={relicCount} powers={powerCount} potions={potionTypes.Count}");
 
         // ---- ID 冲突审计（3.3.66）：吱咿新增/重命名的卡牌、遗物、能力 ID 不得与原版或其它已加载模型相同 ----
         int idConflicts = 0;
@@ -319,10 +367,17 @@ class Program
             var vanillaCards = IdSet(vanillaAsm, typeof(CardModel));
             var vanillaRelics = IdSet(vanillaAsm, typeof(RelicModel));
             var vanillaPowers = IdSet(vanillaAsm, typeof(PowerModel));
-            Console.WriteLine($"IDCONFLICT refs cards={vanillaCards.Count} relics={vanillaRelics.Count} powers={vanillaPowers.Count}");
+            var vanillaPotions = IdSet(vanillaAsm, typeof(PotionModel));
+            var potionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in potionTypes)
+            {
+                try { potionIds.Add(((Zhiji.ZhijiPotion)Activator.CreateInstance(t)).Id.Entry); } catch { }
+            }
+            Console.WriteLine($"IDCONFLICT refs cards={vanillaCards.Count} relics={vanillaRelics.Count} powers={vanillaPowers.Count} potions={vanillaPotions.Count}");
             foreach (var id in cardIds.Where(vanillaCards.Contains)) { idConflicts++; idConflictList.Add("card:" + id); }
             foreach (var id in relicIds.Where(vanillaRelics.Contains)) { idConflicts++; idConflictList.Add("relic:" + id); }
             foreach (var id in powerIds.Where(vanillaPowers.Contains)) { idConflicts++; idConflictList.Add("power:" + id); }
+            foreach (var id in potionIds.Where(vanillaPotions.Contains)) { idConflicts++; idConflictList.Add("potion:" + id); }
         }
         catch (Exception e) { Console.WriteLine("IDCONFLICT fail " + e.GetBaseException().Message); }
         Console.WriteLine("IDCONFLICT conflicts=" + idConflicts

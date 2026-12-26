@@ -287,6 +287,12 @@ case "${1:-}" in
         # 自建 DOT/Common Power 后 Diner DOT 商店移除 3 张原版 Power 兜底。
         run_case seep      "t:seep" "t:seep title=渗血 keys=4/4 card=True inPool=True bleed=2 dot=True power=True" 30
         run_case tips_seep "tips:BLEED_SEEP" "tips BLEED_SEEP cards=1 withTips=1 entries=1 .*\[tip title=流血 text=" 30
+        # 3.3.90（第 33 轮，O-72）：自有药水池 4 瓶——Loc/图标/池成员/选项/随机生成/游戏内标题；
+        # 行为（发放+真实使用）在独立 V2 会话里覆盖，避免改变固定回归中的战斗状态。
+        run_case potion    "t:potion" "t:potion count=4 pool=4/4 loc=8/8 icons=4/4 options=4/4 gameTitle=4/4 poolIsZhiji=True roll=300/300 seen=4/4 err=0 rarities=Common:2,Rare:1,Uncommon:1" 60
+        # 3.3.90：药水描述 {Pulse}/{Bleed}/... 必须由游戏 SmartFormat 代入（r34b 实测 tooltip 显示字面量
+        # {Pulse}：LocTextPrefix 直接返回原文绕过了格式化；已对 potions 表放行原生 GetFormattedText）。
+        run_case potionfmt "t:potion" "t:potion detail PULSE_DEW vars=\[Pulse\] text=\[获得 7 点【搏动】。\]" 60
         if [ "$fail" = 0 ]; then echo "regress: PASS -> $out"; else echo "regress: FAIL -> $out" >&2; fi
         exit "$fail"
         ;;

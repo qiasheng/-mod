@@ -4,13 +4,14 @@
 
 ## 覆盖内容
 
-- **卡牌（105 个 `ZhijiCard`，3.3.87）**：标题/描述缺失、`{占位符}` 未定义变量、重名卡；**升级审计覆盖全部可升级卡**（3.3.69 起不只带有变量卡）：对每张 `MaxUpgradeLevel>0` 的卡调用 `OnUpgrade`，比较 `DynamicVars` 值是否变化或基础费用是否 >0（canonical 模型的 `EnergyCost.UpgradeBy` 因 `AssertMutable` 不会真正降费，真实费用由 V2 `t:upaudit` 验证）；无任何变量变化且基础费用为 0 → `upNoop`（纳入失败条件）；`MaxUpgradeLevel<=0` 的卡计入 `notUpgradable`（当前 `CHILDHOOD_END`/`HUNGER_FEAST`，0 费且升级原本是空操作）；无变量可升级卡的卡面必须写明“升级”（`upTextMissing`，纳入失败条件）。
-  当前 `AUDIT cards=105 missingTitle=0 missingDesc=0 missingVar=0 noVars=9 notUpgradable=2 upTested=103 upFail=0 upNoop=0 upTextMissing=0`；`NOVARS` 列出 9 张无变量卡（其中 7 张可升级、均为降费升级，`CHILDHOOD_END`/`HUNGER_FEAST` 不可升级）。3.3.86 起含两张自有基础牌 `ZHIJI_STRIKE`/`ZHIJI_DEFEND`（Basic + Strike/Defend 标签，升级 +3）。
+- **卡牌（106 个 `ZhijiCard`，3.3.90）**：标题/描述缺失、`{占位符}` 未定义变量、重名卡；**升级审计覆盖全部可升级卡**（3.3.69 起不只带有变量卡）：对每张 `MaxUpgradeLevel>0` 的卡调用 `OnUpgrade`，比较 `DynamicVars` 值是否变化或基础费用是否 >0（canonical 模型的 `EnergyCost.UpgradeBy` 因 `AssertMutable` 不会真正降费，真实费用由 V2 `t:upaudit` 验证）；无任何变量变化且基础费用为 0 → `upNoop`（纳入失败条件）；`MaxUpgradeLevel<=0` 的卡计入 `notUpgradable`（当前 `CHILDHOOD_END`/`HUNGER_FEAST`，0 费且升级原本是空操作）；无变量可升级卡的卡面必须写明“升级”（`upTextMissing`，纳入失败条件）。
+  当前 `AUDIT cards=106 missingTitle=0 missingDesc=0 missingVar=0 noVars=9 notUpgradable=2 upTested=104 upFail=0 upNoop=0 upTextMissing=0`；`NOVARS` 列出 9 张无变量卡（其中 7 张可升级、均为降费升级，`CHILDHOOD_END`/`HUNGER_FEAST` 不可升级）。3.3.86 起含两张自有基础牌 `ZHIJI_STRIKE`/`ZHIJI_DEFEND`（Basic + Strike/Defend 标签，升级 +3）。
 - **升级卡图互审**：调用运行时同一个 `Zhiji.CharPatches.ArtCandidates(id, upgraded)`，对照 `pkg/zhiji/art` 中是否存在基础图和 `_up` 图；`baseOwn/upOwn` 为自带图，`*Fallback` 为借用 alias/通用图。
 - **遗物图标互审（3.3.64 起）**：`RELICART` 行——对每个 `RelicModel` 调用运行时 `CharPatches.RelicIconKey`，检查映射 key 的本地小图是否存在、是否有 `_big` 大图（没有 `_big` 时详情页回退小图）；`missing` 是真正缺图。
-- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 26 个的 Loc 描述缺失。当前 `LOC entries=226 inline=0 notes=98 tips=128 keywords=16 tipsBad=0`。
-- **ID 冲突（3.3.66 起）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 105 卡/31 遗物/26 能力比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322），`conflicts=0` 为通过。
-- 输出 `AUDIT` / `NOVARS` / `NOTUPGRADABLE` / `UPNOOP` / `UPNOTEXT` / `ART` / `RELICART` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/`upNoop`/`upTextMissing`/重名/ID 冲突时为 1。
+- **药水（3.3.90 起）**：`POTION` 行——`Build("potions")` 的 title/description 齐全、描述 `{占位符}` ⊆ `DynamicVars.Keys`、`ZhijiPotion.IconName` 对应本地 `potion_*.png` 存在、`ZhijiPotionPool` 类型存在、标题不重复；当前 `POTION potions=4 missingTitle=0 missingDesc=0 missingVar=0 iconsMissing=0 poolType=True rarities=Common:2,Rare:1,Uncommon:1`（池成员/选项/随机生成由 V2 `t:potion` 验证）。
+- **文案覆盖**：`Loc.Build("cards")` 的条目数、内联“机制说明：”残留；**3.3.87（O-70）起**改为校验 `Loc.MechanicTips`（16 条关键词：term/titleKey/text 必填且 titleKey 在 cards 表、icon 若给出须有本地图）与 `Loc.MechanicTipsForCard`（与运行时同口径：卡名+描述命中，notes=有词条的卡数、tips=卡面关键词总命中数）；遗物 31 个的 Loc 描述与 **flavor**（3.3.68 起；原版遗物详情页读 `{id}.flavor`，缺失会在运行期抛 KeyNotFound 并中断渲染）、能力 27 个的 Loc 描述缺失；`potions` 表由 POTION 段单列。当前 `LOC entries=228 inline=0 notes=99 tips=129 keywords=16 tipsBad=0`。
+- **ID 冲突（3.3.66 起；3.3.90 加药水）**：`IDCONFLICT` 行——反射 `sts2.dll` 里原版 `CardModel`/`RelicModel`/`PowerModel`/`PotionModel` 子类的 `Id.Entry`（不依赖 `ModelDb` 初始化；实例化失败的类型跳过），与吱咿 106 卡/31 遗物/27 能力/4 药水比较；`refs` 行报告对照规模（当前 cards=725 relics=316 powers=322 potions=69），`conflicts=0` 为通过。
+- 输出 `AUDIT` / `NOVARS` / `NOTUPGRADABLE` / `UPNOOP` / `UPNOTEXT` / `ART` / `RELICART` / `POTION` / `LOC` / `COVER` / `COUNTS` / `IDCONFLICT` / `DUP` 行，退出码在存在缺标题/描述/占位符/升级失败/`upNoop`/`upTextMissing`/重名/ID 冲突时为 1。
 - **离线运行注意（3.3.69）**：本工具无 Godot 引擎，`Zhiji.ZLog.W` 内部的 `Godot.GD.Print` 会原生段错误；`Main` 开头已置 `Zhiji.ZLog.Muted = true`（`ZLog` 的测试开关，游戏内默认 false），因此可安全调用 `OnUpgrade` 的降费日志分支。
 
 ## 前置
@@ -47,8 +48,8 @@ cd /home/firefly/zhiji-project
 
 ```bash
 python3 tools/audit/deadcode.py
-# DEADCODE publicHooks=146 dead=0
-# DEADCODE privateMethods=156 dead=0
+# DEADCODE publicHooks=147 dead=0
+# DEADCODE privateMethods=159 dead=0
 ```
 
 新增 Harmony 钩子后请同时跑本检查；确需保留但暂不注册的 API 不应以 `public static` 形式留在

@@ -241,7 +241,9 @@ namespace Zhiji
         public override int MaxEnergy => 3;
 
         public override CardPoolModel CardPool => ModelDb.CardPool<ZhijiCardPool>();
-        public override PotionPoolModel PotionPool => ModelDb.PotionPool<IroncladPotionPool>();
+        // 3.3.90（第 33 轮）：自有药水池（4 瓶），不再复用铁甲药水池（身份泄露 R34-07 / O-72）。
+        // 旧档药水格里的原版药水 ID 不变，读档后仍可使用/丢弃；新掉落改走本池 + SharedPotionPool。
+        public override PotionPoolModel PotionPool => ModelDb.PotionPool<ZhijiPotionPool>();
         public override RelicPoolModel RelicPool => ModelDb.RelicPool<ZhijiRelicPool>();
 
         public override IEnumerable<CardModel> StartingDeck
