@@ -1452,5 +1452,14 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - **本 worker 未改任何美术资源或动画**：art 顶层/递归文件随 3.3.105 药水变为 **324**（agent-50 新增 2 瓶本地图标）；`transform*` 434 文件未触碰；开大动画本体/时长/裁切/来源未改；未入 git。
 - **UI/层级（v3-16，代码非贴图）**：`BlockingUiTypes` 增 `NInspectRelicScreen`；`UpdateOstySkin` 在 `RelicInspect` 时跳过 `_statLayer/_ostyLayer` 重显（独立 `inspectOpen`，不复用 `_selfDrawnHidden`）；**未动** O-71 的 `_ostyLayer` 挂载（NGame 默认画布、HoverTipsContainer 之前）、`HideAllSelfDrawn`、GameOver 逻辑；关闭遗物详情后恢复。3.3.102 的 HUD 让位（`_statLabel.GetGlobalRect()` + 顶栏来源）保留。
-- **V3 实拍（`evidence/r58v3-3.3.106-v3-16/`，GPU 1920×1080，3.3.106 最终 dll）**：战斗内 `inspectrelic:ENDLESS_PLATE` >1.5s → `t:uistate … layers=8 ostyLayer=False …` + `01-inspect-endless-plate-osty-hidden.png`；`input.sh key Escape` 关闭 → `ostyLayer=True` + `02-after-escape-restored.png`；`t:winrun` → `victory: screen pushed` + `self-drawn hidden (game over) n=2` + `selfDrawnHidden=True statLayer=False ostyLayer=False`。O-71/UI 说明：3.3.102 的 `r53ui5`/`r54w` 仍为历史证据；wave5 ui 场景本次复验 hudYield/父子节点。
+- **V3 实拍（`evidence/r58v3-3.3.106-v3-16/`，GPU 1920×1080，3.3.106 最终 dll `c70b981d`，快照 `e7e3b80`）**：战斗内 `inspectrelic:ENDLESS_PLATE` >1.5s → `t:uistate … layers=8 ostyLayer=False …` + `01-inspect-endless-plate-osty-hidden.png`；`input.sh key Escape` 关闭 → `ostyLayer=True` + `02-after-escape-restored.png`；`t:winrun` → `victory: screen pushed` + `self-drawn hidden (game over) n=2` + `selfDrawnHidden=True statLayer=False ostyLayer=False`。O-71/UI 说明：3.3.102 的 `r53ui5`/`r54w` 仍为历史证据；wave5 ui 场景本次复验 hudYield/父子节点。
 - **未做/下一轮**：3.3.106 的 zhs 多分辨率/16:10/真实鼠标事件页/结算截图（3.3.102 16:10 HUD 由 qa-runner 补；3.3.105 药水 V3 由 agent-50 拍）；美术 P2-3/4/5（无候选）；UX ②③⑤；**`transform*`/开大动画禁改**。
+
+## 52. 第 49 轮（3.3.107）：Harvest 分镜收镜（P2 #6：保持 zoom/pulse/vignette 到 HarvestEnd，从当前 zoom/focus 收回）——无美术资源改动
+
+- **问题**（第四波 P2 #6）：`HarvestStart` 推镜 0.45s 后 `OnZoomTick` 在 `p>=1` 直接 `StopScreenZoom()` 隐藏 zoom 层 → 约 0.45s 即收镜，后续斩击无缩放/暗角/红光；`HarvestEnd` 又固定从 1.9 + `_fx0/_f0`（中心）收回，推镜未完成时跳变、焦点从目标瞬跳回中心；4 轮均形态中段无缩放更明显。
+- **修复**（`src/Visuals.cs`）：`PlayScreenZoomXY(..., bool hold=false)`；`HarvestStart` hold=true；`OnZoomTick` 在 hold 时停 timer 并保持 zoom 层/pulse/vignette（`zoom-xy held z=1.90`）；`HarvestEnd` 用 `_zCur/_fxCur/_fyCur` 从当前值收 `1.9->1 focus 0.75,0.709 -> 0.5,0.55 dur=0.4 hold=False`，0.4s 后 `screen zoom stopped`；pulse 仍钳 ≥0；`StopScreenZoom` 记 `screen zoom stopped`；**开大动画/`transform*`/其他美术资源未改**。
+- **V3 截图（3.3.107 WIP，`evidence/r59f-3.3.107-harvest-cine-after/shots/`）**：`hit-01-2.42s.png`/`hit-02-4.67s.png` 为中段（1.9 缩放 + 红光 + 暗角 + 目标放大；鼠标默认停左上导致「猩红摇篮」tooltip 入镜）；`hit-03-6.93s.png` 为收镜后（正常视图）；`after.png`。`r59d-3.3.106-harvest-cine-before/shots/` 为 before 对照（无 hold；旧 End 从中心收回）。
+- **终版（3.3.107 合并构建，`evidence/r60e-3.3.107-harvest-cine/`）**：脚本加 `mousemove 960,360` 去 tooltip 重拍；7/7 PASS（见交接 §61）。
+- **未做/下一轮**：3.3.106 的 zhs 多分辨率/16:10/真实鼠标事件页/结算截图（qa）；美术 P2-3/4/5（无候选）；UX ②③⑤；**`transform*`/开大动画禁改**。
+
