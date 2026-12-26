@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.100");
+            ZLog.W("entry build 3.3.101");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3909,8 +3909,30 @@ namespace Zhiji
                                     + " generalFallback=" + _rbGeneralInjected
                                     + " unboundPool=" + unboundPoolSize + " unboundInjected=" + _rbUnboundInjected
                                     + " unboundDistinct=" + _rbUnboundSeenIds.Count
-                                    + " unboundMissing=[" + string.Join(",", unboundMissing) + "]");
+                                    + " unboundMissing=[" + string.Join(",", unboundMissing) + "]"
+                                    + " asc=" + AscScale.Of(plR) + " inject=" + (!AscScale.NoInject(AscScale.Of(plR))));
                             }
+                        }
+                        else if (which == "asc" || which.StartsWith("asc:"))
+                        {
+                            // 3.3.101（第 43 轮，晋升提案 P0）：纯函数探针——不依赖当前局的进阶等级，
+                            // 直接看 AscScale 门控与取整结果。用法：t:asc[:<level>]。
+                            try
+                            {
+                                int lv = 0;
+                                if (which.StartsWith("asc:")) int.TryParse(which.Substring(4), out lv);
+                                ZLog.W("t:asc level=" + lv + " poverty=" + AscScale.Poverty(lv) + " noInject=" + AscScale.NoInject(lv)
+                                    + " gold60=" + AscScale.EventGold(lv, 60)
+                                    + " gold120=" + AscScale.EventGold(lv, 120)
+                                    + " gold75=" + AscScale.EventGold(lv, 75)
+                                    + " gold25=" + AscScale.EventGold(lv, 25)
+                                    + " gold30=" + AscScale.EventGold(lv, 30)
+                                    + " gold50=" + AscScale.EventGold(lv, 50)
+                                    + " gold100=" + AscScale.EventGold(lv, 100)
+                                    + " diner2=" + AscScale.DinerPoints(lv, 2)
+                                    + " diner6=" + AscScale.DinerPoints(lv, 6));
+                            }
+                            catch (Exception eAsc) { ZLog.W("t:asc fail " + eAsc.GetBaseException().Message); }
                         }
                         else if (which == "evdump")
                         {
@@ -5890,7 +5912,7 @@ namespace Zhiji
                 var sb = new System.Text.StringBuilder();
                 int n = 0;
                 foreach (var c in pl.Deck.Cards) { if (c == null) continue; sb.Append(c.Id.Entry).Append(' '); n++; }
-                ZLog.W("run setup deck n=" + n + " [" + sb.ToString().Trim() + "]");
+                ZLog.W("run setup deck n=" + n + " [" + sb.ToString().Trim() + "] asc=" + state.AscensionLevel);
             }
             catch (Exception e) { ZLog.W("run setup postfix fail " + e.Message); }
         }
@@ -6549,9 +6571,14 @@ namespace Zhiji
                 if (list.Count == 0) return;
                 bool dot = false;
                 try { dot = player.Relics != null && player.Relics.Any(r => r is GoldenShroud); } catch { }
-                ZLog.W("reward hook: cards=" + list.Count + " dotMode=" + dot);
                 bool unboundMode = false;
                 try { unboundMode = player.Relics != null && player.Relics.Any(r => r is UnboundHeart); } catch { }
+                // 3.3.101（第 43 轮，晋升提案 P0）：第 7 级「稀缺」起关闭三处奖励注入，只保留卡池过滤
+                // （RewardPoolPrefix / 失控门控 scrub）、≥2 张自有牌保底与稀有上限 1。奖励不再被
+                // 失控定向槽、12% 流血兜底或 20%/35% 流派兜底改写，让原生稀有率下降真正生效。
+                int ascBias = AscScale.Of(player);
+                bool noInject = AscScale.NoInject(ascBias);
+                ZLog.W("reward hook: cards=" + list.Count + " dotMode=" + dot + " asc=" + ascBias + " inject=" + (!noInject));
                 // 未持有失控之心：奖励里不允许出现召唤/失控牌
                 if (!unboundMode)
                 {
@@ -6584,7 +6611,7 @@ namespace Zhiji
                     }
                     catch (Exception eScrub) { ZLog.W("reward scrub fail " + eScrub.Message); }
                 }
-                if (unboundMode)
+                if (unboundMode && !noInject)
                 {
                     try
                     {
@@ -6693,7 +6720,7 @@ namespace Zhiji
                 bool hasRareNow = false;
                 foreach (var r in list) { try { if (r.Card != null && r.Card.Rarity.ToString() == "Rare") hasRareNow = true; } catch { } }
                 // 没选饭馆事件的玩家也能玩流血：奖励缺 DOT 时 12% 概率直接把一张 DOT 卡塞进奖励
-                if (!dot && !hasDot)
+                if (!dot && !hasDot && !noInject)
                 {
                     _rbDotEligible++;
                     if (_rbForceDotFallback || _rewardRng.NextDouble() < 0.12)
@@ -6728,6 +6755,8 @@ namespace Zhiji
                     }
                 }
                 if (hasTarget) return;
+                // 3.3.101（晋升 P0）：进阶 7+ 连 20%/35% 兜底注入也关闭（dotEligible/dotFallback 均为 0）。
+                if (noInject) return;
                 if (_rewardRng.NextDouble() > (dot ? 0.35 : 0.2)) return;
                 var pool = new System.Collections.Generic.List<MegaCrit.Sts2.Core.Models.CardModel>();
                 foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
@@ -9914,11 +9943,11 @@ namespace Zhiji
                     {"RED_AFTERFEAST.title", "红神余宴"},
                     {"RED_AFTERFEAST.pages.INITIAL.description", "第三层的餐厅还没有打烊。长桌从门口一直铺到红神脚下，桌面上只剩冷掉的烛泪和一只空盘。\n红神坐在主位，胸口的心跳和你的重合在一起。它把空盘推向你，盘底压着一张菜单：\n「[gold]留下一样东西，再上楼。[/gold]」"},
                     {"RED_AFTERFEAST.options.LUGGAGE.title", "留下旧牌"},
-                    {"RED_AFTERFEAST.options.LUGGAGE.description", "随机移除牌组中 1 张基础牌（[gold]打击[/gold]或[gold]防御[/gold]），并获得 60 金币。"},
+                    {"RED_AFTERFEAST.options.LUGGAGE.description", "随机移除牌组中 1 张基础牌（[gold]打击[/gold]或[gold]防御[/gold]），并获得 60 金币（进阶 3 起 45）。"},
                     {"RED_AFTERFEAST.options.FLESH.title", "留下血肉"},
                     {"RED_AFTERFEAST.options.FLESH.description", "失去 8% 最大生命；随机升级牌组中 2 张未升级的牌。"},
                     {"RED_AFTERFEAST.options.LEAVE.title", "什么也不留"},
-                    {"RED_AFTERFEAST.options.LEAVE.description", "回复 15% 最大生命，获得 30 金币。"},
+                    {"RED_AFTERFEAST.options.LEAVE.description", "回复 15% 最大生命，获得 30 金币（进阶 3 起 22）。"},
                     {"RED_AFTERFEAST.pages.LUGGAGE.description", "你把一张旧牌放进空盘。红神没有咀嚼，只是把它收进袖口，又推来一小袋金币。牌组轻了一点。"},
                     {"RED_AFTERFEAST.pages.FLESH.description", "你割下一块血肉。红神嚼得很慢，像在替你数牌。两张旧牌在盘沿翻了个面，字迹忽然变得锋利。"},
                     {"RED_AFTERFEAST.pages.LEAVE.description", "你绕过长桌。红神没有抬头，只把空盘转了半圈。走廊尽头，楼梯还在。"},
@@ -9938,7 +9967,7 @@ namespace Zhiji
                     {"HATCH.options.ACCEPT.title", "签下名字"},
                     {"HATCH.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，本局不再回落幼年；当前牌组中的攻击/技能牌附魔【[gold]失控[/gold]】；获得【[gold]开席[/gold]】【[gold]增殖[/gold]】【[gold]献祭[/gold]】各 1 张。\n每场战斗仍用你的构筑牌组正常抽牌（不替换为红神牌）。"},
                     {"HATCH.options.REFUSE.title", "推开合同"},
-                    {"HATCH.options.REFUSE.description", "获得 75 金币，回复 10% 最大生命。\n拒绝后，本幕的下一个非远古/Neow 事件会出现【孵化·余温】：还能补签（只给 1 张召唤牌，失去 10% 最大生命），或彻底熄火（25 金，回复 8% 最大生命）。彻底熄火后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续红神事件。"},
+                    {"HATCH.options.REFUSE.description", "获得 75 金币（进阶 3 起 56），回复 10% 最大生命。\n拒绝后，本幕的下一个非远古/Neow 事件会出现【孵化·余温】：还能补签（只给 1 张召唤牌，失去 10% 最大生命），或彻底熄火（25 金，进阶 3 起 18，回复 8% 最大生命）。彻底熄火后，本局的奖励与商店不再出现召唤/失控牌，也不会再遇到后续红神事件。"},
                     {"HATCH.pages.ACCEPT.description", "笔尖落下的瞬间，[gold]饥饿[/gold]从胃里烧到眼睛。\n经理鼓掌：「上线成功。」"},
                     {"HATCH.pages.REFUSE.description", "你把合同推回去。经理叹了口气，把一袋金币放在桌上，像给离职员工的遣散费。"},
                     {"HATCH_LATE.title", "孵化·余温"},
@@ -9946,13 +9975,13 @@ namespace Zhiji
                     {"HATCH_LATE.options.ACCEPT.title", "把手按回去"},
                     {"HATCH_LATE.options.ACCEPT.description", "获得遗物【[gold]失控[/gold]之心】：永久红神，本局不再回落幼年；当前牌组中的攻击/技能牌附魔【[gold]失控[/gold]】；随机获得 1 张召唤牌（开席/增殖/献祭）。\n失去 10% 最大生命；之后的红神之心与余宴照常出现。每场战斗仍用你的构筑牌组正常抽牌。"},
                     {"HATCH_LATE.options.EXTINGUISH.title", "把余温也熄了"},
-                    {"HATCH_LATE.options.EXTINGUISH.description", "获得 25 金币，回复 8% 最大生命。\n本局不再遇到红神事件；奖励与商店不会出现召唤/失控牌。"},
+                    {"HATCH_LATE.options.EXTINGUISH.description", "获得 25 金币（进阶 3 起 18），回复 8% 最大生命。\n本局不再遇到红神事件；奖励与商店不会出现召唤/失控牌。"},
                     {"HATCH_LATE.pages.ACCEPT.description", "你把手按回底座。余温顺着指尖爬回胃里，饥饿重新烧起来。\n经理把合同收好：「补签生效。这回赠品只剩一份了。」"},
                     {"HATCH_LATE.pages.EXTINGUISH.description", "你把最后一盏灯也关了。经理把一小袋金币和一卷绷带推过来。\n展厅彻底暗下去，只剩远处红神的心跳，慢慢听不见了。"},
                     {"HARVEST_FEST.title", "丰收祭"},
                     {"HARVEST_FEST.pages.INITIAL.description", "田埂上摆着去年的镰刀和今年的账本。\n戴草帽的会计抬头：「收成可以换钱，也可以换把新镰刀。」"},
                     {"HARVEST_FEST.options.SELL.title", "上交收成"},
-                    {"HARVEST_FEST.options.SELL.description", "清空[gold]收割[/gold]值，每 2 点换 1 金币。"},
+                    {"HARVEST_FEST.options.SELL.description", "清空[gold]收割[/gold]值，每 2 点换 1 金币（进阶 3 起金币 ×0.75，向下取整）。"},
                     {"HARVEST_FEST.options.SCYTHE.title", "领一把镰刀"},
                     {"HARVEST_FEST.options.SCYTHE.description", "获得卡牌【[gold]收割[/gold]之镰】。"},
                     {"HARVEST_FEST.options.LEAVE.title", "离开"},
@@ -9979,7 +10008,7 @@ namespace Zhiji
                     {"HUNGER_THEATER.options.ACT.title", "上台表演"},
                     {"HUNGER_THEATER.options.ACT.description", "获得 1 张随机能力牌；下一场战斗开始时 [gold]饥饿[/gold] +15。"},
                     {"HUNGER_THEATER.options.WATCH.title", "坐着当观众"},
-                    {"HUNGER_THEATER.options.WATCH.description", "获得 60 金币；失去 5% 最大生命。"},
+                    {"HUNGER_THEATER.options.WATCH.description", "获得 60 金币（进阶 3 起 45）；失去 5% 最大生命。"},
                     {"HUNGER_THEATER.options.LEAVE.title", "离开"},
                     {"HUNGER_THEATER.options.LEAVE.description", "回复 10% 最大生命。"},
                     {"HUNGER_THEATER.pages.ACT.description", "你在聚光灯下演了一段[gold]饥饿[/gold]。影子们鼓掌，塞给你一张还带着体温的牌。"},
@@ -10038,7 +10067,7 @@ namespace Zhiji
                     {"RED_CHURCH.options.LISTEN.title", "聆听布道"},
                     {"RED_CHURCH.options.LISTEN.description", "获得 2 张随机 DOT 卡。"},
                     {"RED_CHURCH.options.SMASH.title", "砸碎神像"},
-                    {"RED_CHURCH.options.SMASH.description", "获得 100 金币 + 1 张随机稀有卡。"},
+                    {"RED_CHURCH.options.SMASH.description", "获得 100 金币（进阶 3 起 75）+ 1 张随机稀有卡。"},
                     {"RED_CHURCH.options.LEAVE.title", "离开"},
                     {"RED_CHURCH.options.LEAVE.description", "回复 10% 最大生命。"},
                     {"RED_CHURCH.pages.OFFER.description", "你的血渗进祭坛的裂缝。红袍们齐声念诵：「转化率 +1。」"},
@@ -10050,11 +10079,11 @@ namespace Zhiji
                     {"RED_CRADLE.options.LIE.title", "躺进摇篮"},
                     {"RED_CRADLE.options.LIE.description", "「别担心，第一次孵化都有 KPI。」\n获得遗物【猩红摇篮】；下一场战斗开始时 [gold]饥饿[/gold] +30。"},
                     {"RED_CRADLE.options.TEAR.title", "拆掉摇篮"},
-                    {"RED_CRADLE.options.TEAR.description", "「拆得好，材料费从你账上扣。」\n获得 120 金币 + 2 张随机 DOT 基础卡。"},
+                    {"RED_CRADLE.options.TEAR.description", "「拆得好，材料费从你账上扣。」\n获得 120 金币（进阶 3 起 90）+ 2 张随机 DOT 基础卡。"},
                     {"RED_CRADLE.options.CONTRACT.title", "问经理要合同"},
-                    {"RED_CRADLE.options.CONTRACT.description", "「你终于像个渠道商了。」\n获得 2 张随机幼年卡 + 75 金币。"},
+                    {"RED_CRADLE.options.CONTRACT.description", "「你终于像个渠道商了。」\n获得 2 张随机幼年卡 + 75 金币（进阶 3 起 56）。"},
                     {"RED_CRADLE.options.LEAVE.title", "盖上白布离开"},
-                    {"RED_CRADLE.options.LEAVE.description", "「样品不带走吗？」\n回复 15% 最大生命 + 50 金币。"},
+                    {"RED_CRADLE.options.LEAVE.description", "「样品不带走吗？」\n回复 15% 最大生命 + 50 金币（进阶 3 起 37）。"},
                     {"RED_CRADLE.pages.LIE.description", "摇篮记住了你的心跳。下一次[gold]饥饿[/gold]满时，它会轻轻推你一把。\n经理在背后记下：「孵化率 +1，疼痛转化正常。」"},
                     {"RED_CRADLE.pages.TEAR.description", "你扯断金线，合同纸碎了一地。经理微笑：「拆得好，材料费从你账上扣。」"},
                     {"RED_CRADLE.pages.CONTRACT.description", "经理把试用装塞进你牌组，像塞三张传单。"},
@@ -10063,13 +10092,13 @@ namespace Zhiji
                     {"DARK_DINER.pages.INITIAL.description", "门帘后飘出油与铁锈的味道。\n老板不抬头：「饿了吧？坐下吃。吃饱了，就不饿了。」"},
                     {"DARK_DINER.pages.LEAVE.description", "你掀帘离开。[gold]饥饿[/gold]还在。"},
                     {"DARK_DINER.options.EAT.title", "坐下吃饭"},
-                    {"DARK_DINER.options.EAT.description", "获得【黄金寿衣】。永远保持幼年形态，封印无休止[gold]饥饿[/gold]与变身。\n红神卡牌移出这一局，并每张幼年卡换 35 点数。"},
+                    {"DARK_DINER.options.EAT.description", "获得【黄金寿衣】：永久保持幼年形态（不会受到[gold]饥饿[/gold]自伤，变身时会被强制回转）；[gold]流血[/gold]无层数上限，每次施加 +50%，流血的敌人无法回复生命。\n红神牌移出本局；每张非 DOT 幼年牌换 35 金币（进阶 3 起按总数 ×0.75 向下取整）；DOT 牌与原版牌保留。"},
                     {"DARK_DINER.options.LEAVE.title", "离开"},
                     {"DARK_DINER.options.LEAVE.description", "什么也不做。"},
                     {"DARK_DINER.options.OPEN_SHOP.title", "打开商店"},
                     {"DARK_DINER.options.OPEN_SHOP.description", "用金币挑选[gold]流血[/gold]卡、遗物和药水。"},
                     {"DARK_DINER.pages.SHOP_FINISH.description", "你付了账，肥商人掀开帘子，把货摊推到你面前。"},
-                    {"DARK_DINER.pages.SHOP.description", "柜台上的菜牌只写着价格：「一道菜，三十点。」"},
+                    {"DARK_DINER.pages.SHOP.description", "柜台上的菜牌只写着价格：「一道菜，三十金币。」"},
                 };
                 case "cards": return new Dictionary<string, string>
                 {

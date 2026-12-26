@@ -584,6 +584,52 @@ namespace Zhiji
         }
     }
 
+    /// <summary>
+    /// 3.3.101（第 43 轮，晋升提案 P0）：把游戏原生 Ascension 接入吱咿自有内容。
+    /// 原生 1–10 级由引擎结算（敌人/精英、开局生命、药水格、诅咒、删牌涨价、稀有率、幕末双 Boss 等），
+    /// 这里只补两处原生管不到的吱咿规则：
+    ///   ① 第 7 级「稀缺」起关闭三处奖励注入（失控 1 槽定向、12% 流血兜底、20%/35% 流派兜底），
+    ///      保留卡池过滤（只用吱咿卡池、未失控时剔除召唤/失控牌）、≥2 张自有牌保底与稀有上限 1；
+    ///   ② 第 3 级「贫困」起，自建事件的固定金币与阴暗饭馆换牌金币 ×0.75（向下取整，与引擎
+    ///      EncounterModel / OneOffSynchronizer 的 decimal*0.75 再 (int) 截断一致）。
+    /// 不新增存档字段：等级直接读 RunState.AscensionLevel（旧档缺省 0，行为与 3.3.100 完全一致）。
+    /// </summary>
+    public static class AscScale
+    {
+        public const int PovertyLevel = 3;
+        public const int ScarcityLevel = 7;
+        public const decimal PovertyMult = 0.75m;
+
+        /// 当前存档的进阶等级；非吱咿/无 RunState 时返回 0。
+        public static int Of(Player pl)
+        {
+            try
+            {
+                if (pl == null || pl.RunState == null) return 0;
+                return pl.RunState.AscensionLevel;
+            }
+            catch { return 0; }
+        }
+
+        public static bool Poverty(int asc) => asc >= PovertyLevel;
+        public static bool NoInject(int asc) => asc >= ScarcityLevel;
+
+        /// 自建事件固定金币：进阶 3 起 ×0.75，向下取整（0 或负数原样返回）。
+        public static int EventGold(int asc, int baseGold)
+        {
+            if (baseGold <= 0) return baseGold;
+            return Poverty(asc) ? (int)(baseGold * PovertyMult) : baseGold;
+        }
+
+        /// 阴暗饭馆换牌：每张非 DOT 幼年牌 35 金（整笔 ×张数后再 ×0.75）。
+        public static int DinerPoints(int asc, int cards)
+        {
+            if (cards <= 0) return 0;
+            int baseGold = cards * 35;
+            return Poverty(asc) ? (int)(baseGold * PovertyMult) : baseGold;
+        }
+    }
+
     /// 骰子伤害系统：1D6 + 搏动层数
     /// 5+ 爆击 ×1.5 / 3-4 正常 / 1-2 压制 ×0.5
     public static class Dice

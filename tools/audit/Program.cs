@@ -394,6 +394,9 @@ class Program
         // ---- 角色动态设置（3.3.94）：三态映射 + 时长/开关纯函数 + 本地偏好往返 ----
         MotionAudit(errors);
 
+        // ---- 原生晋升接入（3.3.101）：门槛/取整纯函数 + 事件金币全部走 AscScale ----
+        AscensionAudit(errors);
+
         // ---- 卡池/遗物池结构审计（3.3.95，红队 P1 #9）----
         PoolAudit(cardTypes, errors);
 
@@ -495,6 +498,50 @@ class Program
         {
             Console.WriteLine("MOTION fail " + e.GetBaseException().Message);
             errors.Add("motion-audit-fail");
+        }
+    }
+
+    // 3.3.101（第 43 轮，晋升提案 P0）：原生 Ascension 接入静态审计（V1）。
+    // 第 3 级「贫困」：自建事件固定金币与饭馆换牌 ×0.75（向下取整）；第 7 级「稀缺」：关闭三处奖励注入。
+    // 同时扫描 src/Events.cs：所有 `.Gold +=` 都必须走 AscScale 助手，禁止再写裸数字金币。
+    static void AscensionAudit(List<string> errors)
+    {
+        try
+        {
+            int[] bases = { 60, 120, 75, 100, 25, 30, 50 };
+            Func<int, string> golds = asc => string.Join("/", bases.Select(v => Zhiji.AscScale.EventGold(asc, v)));
+            Func<int, string> diners = asc => string.Join("/", new[] { 6, 3, 1, 0 }.Select(n => Zhiji.AscScale.DinerPoints(asc, n)));
+            string g0 = golds(0), g2 = golds(2), g3 = golds(3), g6 = golds(6), g7 = golds(7), g10 = golds(10);
+            string d0 = diners(0), d3 = diners(3), d7 = diners(7);
+            string poverty = string.Join("/", new[] { 0, 2, 3, 6, 7, 10 }.Select(a => Zhiji.AscScale.Poverty(a) ? "T" : "F"));
+            string noInject = string.Join("/", new[] { 0, 2, 3, 6, 7, 10 }.Select(a => Zhiji.AscScale.NoInject(a) ? "T" : "F"));
+            int ofNull = Zhiji.AscScale.Of(null);
+            string root = Directory.GetCurrentDirectory();
+            string eventsPath = Path.Combine(root, "src", "Events.cs");
+            int goldSites = 0, literal = 0, helperCalls = 0;
+            if (File.Exists(eventsPath))
+            {
+                string src = Regex.Replace(File.ReadAllText(eventsPath), @"//[^\r\n]*", "");
+                goldSites = Regex.Matches(src, @"\.Gold\s*\+=").Count;
+                literal = Regex.Matches(src, @"\.Gold\s*\+=\s*\d").Count;
+                helperCalls = Regex.Matches(src, @"AscScale\.(EventGold|DinerPoints)\(").Count;
+            }
+            bool ok = Zhiji.AscScale.PovertyLevel == 3 && Zhiji.AscScale.ScarcityLevel == 7
+                && Zhiji.AscScale.PovertyMult == 0.75m
+                && g0 == "60/120/75/100/25/30/50"
+                && g2 == g0 && g3 == "45/90/56/75/18/22/37" && g6 == g3 && g7 == g3 && g10 == g3
+                && d0 == "210/105/35/0" && d3 == "157/78/26/0" && d7 == d3
+                && poverty == "F/F/T/T/T/T" && noInject == "F/F/F/F/T/T"
+                && ofNull == 0 && goldSites == 11 && helperCalls == 11 && literal == 0;
+            Console.WriteLine($"ASC poverty={Zhiji.AscScale.PovertyLevel} scarcity={Zhiji.AscScale.ScarcityLevel} mult={Zhiji.AscScale.PovertyMult} "
+                + $"g0=[{g0}] g3=[{g3}] g7=[{g7}] d0=[{d0}] d3=[{d3}] gates={poverty} noInject={noInject} ofNull={ofNull} "
+                + $"goldSites={goldSites} helperCalls={helperCalls} literal={literal} ok={ok}");
+            if (!ok) errors.Add("asc-audit");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("ASC fail " + e.GetBaseException().Message);
+            errors.Add("asc-audit-fail");
         }
     }
 

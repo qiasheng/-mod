@@ -192,15 +192,23 @@ case "${1:-}" in
         run_case fx_full_attack "t:fx:attack" "anim attack motion=full secs=0\.55 lunge=True" 30
         # 3.3.99（A-P1 #7）：非 DOT 玩家在「奖励缺 DOT」时才会掷 12% 兜底（旧实现几乎永不触发），
         # 且注入后有 1 张稀有上限不变式（maxBefore/maxAfter=1）；dotLists/dotEligible/dotFallback 直接观测。
+        # 3.3.101（第 43 轮，晋升提案 P0）：t:asc 纯函数验证原生 Ascension 门槛/取整
+        # （3=贫困 事件金币×0.75 向下取整；7=稀缺 关闭三处奖励注入），不依赖当前局等级。
+        run_case asc0       "t:asc:0"  "t:asc level=0 poverty=False noInject=False gold60=60 gold120=120 gold75=75 gold25=25 gold30=30 gold50=50 gold100=100 diner2=70 diner6=210" 30
+        run_case asc2       "t:asc:2"  "t:asc level=2 poverty=False noInject=False gold60=60 gold120=120 gold75=75 gold25=25 gold30=30 gold50=50 gold100=100 diner2=70 diner6=210" 30
+        run_case asc3       "t:asc:3"  "t:asc level=3 poverty=True noInject=False gold60=45 gold120=90 gold75=56 gold25=18 gold30=22 gold50=37 gold100=75 diner2=52 diner6=157" 30
+        run_case asc6       "t:asc:6"  "t:asc level=6 poverty=True noInject=False gold60=45 gold120=90 gold75=56 gold25=18 gold30=22 gold50=37 gold100=75 diner2=52 diner6=157" 30
+        run_case asc7       "t:asc:7"  "t:asc level=7 poverty=True noInject=True gold60=45 gold120=90 gold75=56 gold25=18 gold30=22 gold50=37 gold100=75 diner2=52 diner6=157" 30
+        run_case asc10      "t:asc:10" "t:asc level=10 poverty=True noInject=True" 30
         # 3.3.100（第四波 P2 #4）：自然 12% DOT 兜底必须真正掷中（400 次下期望 ~14 次，漏掷概率 <1e-6），
         # 不再像旧断言 dotFallback=[0-9]+ 那样允许“12% 分支永不触发”也 PASS。
-        run_case rare       "t:rare:400" "t:rare rolls=400 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL," 120
+        run_case rare       "t:rare:400" "t:rare rolls=400 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=[1-9][0-9]* dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[0-9]+ generalFallback=[0-9]+ unboundPool=24 unboundInjected=0 unboundDistinct=0 unboundMissing=\[FEAST_CALL,.* asc=0 inject=True" 120
         # 3.3.95（红队 P1 #9）：FilterThroughEpochs 输出（奖励池 95 = 106 - 9 红神 - 2 特殊；无 null；三档齐全）
         run_case poolreward "t:rare:20"  "pool reward filter in=106 out=95 skippedNull=0 redGod=9 special=2 rarities=ok" 90
         # 3.3.99（A-P1 #7）：t:rbforce 强制 12% DOT 兜底命中——缺 DOT 的奖励全部被注入 DOT（dotLists=500），
         # 已有稀有时过滤稀有候选（rareGuarded>0），全程 maxBefore=1 无第二张稀有。500 次降低无碰撞概率。
         run_case rbforce_on  "t:rbforce"     "t:rbforce on=True" 30
-        run_case rare_forced "t:rare:500"    "t:rare rolls=500 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=500 dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[1-9][0-9]* generalFallback=[0-9]+ unboundPool=24 unboundInjected=0" 120
+        run_case rare_forced "t:rare:500"    "t:rare rolls=500 .*maxBefore=1 maxAfter=1 unbound=False gated=0 redgod=0 dot=False dotLists=500 dotEligible=[1-9][0-9]* dotFallback=[1-9][0-9]* rareGuarded=[1-9][0-9]* generalFallback=[0-9]+ unboundPool=24 unboundInjected=0.* asc=0 inject=True" 120
         run_case rbforce_off "t:rbforce:off" "t:rbforce on=False" 30
         run_case descallall "descallall" "descallall cards=.* bad=0" 60
         run_case state      "state"      "state form=.* block=[0-9]+ energy=[0-9]+ debt=0 reap=0 \\| enemy" 30
@@ -426,7 +434,7 @@ case "${1:-}" in
         run_case hatchlate_page2 "t:event" "t:event host=ShrineOfTheWarlord .*finished=True desc=你把手按回底座" 30
         # 3.3.100（第四波 P2 #4）：此时已持有失控之心（HatchLate 晚签）——500 次奖励的失控定向注入应覆盖
         # 全部 24 张 _summonOnlyCards（unboundMissing 为空），不再只靠 r52q 手工会话。
-        run_case rare_unbound "t:rare:500" "t:rare rolls=500 .*maxBefore=1 maxAfter=1 unbound=True gated=0 redgod=0 dot=False .*unboundPool=24 unboundInjected=500 unboundDistinct=24 unboundMissing=\[\]" 150
+        run_case rare_unbound "t:rare:500" "t:rare rolls=500 .*maxBefore=1 maxAfter=1 unbound=True gated=0 redgod=0 dot=False .*unboundPool=24 unboundInjected=500 unboundDistinct=24 unboundMissing=\[\] asc=0 inject=True" 150
         # 注：晚签后 Act2 红神之心照常出现，由独立 V2 会话（干净 profile，= 无调试红神之心）验证：
         # t:act:1 + t:evm:RoundTeaParty -> event room ready host=RoundTeaParty force=True / title=红神之心 options=3；
         # 固定回归档在 relic_redheart 用例后已持 RED_GOD_HEART（人为状态），ShouldForceRedGodHeart 会跳过，故此处不重复。

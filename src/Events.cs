@@ -227,9 +227,11 @@ namespace Zhiji
                     catch (Exception e) { ZLog.W("diner remove fail " + e.Message); }
                     try
                     {
-                        int pts = converted * 35;
+                        int ascD = AscScale.Of(pl);
+                        int basePts = converted * 35;
+                        int pts = AscScale.DinerPoints(ascD, converted);
                         pl.Gold += pts;
-                        ZLog.W("diner: points +" + pts + " (gold=" + pl.Gold + ")");
+                        ZLog.W("diner: points +" + pts + " (base=" + basePts + " asc=" + ascD + " gold=" + pl.Gold + ")");
                     }
                     catch (Exception e) { ZLog.W("diner points fail " + e.Message); }
                     try
@@ -357,9 +359,11 @@ namespace Zhiji
                 var pl = PlayerOf(ev);
                 if (pl != null)
                 {
-                    pl.Gold += 120;
+                    int ascT = AscScale.Of(pl);
+                    int goldT = AscScale.EventGold(ascT, 120);
+                    pl.Gold += goldT;
                     AddRandomToDeck(pl, c => c is SlitThroat || c is BloodLet || c is BloodDebt, 2);
-                    ZLog.W("red cradle: tear, gold=120 +2 dot");
+                    ZLog.W("red cradle: tear, gold=" + goldT + " (base=120 asc=" + ascT + " gold=" + pl.Gold + ") +2 dot");
                 }
             }
             catch (Exception e) { ZLog.W("red cradle tear fail " + e.Message); }
@@ -374,9 +378,11 @@ namespace Zhiji
                 var pl = PlayerOf(ev);
                 if (pl != null)
                 {
-                    pl.Gold += 75;
+                    int ascC = AscScale.Of(pl);
+                    int goldC = AscScale.EventGold(ascC, 75);
+                    pl.Gold += goldC;
                     AddRandomToDeck(pl, c => c is ZhijiCard z && !z.DotStyle, 2);
-                    ZLog.W("red cradle: contract, gold=75 +2 kid cards");
+                    ZLog.W("red cradle: contract, gold=" + goldC + " (base=75 asc=" + ascC + " gold=" + pl.Gold + ") +2 kid cards");
                 }
             }
             catch (Exception e) { ZLog.W("red cradle contract fail " + e.Message); }
@@ -393,8 +399,10 @@ namespace Zhiji
                 {
                     int heal = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.15);
                     pl.Creature.HealInternal(heal);
-                    pl.Gold += 50;
-                    ZLog.W("red cradle: leave heal=" + heal + " gold=50");
+                    int ascL = AscScale.Of(pl);
+                    int goldL = AscScale.EventGold(ascL, 50);
+                    pl.Gold += goldL;
+                    ZLog.W("red cradle: leave heal=" + heal + " gold=" + goldL + " (base=50 asc=" + ascL + " total=" + pl.Gold + ")");
                 }
             }
             catch (Exception e) { ZLog.W("red cradle leave fail " + e.Message); }
@@ -481,9 +489,11 @@ namespace Zhiji
                 var pl = PlayerOf(ev);
                 if (pl != null)
                 {
-                    pl.Gold += 100;
+                    int ascS = AscScale.Of(pl);
+                    int goldS = AscScale.EventGold(ascS, 100);
+                    pl.Gold += goldS;
                     AddCards(pl, c => c.Rarity == MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Rare && !(c is ChildhoodEnd) && !(c is HungerFeast), 1);
-                    ZLog.W("red church: smash, +100 gold +1 rare");
+                    ZLog.W("red church: smash, +" + goldS + " gold (base=100 asc=" + ascS + " total=" + pl.Gold + ") +1 rare");
                 }
             }
             catch (Exception e) { ZLog.W("red church smash fail " + e.Message); }
@@ -926,13 +936,15 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    pl.Gold += 60;
+                    int ascW = AscScale.Of(pl);
+                    int goldW = AscScale.EventGold(ascW, 60);
+                    pl.Gold += goldW;
                     if (pl.Creature != null)
                     {
                         int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.05);
                         pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
                     }
-                    ZLog.W("hunger theater: watch +60 gold -5% maxhp");
+                    ZLog.W("hunger theater: watch +" + goldW + " gold -5% maxhp (base=60 asc=" + ascW + " total=" + pl.Gold + ")");
                 }
             }
             catch (Exception e) { ZLog.W("theater watch fail " + e.Message); }
@@ -1104,10 +1116,12 @@ namespace Zhiji
                 if (pl != null)
                 {
                     var st = ZhijiStore.Of(pl);
-                    int gold = st.Reap / 2;
+                    int ascH = AscScale.Of(pl);
+                    int baseGoldH = st.Reap / 2;
+                    int gold = AscScale.EventGold(ascH, baseGoldH);
                     st.Reap = 0;
                     pl.Gold += gold;
-                    ZLog.W("harvest fest: sell reap -> gold " + gold);
+                    ZLog.W("harvest fest: sell reap -> gold " + gold + " (base=" + baseGoldH + " asc=" + ascH + " total=" + pl.Gold + ")");
                 }
             }
             catch (Exception e) { ZLog.W("harvest fest sell fail " + e.Message); }
@@ -1228,8 +1242,12 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    pl.Gold += 75;
-                    if (pl.Creature != null) pl.Creature.HealInternal((int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10));
+                    int ascR = AscScale.Of(pl);
+                    int goldR = AscScale.EventGold(ascR, 75);
+                    pl.Gold += goldR;
+                    int healedR = 0;
+                    if (pl.Creature != null) { healedR = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10); pl.Creature.HealInternal(healedR); }
+                    ZLog.W("hatch refused: gold +" + goldR + " (base=75 asc=" + ascR + " total=" + pl.Gold + ") heal=" + healedR);
                     try { ZhijiRun.Set(pl, ZhijiRun.HatchSeen); } catch { }
                     // 3.3.97（并行内容提案 P0）：记下拒绝，让本幕下一个非远古事件可以出现「孵化·余温」。
                     try { ZhijiRun.Set(pl, ZhijiRun.HatchRefused); } catch { }
@@ -1340,7 +1358,9 @@ namespace Zhiji
                 var pl = RedCradleEvent.PlayerOfPublic(ev);
                 if (pl != null)
                 {
-                    pl.Gold += ExtinguishGold;
+                    int ascE = AscScale.Of(pl);
+                    int goldE = AscScale.EventGold(ascE, ExtinguishGold);
+                    pl.Gold += goldE;
                     int healed = 0;
                     if (pl.Creature != null)
                     {
@@ -1348,9 +1368,9 @@ namespace Zhiji
                         pl.Creature.HealInternal(healed);
                     }
                     try { ZhijiRun.Set(pl, ZhijiRun.HatchLateDone); } catch { }
-                    ZLog.W("hatchlate extinguished: gold +" + ExtinguishGold + " heal " + healed
+                    ZLog.W("hatchlate extinguished: gold +" + goldE + " heal " + healed
                         + " now=" + (pl.Creature != null ? pl.Creature.CurrentHp : -1) + "/" + (pl.Creature != null ? pl.Creature.MaxHp : -1)
-                        + " gold=" + pl.Gold);
+                        + " gold=" + pl.Gold + " asc=" + ascE + " baseGold=" + ExtinguishGold);
                 }
             }
             catch (Exception e) { ZLog.W("hatchlate extinguish fail " + e.Message); }
@@ -1555,10 +1575,12 @@ namespace Zhiji
                         try { await MegaCrit.Sts2.Core.Commands.CardPileCmd.RemoveFromDeck(pick, true); }
                         catch (Exception eRm) { ZLog.W("red afterfeast remove fail " + eRm.Message); pick = null; }
                     }
-                    pl.Gold += Gold;
+                    int ascL2 = AscScale.Of(pl);
+                    int goldL2 = AscScale.EventGold(ascL2, Gold);
+                    pl.Gold += goldL2;
                     ZLog.W("red afterfeast: luggage removed=" + (pick != null ? pick.Id.Entry : "none")
                         + " basics=" + basics.Count + " deck=" + (pl.Deck != null ? pl.Deck.Cards.Count : -1)
-                        + " gold=" + pl.Gold);
+                        + " gold=" + pl.Gold + " goldGain=" + goldL2 + " baseGold=" + Gold + " asc=" + ascL2);
                 }
             }
             catch (Exception e) { ZLog.W("red afterfeast luggage fail " + e.Message); }
@@ -1634,8 +1656,10 @@ namespace Zhiji
                         heal = (int)System.Math.Ceiling(pl.Creature.MaxHp * (HealPercent / 100.0));
                         pl.Creature.HealInternal(heal);
                     }
-                    pl.Gold += LeaveGold;
-                    ZLog.W("red afterfeast: leave heal=" + heal + " gold=" + pl.Gold);
+                    int ascA = AscScale.Of(pl);
+                    int goldA = AscScale.EventGold(ascA, LeaveGold);
+                    pl.Gold += goldA;
+                    ZLog.W("red afterfeast: leave heal=" + heal + " gold=" + pl.Gold + " goldGain=" + goldA + " baseGold=" + LeaveGold + " asc=" + ascA);
                 }
             }
             catch (Exception e) { ZLog.W("red afterfeast leave fail " + e.Message); }
