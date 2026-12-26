@@ -1202,6 +1202,7 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 | `after-charselect-default.png` / `after-mainmenu.png` / `after-escape-mainmenu.png` | 进入选人页前/主菜单对照 | 默认 Ironclad 选中，无吱咿背景/开关 |
 
 - 修复前/后对照结论：背景覆盖、单开关、真实鼠标切换 prefs、切到原版角色隐藏、ESC 离开选人页隐藏均通过；旧 3.3.29 在背景容器内创建的重复开关已删除（3.3.30 起 Root 层统一开关）。
+- **最终构建复验（r36b，`evidence/r36b-3.3.92-charselect-final/`）**：`final-zhiji-selected.png`（`zhiji_bg` + 唯一「变身演出：关」开关，prefs 沿用 r36a 的 false，随后真实点击切到 true）、`final-after-escape.png`（ESC 后主菜单，无开关残留）；日志 `SCREEN select ZHIJI`/`anim toggle created`/`select bg created`/`select bg applied`/`anim toggle clicked animOn=True`/`SCREEN select IRONCLAD`/`anim toggle hidden`，启动 `patched all hooks ok=108 fail=0`。
 - 说明：`after-escape-mainmenu.png` 截于 ESC 动画期间（画面仍是选人页），真正离开后的画面见 `after-escape2.png`；日志 `anim toggle hidden` 发生在 ESC 后约 3s（由 `OnSubmenuClosed` 钩子触发）。
 
 ### 39.4 仍开放
