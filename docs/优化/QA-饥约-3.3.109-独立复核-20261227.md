@@ -19,6 +19,7 @@
 | 真实新局 0/1/3/5 + 第三开关 + 读档 | **PASS 90/90**（冻结 3.3.109；软件 env 1920×1080 zhs 真实鼠标） | `a53c-3.3.109-newrun-final/` |
 | 发现 #2（UI 观察） | 选人页第三个开关 (60,768) **压住返回箭头**（返回箭头中心点击会命中「饥约」开关；见 §6.2） | 截图 `L5-01-charselect-toggle.png` 等 |
 | 慢宴(3级)×失控之心 | **实测**：正常牌组抽 5、慢宴不作用（无 `reddraw done`/`turn draw intercepted`/`-> 4`；手牌 4–5，4=15% 自动出牌）；与 lead 决策一致，无需改代码 | `a53unb-3.3.111/`、`a53unb2-3.3.111/`（§11） |
+| 3.3.112 复查（独立 1080p 聚焦 QA） | 返回箭头恢复 + 第三开关右移 (140,768)（arrow 14/14）；Jmc unlocked=1 选 5 级 → 钳到 1 并回写（9/9；同页下拉缓存残留，关闭重开/重启后显示 1 级）；0 级 HUD 与 3.3.109 软件 1080p baseline 白字掩码 **xor=1/7308**；0 Exception | `a53b-3.3.112/`（§12） |
 | 读档语义（引擎反编译） | 机制说明**更正**（见 §2；行为无 bug） | `/tmp/sts2-decomp53` |
 
 **发现的问题**：
@@ -209,6 +210,38 @@ dll sha256 9dd77c63a5d7e9b69a3648ab8bc2d1a776f557929f98894e571c2d67da272622（V1
      - 全程：`reddraw done`=**0**、`turn draw intercepted`=**0**、`reddraw done: … -> 4`=**0**；`unbound auto play` 每次 `ok=True`（15% 概率的自动出牌，异步；首轮 turn2 “4 张” 即此机制/抽牌时序，不是慢宴）。
      - 引擎依据：`CombatManager.baseHandDrawCount=5`（`:5992`）；回合抽牌 `Hook.ModifyHandDraw(...,5m)`→`CardPileCmd.Draw(...,5,fromHandDraw:true)`；`unboundDraw` 直接 return true → 正常抽 5；慢宴 4 只在 `RedDrawAsync`（未走）。Bygone Effigy 只加 Slow/Strength，不减抽牌。
    - **结论**：实现与 lead 决策一致，无需改代码；文档已改为“失控不受慢宴影响”；`tools/v2-wave10.sh` 新增 `--only unbound` 场景（断言 form=RedGod/hasUnboundHeart=True、无 reddraw/intercepted/->4、每回合手牌 ∈ {5,4（自动出牌 1 张）}；不采用“固定 4”以免与异步自动出牌冲突）。
-2. **Jmc 选未解锁级显示不一致（未测）**：Jmc 第三项固定 6 项；`unlocked=1` 时选“5 级 无归”→ `ApplyContract("jmc")` 钳到 1、prefs/选人页显示 1 级，但 Jmc 下拉在 `:211` 对 `jmc` 来源不回写，仍显示“5 级 无归”（下次非 jmc 修改/重启才自纠）。建议 3.3.112 真点选确认并修（Jmc 路径也 Push 回写实际值，或选项按 unlocked 禁用）。
+2. **Jmc 选未解锁级显示不一致（3.3.112 已修 + 独立复核，2026-12-27）**：3.3.112 改为 clamped 时 `CallDeferred` 回写 Jmc（同步 SetValue 被 Jmc 重入保护拒绝 ok=False，`ac83d60`）；本报告 §12 在冻结 3.3.112 上实测 unlocked=1 真鼠标选「5 级 无归」→ clamp 到 1、回写 `label=1 级 薄餐 ok=True`、prefs/选人页/下局一致；**同页 Jmc 下拉控件仍缓存显示所选「5 级 无归」**（Jmc 控件不即时刷新，已知限制），关闭设置页重开或重启后显示「1 级 薄餐」。
 3. **文档过期**：设计 §7.2 `contract_midcombat_reload` 仍写“`contract enemy hp` 不出现第二次”，与 §13.5 D7（读档重建会再出现一组同值日志）矛盾；本报告 §2/§6 已按 D7 实测（再出现一组、N 同、HP 同、snapshot 仍 1、gold=75 不变）。请 agent-51 修 §7.2 措辞。
 4. **测试缺口（非 bug）**：`contract5_asc4`（asc4+lv5 药水 3→2→1，反编译顺序 `ApplyAscensionEffects` 先于 mod postfix，应正确，但无实测）；`contract1_gold_asc`（asc3+lv1 事件 90→67/饭馆 341→255，仅 V1 纯函数+asc0 V2）；`contract_nonzhiji`、`contract_enemy_after`（战中召唤不加成）、`contract_boss_phase`；真新局 lv2/lv4 未走（本报告 V3 为 0/1/3/5）；`tools/v2.sh` 固定 `settings` 断言不含 `contractKey/contractInstalled`；hp=9/1 边界已并入本报告 `wave10 bloodedge`（建议也纳入 wave9）。
+
+## 12. 3.3.112 复查：独立 1080p 聚焦 QA（2026-12-27；冻结快照 dll `655cf1ac…`）
+
+**背景与快照**：3.3.112（代码 `b3dff70`/`0cb2bbc`/`c3fee3b`/`ac83d60`；文档 `0cffe46`、补记 `a1dd80e`/`f4a550f`/`018977c`）修复发现 #2（第三开关 `(140,768)` 240×52，避开返回箭头）、Jmc 未解锁钳制回写（`CallDeferred`）、HUD「饥约 N」、wave9 unbound 断言；另含 agent-54 发现的非吱咿 #3（P1，agent-54 主责）。**本复核冻结快照**：`/home/firefly/zhiji-qa-112-mod`（从 main `pkg/zhiji` 复制；`version=3.3.112`、dll sha256 `655cf1acab785a5c847523357734faab8ee032ee1554a95886edb872da6fa291`），不复用运行中的 main。工具：**`tools/v3-contract-112-qa.py`**（复用 `v3-contract-newrun.py` 的真实鼠标/窗口偏移设施）。证据：`/home/firefly/zhiji-testenv/evidence/a53b-3.3.112/`（软件 env 1920×1080 zhs；我所有会话均已 stop）。
+**结果汇总**：**arrow 14/14 PASS；jmc 9/9 PASS；jmcpersist 4/4 PASS；hud0 11/12 PASS（1 项为测试脚本 pattern 误报，实际日志行/掩码均通过，见下）**。
+
+### 12.1 arrow（新位置 + 返回箭头；会话 a53barr；`arrow/`、`arrow-01/02*.png`）
+- 选人页（unlocked=5）点 **(82,780)**（原返回箭头中心）：`contract toggle clicked` 计数 0→0；`press:单人` 可再进选人页（`SCREEN select IRONCLAD` 新行）→ **返回成功且不触发饥约**。
+- 点 **(100,794)**（旧按钮区 x60..300 但新按钮外 x<140）：**不触发 toggle**；该点落在返回箭头上 → 返回主菜单（`[zhiji] anim toggle hidden`）；`contract toggle clicked` 0→0。
+- 新按钮区（旧按钮外）**(360,794)** → `toggle clicked level=1 unlocked=5`；新按钮内 **(180,794)** → `level=2`；中心 **(260,794)** → `level=3`；随后 `t:contract level=3 unlocked=5 select=3 label=3 级 慢宴`。**确认新位置 x=140..380,y=768..820**；截图 `arrow-01-charselect-zhiji.png`（三开关+箭头）、`arrow-02-charselect-lv3.png`（3 级）。
+- 错误扫描：exception=0、patch_fail=0、zhiji_fail=0、card-node 错误=0（error_line=3 环境噪声）。
+- 备注：首次跑（`arrow-attempt1.log`）因脚本把 (100,794) 的返回误判为“仍在选人页”，后续三击落在主菜单 → 3 项 FAIL；修正返回检测（`anim toggle hidden`）后重跑 **14/14**（`arrow-run2.log`），非产品缺陷。
+
+### 12.2 Jmc（unlocked=1 真鼠标选「5 级 无归」→ 钳到 1 级 + 回写；会话 a53bjmc；`jmc/`、`jmc-*.png`）
+- 路径：设置 (775,857) → 模组设置 (1479,113) → 折叠 JmcModLib (1004,369) → 饥约下拉 (1305,855) → **滚轮向下 3 格**（`jmc-05-dropdown-wheel3.png` 可见项为「**5 级 无归**」）→ 点 (1240,912)。
+- 日志：`contract level=1 (1 级 薄餐) source=jmc changed-from=0 clamped-to-unlocked=1`（PASS）；延迟回写 `settings push jmc contract label=1 级 薄餐 ok=True`（PASS）；无 `ok=False`、无 `label=2..5 级` 回写；prefs `contractLevel=1, contractUnlocked=1`；`t:contract level=1 unlocked=1 select=1 label=1 级 薄餐`（PASS）；0 exception/patch/zhiji fail。
+- **残留（如实记录，P2-2 未完全修）**：**同页 Jmc 下拉控件仍显示刚选的「5 级 无归」**（`jmc-06-after-clamp.png`；与 agent-51 在 2 级观察一致——Jmc 控件缓存不即时刷新）。配置/prefs/选人页/下一局已一致。
+- **刷新时机（额外钉死）**：
+  - 同会话关闭设置页 → 重开模组设置：下拉显示「**1 级 薄餐**」（`jmc-10-reopen-same-session.png` / `jmc-10-reopen-row.png`）。
+  - 重启进程后：下拉显示「**1 级 薄餐**」（`jmcpersist` 4/4 PASS；`jmc-09-reopen-modsettings.png` / `jmc-09-…-row.png`；`jmcpersist` 复用同一 profile，重启后 prefs 仍 level=1、t:contract 1 级、0 exception）。
+  - 备注：`jmc-07-after-restart.png` 是重启后先点了 JmcModLib 折叠（上次折叠态被记住 → 变展开）后的截图，未见饥约行；以 `jmc-09`/`jmc-10` 为准。
+
+### 12.3 hud0（0 级真实新局 HUD 与 3.3.109 软件 1080p baseline 白字掩码比对；会话 a53bh0；`hud0/`、`hud-lv0.png`）
+- 旧 prefs（无文件）真实新局 0 级：`contract snapshot level=0 select=0 unlocked=1 relic=ok gold=99->99 potionSlots=3->3 enemyHpPerLevel=+4%`；首战进入（固定点 (906,767) 点空→截图兜底 (906,767) 进战斗）。
+- `t:hudtext` 实际结果行：`form=Normal rform=Balance atk=0 def=0 debt=0 stand=1 standHint=[替身 1/20] hint=[下次变身→红神·均（攻0/守0）] contract=0 contractHint=[]` → **0 级无「饥约」追加**；`t:hudtest`：`contract0=[] contract1=[饥约 1] contract3=[饥约 3] contract5=[饥约 5] contract9=[饥约 5]`。
+- **白字掩码逐像素**：新 `hud-lv0.png` vs 3.3.109 软件 1080p `a53c-3.3.109-newrun-final/L0-03-combat.png`，裁剪 `(0,130,1100,260)`，r,g,b≥200 白字掩码：**xor=1/7308**（≈逐像素一致；1 个白像素差为背景/动画边沿）→ PASS；肉眼皮读两行 HUD 完全相同（`幼年 搏动 1 饥饿 0/100 替身 1/20` / `自助餐 0 收割 0/100 下次变身→红神·均（攻0/守0） 闪避 10%`），无饥约。
+- 错误扫描：exception=0、patch_fail=0、zhiji_fail=0、card-node 错误=0（invalid_task_id=2、error_line=3 环境噪声）。
+- **测试脚本误报 1 项**：`cmd("t:hudtext", r"\[zhiji\] t:hudtext ")` 先命中通用调度行 `t:hudtext start hp=...` → check 取了 start 行而判 FAIL；已把 pattern 改为 `contract=0 contractHint=\[\]`（脚本已修，未重跑整会话——实际日志行、`t:hudtest`、掩码与截图均为上列 PASS 证据）。故 hud0 实际通过 **12/12**（脚本修正后）。
+
+### 12.4 本批复核边界
+- 我未独立复核：HUD 3/5 级显示（agent-51 GPU `v3-contract-b` hud0/hud3/hud5 26/26）、16:10 真新局（agent-54）、非吱咿门控/发现 #3（agent-54，main 已带修）、3.3.112 上 wave9 unbound（agent-51 `wave9-unbound-3.3.112-main/` 21/21；我的 `wave10 --only unbound` 17/17 在 3.3.111 上）。
+- 其余缺口（asc4+lv5 药水 3→2→1、asc3+lv1 金币、nonzhiji、enemy_after、boss_phase、lv2/lv4 真新局等）仍见 §11-4，未新增实测。
