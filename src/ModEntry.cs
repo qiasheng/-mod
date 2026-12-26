@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.111");
+            ZLog.W("entry build 3.3.112");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -3025,7 +3025,8 @@ namespace Zhiji
                                         + " atk=" + zHt.AtkCount + " def=" + zHt.DefCount
                                         + " debt=" + zHt.Debt + " stand=" + zHt.Stand
                                         + " standHint=[" + Visuals.StatStandHint(zHt.Stand) + "]"
-                                        + " hint=[" + Visuals.StatFormHint(zHt) + "]");
+                                        + " hint=[" + Visuals.StatFormHint(zHt) + "]"
+                                        + " contract=" + ZhijiContract.LevelOf(plHt) + " contractHint=[" + Visuals.StatContractHint(ZhijiContract.LevelOf(plHt)) + "]");
                                 }
                             }
                             catch (Exception eHt) { ZLog.W("t:hudtext fail " + eHt.GetBaseException().Message); }
@@ -3344,7 +3345,10 @@ namespace Zhiji
                                 var sR = new ZhijiState { AtkCount = 3, DefCount = 1, Form = ZhijiForm.RedGod, RForm = RedForm.War };
                                 ZLog.W("t:hudtest war=[" + Visuals.StatFormHint(sW) + "] guard=[" + Visuals.StatFormHint(sG)
                                     + "] balance=[" + Visuals.StatFormHint(sB) + "] shroud=[" + Visuals.StatFormHint(sS)
-                                    + "] red=[" + Visuals.StatFormHint(sR) + "]");
+                                    + "] red=[" + Visuals.StatFormHint(sR) + "]"
+                                    + " contract0=[" + Visuals.StatContractHint(0) + "] contract1=[" + Visuals.StatContractHint(1) + "]"
+                                    + " contract3=[" + Visuals.StatContractHint(3) + "] contract5=[" + Visuals.StatContractHint(5) + "]"
+                                    + " contract9=[" + Visuals.StatContractHint(9) + "]");
                             }
                             catch (Exception eHt2) { ZLog.W("t:hudtest fail " + eHt2.GetBaseException().Message); }
                         }

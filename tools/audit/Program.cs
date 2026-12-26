@@ -605,6 +605,10 @@ class Program
                 && Zhiji.ZhijiContract.EnemyHpPerLevel == 0.04m && Zhiji.ZhijiContract.BloodRiteHpPct == 0.10m
                 && Zhiji.ZhijiContract.NoReturnMinPotion == 1;
             bool labels = names == "关/1 级 薄餐/2 级 饥肠/3 级 慢宴/4 级 血祭/5 级 无归";
+            string hudHints = Zhiji.Visuals.StatContractHint(-1) + "|" + Zhiji.Visuals.StatContractHint(0) + "|"
+                + Zhiji.Visuals.StatContractHint(1) + "|" + Zhiji.Visuals.StatContractHint(3) + "|"
+                + Zhiji.Visuals.StatContractHint(5) + "|" + Zhiji.Visuals.StatContractHint(9);
+            bool hudOk = hudHints == "||饥约 1|饥约 3|饥约 5|饥约 5";
             bool settingsOk = false;
             try
             {
@@ -634,12 +638,12 @@ class Program
                 && g1 == "45/90/56/75/18/22/37" && g3 == "33/67/42/56/13/16/27"
                 && g0 == "60/120/75/100/25/30/50" && g00 == "45/90/56/75/18/22/37"
                 && d1 == "157/78/26/0" && d3 == "117/58/19/0" && d0 == "210/105/35/0" && d30 == "157/78/26/0"
-                && fields && hooks && consts && labels && settingsOk && ascLeft == 0 && callsTotal == 11;
+                && fields && hooks && consts && labels && settingsOk && hudOk && ascLeft == 0 && callsTotal == 11;
             Console.WriteLine("CONTRACT names=[" + names + "] flags=" + flags + " enemy100=[" + enemy + "] e252=" + e252 + " e7=" + e7
                 + " selfK=[" + selfK + "] red=[" + red + "] gifts=" + gifts + " conv=" + conv + " bloodRite=" + cost + " revertHeal=" + heal
                 + " potions=" + pots + " g1=[" + g1 + "] g3=[" + g3 + "] d1=[" + d1 + "] d3=[" + d3 + "]"
                 + " fields=" + fields + " hooks=" + hooks + " consts=" + consts + " labels=" + labels + " settings=" + settingsOk
-                + " eventsLeft=" + ascLeft + " eventsCalls=" + callsTotal + " ok=" + ok);
+                + " hud=" + hudOk + " eventsLeft=" + ascLeft + " eventsCalls=" + callsTotal + " ok=" + ok);
             if (!ok) errors.Add("contract-audit");
         }
         catch (Exception e) { Console.WriteLine("CONTRACT fail " + e.GetBaseException().Message); errors.Add("contract-audit-fail"); }

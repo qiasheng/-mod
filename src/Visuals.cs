@@ -1219,6 +1219,19 @@ namespace Zhiji
             catch { return ""; }
         }
 
+        /// 饥约 HUD 提示（3.3.112）：仅快照等级 >0 时在资源行末尾追加「饥约 N」；0 级/无效返回空串
+        /// （0 级 HUD 文本与 3.3.109 完全一致，逐像素不变）。HUD 与 t:hudtext/t:hudtest 共用。
+        public static string StatContractHint(int level)
+        {
+            try
+            {
+                int lv = ZhijiContract.Clamp(level);
+                if (lv <= 0) return "";
+                return "饥约 " + lv;
+            }
+            catch { return ""; }
+        }
+
         /// 卑贱流 HUD 提示（3.3.73）：HUD 与 t:vilehud 共用；卑贱层数 ≥10 时预告回合结束的额外回合，
         /// 并把每场战斗 2 次的额外回合上限显示出来（此前只能悬停力量图标查看）。
         public static string StatVileHint(int stacks, int extraUsed)
@@ -1412,6 +1425,10 @@ namespace Zhiji
                 // 3.3.94：角色动态三态（完整=0 不显示，保持 HUD 原样；精简=1 / 关闭=2 在第二行末尾提示）
                 int motionCode = 0;
                 try { motionCode = ZhijiPrefs.MotionMode; } catch { }
+                // 3.3.112（饥约 B 批）：快照等级 >0 时在资源行末尾追加「饥约 N」；0 级不追加（布局逐像素不变）。
+                int contractLv = 0;
+                try { contractLv = ZhijiContract.LevelOf(pl); } catch { }
+                string contractHint = StatContractHint(contractLv);
                 // 3.3.73（W4）：卑贱流资源在 HUD 可见——层数、本场已用额外回合、是否会在回合结束触发。
                 // 放在第二行之后的独立第三行，避免把已经很长的一行继续拉宽；无卑贱层数/额外回合时不显示。
                 int vileStacks = 0;
@@ -1447,6 +1464,7 @@ namespace Zhiji
                     sig = sig * 31 + z.VileExtraTurns;
                     sig = sig * 31 + animCode;
                     sig = sig * 31 + motionCode;
+                    sig = sig * 31 + contractLv;
                     sig = sig * 31 + maxHpNow;
                     sig = sig * 31 + z.Debt;
                     sig = sig * 31 + (z.GoldShroud ? 1 : 0);
@@ -1468,6 +1486,7 @@ namespace Zhiji
                     if (animCode == 0) textS += "    变身演出 关";
                     else if (animCode == 2) textS += "    变身演出 2 倍速";
                     textS += MotionHudHint(motionCode);
+                    if (contractHint.Length > 0) textS += "    " + contractHint;
                     if (vileHint.Length > 0) textS += "\n" + vileHint;
                     _lastStatSig = sig;
                     _lastStatText = textS;
