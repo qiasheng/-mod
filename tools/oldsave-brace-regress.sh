@@ -21,6 +21,8 @@
 #   - --base 必须含至少一张旧铁甲基础牌与至少一张 CARD.BRACE（旧档指纹 + 迁移对象），否则准备阶段报错退出。
 #   - 容器启动/读档在共享负载下可能很慢；--wait 默认 360s，可用 --wait 840 放宽。
 #   - 脚本断言 t:legacy 的 nonZhiji = 原版 BRACE 保留数（该 base 除 Brace 外均为吱咿自有卡）。
+#   - 本脚本只适用于 3.3.114+（已含 O-80 指纹门控）；在 3.3.113 及更早版本上 `new` 样本会把 CARD.BRACE
+#     迁成 ZHIJI_BRACE（预期 FAIL），不能用来判定冻结的 3.3.113 RC。
 set -uo pipefail
 
 ROOT="${ZHIJI_ROOT:-/home/firefly/zhiji-project}"
