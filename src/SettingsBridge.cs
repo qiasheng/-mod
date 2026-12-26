@@ -208,7 +208,8 @@ namespace Zhiji
                 ZLog.W("contract level=" + ZhijiPrefs.ContractLevel + " (" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel) + ") source=" + source
                     + (old != want ? " changed-from=" + old : " unchanged") + (clamped ? " clamped-to-unlocked=" + maxLv : ""));
                 try { CharPatches.RefreshAnimToggle(); } catch { }
-                if (source != "jmc") PushContractToJmc();
+                // 3.3.112：source=="jmc" 但被钳到已解锁时也要回写 Jmc，避免下拉仍显示未解锁的高等级（P2-2）。
+                if (source != "jmc" || clamped) PushContractToJmc();
             }
             catch (Exception e) { ZLog.W("apply contract fail " + e.Message); }
         }

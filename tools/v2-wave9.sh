@@ -17,10 +17,12 @@
 #   event1  1 级薄餐：同事件 gold=90（120×0.75 逐次向下取整）。
 #   unlock  通关 1 级 → contract unlocked=2（只一次；prefs 落盘 contractUnlocked=2）。
 #   lose    失败结算（OnEnded(false)）不解锁（run=2 unlocked=2 保持）。
+#   unbound 失控之心（永久红神）：3 级慢宴不作用于失控流正常牌组抽牌（仍 5 张、无 reddraw done）；
+#            敌人 +4%/级仍生效（lv3 新战斗 3 行）、形态保持 RedGod；记录设计 §3.4 #6 与 §2.3 一致后的行为。
 #
 # 用法（仓库根）：
 #   tools/v2-wave9.sh [--base r35reg-profile] [--prefix w9]
-#                     [--only c0,c1,c2,c3,c4,c5,event0,event1,unlock,lose] [--evidence DIR] [--keep]
+#                     [--only c0,c1,c2,c3,c4,c5,event0,event1,unlock,lose,unbound] [--evidence DIR] [--keep]
 # GPU 环境：ZHIJI_TESTENV=/home/firefly/zhiji-testenv-gpu tools/v2-wave9.sh
 # 约定：每个场景独立 profile/会话，结束 stop；不触碰主机真实存档/mods。
 # 退出码：0=全部 PASS；1=有 FAIL 或启动失败。证据：默认 $TESTENV/evidence/wave9-<prefix>-<stamp>/。
@@ -32,7 +34,7 @@ ROOT="${ZHIJI_ROOT:-/home/firefly/zhiji-project}"
 TESTENV="${ZHIJI_TESTENV:-/home/firefly/zhiji-testenv}"
 BASE="r35reg-profile"
 PREFIX="w9"
-ONLY="c0,c1,c2,c3,c4,c5,event0,event1,unlock,lose"
+ONLY="c0,c1,c2,c3,c4,c5,event0,event1,unlock,lose,unbound"
 EVIDENCE=""
 KEEP=0
 
@@ -523,6 +525,41 @@ scenario_lose() {
     stop_sess "$label"
 }
 
+# --------------------------------------------------------------- unbound ----
+# 失控之心（永久红神）：按 §2.3 主设计，失控流保持正常牌组抽牌 5，慢宴（3 级）不作用；
+# 但敌人 +4%/级仍加成、4/5 级变身/回落不触发。V2 固定门禁（3.3.112 新增）。
+scenario_unbound() {
+    local label="unbound" line n
+    S="${PREFIX}unbound"; P="${PREFIX}-unbound-profile"
+    record "== $label session=$S profile=$P"
+    if ! clean_profile --add-relic UNBOUND_HEART; then fail "$label newprofile"; return; fi
+    start_sess "$label" || { stop_sess "$label"; return; }
+    enter_combat "$label" || { stop_sess "$label"; return; }
+    case_cmd "$label unlock5" "t:contract:unlock:5" "t:contract unlock unlocked=5 select=0" 30
+    case_cmd "$label select3" "t:contract:3" "t:contract select=3 label=3 级 慢宴" 30
+    case_cmd "$label apply3" "t:contract:apply:3" "t:contract applied level=3 relic=ok " 30 || { stop_sess "$label"; return; }
+    case_cmd "$label run contract" "t:contract" "t:contract level=3 unlocked=5 select=3 label=3 级 慢宴 run=3 runLabel=3 级 慢宴" 30
+    case_cmd "$label enc" "t:enc:SLIMES_WEAK@3" "t:enc done SLIMES_WEAK status=RanToCompletion" 120 || { stop_sess "$label"; return; }
+    sleep 6
+    verify_enemy_boost "$label lv3" 3
+    case_cmd "$label state0" "state" "state form=RedGod" 30
+    line=$(grep -E ' state form=' "$(glog)" | tail -n 1)
+    check_has "$label unbound form=RedGod" "$line" " form=RedGod "
+    # 回合开始：失控流正常抽 5（无 reddraw done），慢宴不作用
+    case_cmd "$label endturn" "endturn" "turn start sync" 90 || { stop_sess "$label"; return; }
+    sleep 4
+    case_cmd "$label hand" "t:hand" "t:hand" 30
+    line=$(grep -E 't:hand' "$(glog)" | tail -n 1); record "  $line"
+    n=$(printf '%s\n' "$line" | grep -oE '[A-Z0-9_]+\([0-9]+\)' | wc -l)
+    check_eq "$label unbound hand 5 (normal draw; slow banquet not applied)" "$n" "5"
+    n=$(count_re "$label" 'reddraw done:')
+    check_eq "$label unbound no reddraw log" "$n" "0"
+    case_cmd "$label state1" "state" "state form=RedGod" 30
+    line=$(grep -E ' state form=' "$(glog)" | tail -n 1)
+    check_has "$label unbound still RedGod" "$line" " form=RedGod "
+    stop_sess "$label"
+}
+
 want() { printf '%s' ",$ONLY," | grep -qF ",$1,"; }
 
 record "wave9 prefix=$PREFIX base=$BASE only=$ONLY start=$STAMP"
@@ -536,6 +573,7 @@ if want event0; then scenario_event0; fi
 if want event1; then scenario_event1; fi
 if want unlock; then scenario_unlock; fi
 if want lose; then scenario_lose; fi
+if want unbound; then scenario_unbound; fi
 
 record "wave9 RESULT: $( [ "$FAIL" = "0" ] && echo PASS || echo FAIL ) checks=$CHECKS fail=$FAIL evidence=$EVIDENCE"
 exit "$FAIL"

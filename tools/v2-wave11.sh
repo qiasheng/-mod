@@ -112,7 +112,7 @@ enter_combat() { # label
 hp_max() { printf '%s\n' "$1" | grep -oE "php=[0-9]+/[0-9]+" | head -n 1 | cut -d/ -f2; }
 ceil_pct() { echo $(( ($1 * $2 + 99) / 100 )); }
 hudtest_expect() {
-    printf '%s' 't:hudtest war=[下次变身→红神·战（攻3/守0） +变身就绪] guard=[下次变身→红神·守（攻0/守3）] balance=[下次变身→红神·均（攻1/守1）] shroud=[黄金寿衣：永久幼年] red=[攻3/守1] contract0=[] contract1=[饥约 1] contract3=[饥约 3] contract5=[饥约 5] contract9=[饥约 5]'
+    printf '%s' 't:hudtest war=\[下次变身→红神·战（攻3/守0） +变身就绪\] guard=\[下次变身→红神·守（攻0/守3）\] balance=\[下次变身→红神·均（攻1/守1）\] shroud=\[黄金寿衣：永久幼年\] red=\[攻3/守1\] contract0=\[\] contract1=\[饥约 1\] contract3=\[饥约 3\] contract5=\[饥约 5\] contract9=\[饥约 5\]'
 }
 
 # ------------------------------------------------------------------ hud0 ----

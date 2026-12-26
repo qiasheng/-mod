@@ -300,7 +300,7 @@ namespace Zhiji
                 var cbtn = new Godot.Button();
                 cbtn.Name = "ZhijiContractToggle";
                 cbtn.Text = "饥约：" + ZhijiContract.LabelOf(ZhijiPrefs.ContractLevel);
-                cbtn.Position = new Vector2(60, 768);
+                cbtn.Position = new Vector2(140, 768);
                 cbtn.Size = new Vector2(240, 52);
                 try { cbtn.TooltipText = "左键切换：关 → 1 级薄餐 → 2 级饥肠 → 3 级慢宴 → 4 级血祭 → 5 级无归（逐级叠加；每级另使开战在场敌人最大生命 +4%；通关 N 级解锁 N+1，1 级默认开放）；也可在 设置 → 模组设置 中修改（下一局生效）"; } catch { }
                 _animToggleLayer.AddChild(cbtn);
