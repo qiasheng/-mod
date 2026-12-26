@@ -183,6 +183,7 @@ namespace Zhiji
         public int LastHpBefore = -1; // 3.3.98：本次受伤前生命（饱食之胃按实际掉血结算；逐次重置）
         public int DodgeChimeTurn = -1; // 3.3.72：残影风铃本战斗最近一次触发抽牌的回合号（-1 未触发；逐战斗重置）
         public int StandHungerTurn = -2; // 3.3.98：替身吸收额外 +10 饥饿每回合仅一次（-2=未触发；逐战斗重置）
+        public int EndTurnGuardTurn = -1; // 3.3.106（第六波 P1）：EndOfTurnCleanup 每回合被引擎调用两次（FlushPlayerHand + EndEnemyTurnInternal），记录已处理的回合号，整段回合末效果只生效一次；逐战斗重置
         public int CarryHunger;   // 3.3.98：事件奖励的待结转饥饿（开战清零后注入下一场战斗）
         public int CarryFeast;    // 3.3.98：事件奖励的待结转自助餐（开战清零后注入下一场战斗）
         public int FeastGrowth;   // 3.3.98：收获的永久自助餐成长（每场战斗开始继承）
@@ -459,6 +460,7 @@ namespace Zhiji
                 st.LastHpBefore = -1;
                 st.DodgeChimeTurn = -1;
                 st.StandHungerTurn = -2;
+                st.EndTurnGuardTurn = -1;
                 // 每场战斗重置「每次战斗一次」的遗物标记
                 try
                 {

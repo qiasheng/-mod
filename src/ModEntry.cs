@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.105");
+            ZLog.W("entry build 3.3.106");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -1363,6 +1363,9 @@ namespace Zhiji
             try
             {
                 if (t == null) { HookFail(owner, methodName, "contract", "no type"); ZLog.W("contract fail " + owner + "." + methodName + " (no type)"); return false; }
+                // 3.3.106（第六波 P2 #3）：契约要求“恰好一个”匹配签名（与 EvGuard 精确反射同口径）。
+                // 引擎若新增同名重载，反射 GetMethod/契约必须拒绝而不是任取一个；多匹配按失败计。
+                int matches = 0;
                 foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
                 {
                     if (m.Name != methodName) continue;
@@ -1371,10 +1374,20 @@ namespace Zhiji
                     bool match = true;
                     for (int i = 0; i < ps.Length; i++) { if (ps[i].ParameterType != paramTypes[i]) { match = false; break; } }
                     if (!match) continue;
+                    matches++;
+                }
+                if (matches == 1)
+                {
                     _contractOk++;
                     HookOk();
-                    ZLog.W("contract ok " + owner + "." + methodName + "/" + ps.Length);
+                    ZLog.W("contract ok " + owner + "." + methodName + "/" + paramTypes.Length);
                     return true;
+                }
+                if (matches > 1)
+                {
+                    HookFail(owner, methodName, "contract", "ambiguous " + matches + " matches");
+                    ZLog.W("contract fail " + owner + "." + methodName + " (ambiguous " + matches + " matches)");
+                    return false;
                 }
                 HookFail(owner, methodName, "contract", "no matching method");
                 ZLog.W("contract fail " + owner + "." + methodName + " (no matching method)");
@@ -1663,7 +1676,10 @@ namespace Zhiji
                 Godot.SceneTreeTimer Next()
                 {
                     var t = tree.CreateTimer(0.25);
-                    t.Timeout += () => { try { DebugHotkeyTick(); AutoTestTick(); Visuals.TickSceneCharacters(); Visuals.SyncOverlayForRoom(); Visuals.SyncOverlayScale(); Visuals.SyncOverlayForUI(); Visuals.SyncStatPanel(); Visuals.TickToast(); } catch { } Next(); };
+                    // 3.3.106（v3-16 实测）：OverlayWatcher._Process 在当前加载路径不 tick（occlAge 达系统运行时长），
+                    // SyncUiOcclusion 必须在可靠节拍里驱动；否则 BlockingUiTypes 加了 NInspectRelicScreen 也不会隐藏
+                    // _ostyLayer（战斗内遗物详情仍被遮字）。放到 0.25s debug pump（内部 150ms 节流）。
+                    t.Timeout += () => { try { DebugHotkeyTick(); AutoTestTick(); Visuals.TickSceneCharacters(); Visuals.SyncUiOcclusion(); Visuals.SyncOverlayForRoom(); Visuals.SyncOverlayScale(); Visuals.SyncOverlayForUI(); Visuals.SyncStatPanel(); Visuals.TickToast(); } catch { } Next(); };
                     return t;
                 }
                 Next();
@@ -3451,17 +3467,23 @@ namespace Zhiji
                                     ZhijiRun.Set(plHl, ZhijiRun.HatchSeen);
                                     ZhijiRun.Set(plHl, ZhijiRun.HatchRefused);
                                     ZhijiRun.Clear(plHl, ZhijiRun.HatchLateDone);
+                                    // 3.3.106（第六波 P2 #6）：清 Done 时必须同时清 Signed，否则留下
+                                    // Signed=1+Done=1+无心，下次读档会被迁移误判为“新位损坏档”而重开晚签。
+                                    ZhijiRun.Clear(plHl, ZhijiRun.HatchLateSigned);
                                     ZLog.W("t:hatchlate refuse seen=" + ZhijiRun.Has(plHl, ZhijiRun.HatchSeen)
                                         + " refused=" + ZhijiRun.Has(plHl, ZhijiRun.HatchRefused)
-                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone));
+                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone)
+                                        + " signed=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateSigned));
                                 }
                                 else if (which == "hatchlate:reset")
                                 {
                                     ZhijiRun.Clear(plHl, ZhijiRun.HatchRefused);
                                     ZhijiRun.Clear(plHl, ZhijiRun.HatchLateDone);
+                                    ZhijiRun.Clear(plHl, ZhijiRun.HatchLateSigned);
                                     ZLog.W("t:hatchlate reset seen=" + ZhijiRun.Has(plHl, ZhijiRun.HatchSeen)
                                         + " refused=" + ZhijiRun.Has(plHl, ZhijiRun.HatchRefused)
-                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone));
+                                        + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone)
+                                        + " signed=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateSigned));
                                 }
                                 else
                                 {
@@ -3494,6 +3516,7 @@ namespace Zhiji
                                         + " gate=" + gateHl + " seen=" + ZhijiRun.Has(plHl, ZhijiRun.HatchSeen)
                                         + " refused=" + ZhijiRun.Has(plHl, ZhijiRun.HatchRefused)
                                         + " late=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateDone)
+                                        + " signed=" + ZhijiRun.Has(plHl, ZhijiRun.HatchLateSigned)
                                         + " act=" + actHl + " heart=" + heartHl + " force=" + forceHl
                                         + " gold=" + plHl.Gold + " hp=" + (plHl.Creature != null ? plHl.Creature.CurrentHp + "/" + plHl.Creature.MaxHp : "?"));
                                 }
@@ -5752,6 +5775,20 @@ namespace Zhiji
                         }
                     }
                     catch (Exception eF) { ZLog.W("t:runflags fail " + eF.GetBaseException().Message); }
+                }
+                // 3.3.106（第六波 P2 #3）：事件反射签名探针——SetEventFinished/SetEventState 必须各自
+                // 精确命中唯一 1 个候选；供 V2 确认“精确签名缓存”生效。
+                if (cmd && cmdText == "t:evsig")
+                {
+                    try { ZLog.W("t:evsig " + EvGuard.SigInfo()); }
+                    catch (Exception eSg) { ZLog.W("t:evsig fail " + eSg.GetBaseException().Message); }
+                }
+                // 3.3.106（第六波 P2 #5 测试台）：下一次 RestoreOptions 注入失败，用于验证
+                // RestoreOrFinish 的 ForceFinish 回退（不软锁）。
+                if (cmd && cmdText == "t:failrestore")
+                {
+                    try { EvGuard.DebugFailRestore = true; ZLog.W("t:failrestore armed"); }
+                    catch (Exception eFr) { ZLog.W("t:failrestore fail " + eFr.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "t:evallowed")
                 {
@@ -9689,6 +9726,18 @@ namespace Zhiji
                 var pl = f != null ? f.GetValue(pcs) as Player : null;
                 if (pl == null) return;
                 var st = ZhijiStore.Of(pl);
+                // 3.3.106（第六波 P1）：引擎每回合调用 EndOfTurnCleanup 两次（玩家回合末
+                // FlushPlayerHand 与敌方回合末 EndEnemyTurnInternal，CombatManager.cs:2026/3384）。
+                // 本钩子内的回合末效果（透支、猩红摇篮 +5 搏动、PendingRevert 回落、血色舞台自损 4）
+                // 统一按 PlayerCombatState.TurnNumber 守卫，每回合只生效一次（不改数值/文案）。
+                int guardTurn = -1;
+                try { guardTurn = pcs.TurnNumber; } catch { }
+                if (guardTurn >= 0 && st.EndTurnGuardTurn == guardTurn)
+                {
+                    ZLog.W("endturn cleanup skipped duplicate turn=" + guardTurn);
+                    return;
+                }
+                if (guardTurn >= 0) st.EndTurnGuardTurn = guardTurn;
                 if (st.Debt > 0)
                 {
                     int d = st.Debt; st.Debt = 0;

@@ -18,16 +18,62 @@ namespace Zhiji
     // 规则：只有"抛异常"才强制结算；正常返回但没结算（商店/翻页）保持原样，只记日志。
     public static class EvGuard
     {
-        public static void ForceFinish(MegaCrit.Sts2.Core.Models.EventModel ev, string key)
+        // 3.3.106（第六波 P2 #3）：SetEventFinished 也按精确签名缓存唯一 1 参 LocString 重载。
+        // 引擎未来新增重载时 GetMethod 会 AmbiguousMatchException；所有事件 Finish/ForceFinish
+        // 共用这里（各事件类的 Finish 只剩一行委托），失败日志 evguard finish fail。
+        static MethodInfo _setEventFinishedMi;
+        static MethodInfo SetEventFinishedMethod()
+        {
+            if (_setEventFinishedMi != null) return _setEventFinishedMi;
+            try
+            {
+                foreach (var m in typeof(MegaCrit.Sts2.Core.Models.EventModel).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+                {
+                    if (m.Name != "SetEventFinished") continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length == 1 && ps[0].ParameterType == typeof(LocString)) { _setEventFinishedMi = m; break; }
+                }
+            }
+            catch { }
+            return _setEventFinishedMi;
+        }
+
+        public static void Finish(MegaCrit.Sts2.Core.Models.EventModel ev, string key)
         {
             try
             {
-                var m = typeof(MegaCrit.Sts2.Core.Models.EventModel).GetMethod("SetEventFinished",
-                    BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { new LocString("events", key) });
-                else ZLog.W("evguard: SetEventFinished not found");
+                if (ev == null) return;
+                var m = SetEventFinishedMethod();
+                if (m == null) { ZLog.W("evguard: SetEventFinished(1-arg) not found"); return; }
+                m.Invoke(ev, new object[] { new LocString("events", key) });
             }
             catch (Exception e) { ZLog.W("evguard finish fail " + e.GetBaseException().Message); }
+        }
+
+        public static void ForceFinish(MegaCrit.Sts2.Core.Models.EventModel ev, string key)
+        {
+            Finish(ev, key);
+        }
+
+        // 3.3.106（第六波 P2 #3/#5）：测试探针，报告精确反射命中与候选数（应均为 1）。
+        public static string SigInfo()
+        {
+            int nf = 0, ns = 0;
+            try
+            {
+                foreach (var m in typeof(EventModel).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+                {
+                    var ps = m.GetParameters();
+                    if (m.Name == "SetEventFinished" && ps.Length == 1 && ps[0].ParameterType == typeof(LocString)) nf++;
+                    else if (m.Name == "SetEventState" && ps.Length == 2 && ps[0].ParameterType == typeof(LocString)
+                        && ps[1].ParameterType == typeof(System.Collections.Generic.IEnumerable<EventOption>)) ns++;
+                }
+            }
+            catch { }
+            return "finish=" + (SetEventFinishedMethod() != null ? "SetEventFinished/1" : "-")
+                + " finishMatches=" + nf
+                + " state=" + (SetEventStateMethod() != null ? "SetEventState/2" : "-")
+                + " stateMatches=" + ns;
         }
 
         public static Func<Task> Wrap(MegaCrit.Sts2.Core.Models.EventModel ev, string fallbackKey, string tag, Func<Task> body)
@@ -79,7 +125,7 @@ namespace Zhiji
                     var ps = m.GetParameters();
                     if (ps.Length != 2) continue;
                     if (ps[0].ParameterType != typeof(LocString)) continue;
-                    if (!typeof(System.Collections.Generic.IEnumerable<EventOption>).IsAssignableFrom(ps[1].ParameterType)) continue;
+                    if (ps[1].ParameterType != typeof(System.Collections.Generic.IEnumerable<EventOption>)) continue;
                     _setEventStateMi = m;
                     break;
                 }
@@ -93,6 +139,12 @@ namespace Zhiji
             try
             {
                 if (ev == null) return false;
+                if (DebugFailRestore)
+                {
+                    DebugFailRestore = false;
+                    ZLog.W("restore options injected fail");
+                    return false;
+                }
                 var m = SetEventStateMethod();
                 if (m == null) { ZLog.W("restore options: SetEventState(2-arg) not found"); return false; }
                 m.Invoke(ev, new object[] { desc, options });
@@ -100,6 +152,10 @@ namespace Zhiji
             }
             catch (Exception e) { ZLog.W("restore options fail " + e.GetBaseException().Message); return false; }
         }
+
+        // 3.3.106（第六波 P2 #5 测试台）：注入一次 RestoreOptions 失败，验证 RestoreOrFinish 会回退
+        // ForceFinish（不留下无按钮的软锁页）。仅 t:failrestore 使用。
+        public static bool DebugFailRestore;
 
         // 失败路径统一入口：恢复初始页+新鲜选项供重试；若连选项都恢复不了（反射失配/引擎异常），
         // 直接 ForceFinish，避免事件无按钮软锁。reward 未发放，Finish 文案用初始页（无奖励结算）。
@@ -203,13 +259,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-                else ZLog.W("diner: SetEventFinished not found");
-            }
-            catch (Exception e) { ZLog.W("diner finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         public static void ShowShop(EventModel ev)
@@ -234,14 +284,15 @@ namespace Zhiji
                 }, L("DARK_DINER.options.OPEN_SHOP.title"), L("DARK_DINER.options.OPEN_SHOP.description"), "OPEN_SHOP", System.Array.Empty<IHoverTip>()));
                 opts.Add(new EventOption(ev, EvGuard.Wrap(ev, "DARK_DINER.pages.INITIAL.description", "diner", () => Leave(ev)), L("DARK_DINER.options.LEAVE.title"), L("DARK_DINER.options.LEAVE.description"), "LEAVE", System.Array.Empty<IHoverTip>()));
 
-                var m = typeof(EventModel).GetMethod("SetEventState", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null)
-                {
-                    var desc = L("DARK_DINER.pages.SHOP.description");
-                    m.Invoke(ev, new object[] { desc, opts });
+                // 3.3.106（第六波 P2 #2）：改用 EvGuard 的精确 2 参 SetEventState 缓存，失败回退
+                // ForceFinish（不软锁；饭馆已发完遗物/换牌，只丢商店页）。
+                if (EvGuard.RestoreOptions(ev, L("DARK_DINER.pages.SHOP.description"), opts))
                     ZLog.W("diner shop page options=" + opts.Count);
+                else
+                {
+                    ZLog.W("diner: shop page restore failed -> force finish");
+                    EvGuard.ForceFinish(ev, "DARK_DINER.pages.SHOP_FINISH.description");
                 }
-                else ZLog.W("diner: SetEventState not found");
             }
             catch (Exception e) { ZLog.W("diner shop fail " + e.Message); }
         }
@@ -253,7 +304,16 @@ namespace Zhiji
                 var pl = ev.Owner;
                 if (pl != null)
                 {
-                    try { await RelicCmd.Obtain<GoldenShroud>(pl); ZLog.W("diner: golden shroud obtained"); } catch (Exception e) { ZLog.W("diner relic fail " + e.Message); }
+                    // 3.3.106（第六波 P2 #2）：饭馆吃饭也会发黄金寿衣；失败时不换牌/不加金/不置状态、
+                    // 不 Finish，恢复初始页可重试（旧实现 catch 后继续换牌并 ShowShop，玩家永久少遗物）。
+                    bool gotShroud = await RelicGrant.Obtain<GoldenShroud>(pl, "diner", "GOLDEN_SHROUD", true);
+                    if (!gotShroud)
+                    {
+                        ZLog.W("diner eat aborted: golden shroud obtain failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "DARK_DINER.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
+                    ZLog.W("diner: golden shroud obtained");
                     // 换牌：红神卡移出本局；幼年体系卡（喂饥饿的那批）每张换 30 点数；DOT 卡保留
                     int converted = 0;
                     try
@@ -329,12 +389,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("red cradle finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         public static Player PlayerOfPublic(EventModel ev) => PlayerOf(ev);
@@ -402,8 +457,12 @@ namespace Zhiji
                         EvGuard.RestoreOrFinish(ev, "RED_CRADLE.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
-                    ZhijiStore.QueueEventHunger(pl, 30);
-                    ZLog.W("red cradle: lie, next combat hunger +30");
+                    try
+                    {
+                        ZhijiStore.QueueEventHunger(pl, 30);
+                        ZLog.W("red cradle: lie, next combat hunger +30");
+                    }
+                    catch (Exception eH) { ZLog.W("red cradle queue hunger fail " + eH.GetBaseException().Message); }
                 }
             }
             catch (Exception e) { ZLog.W("red cradle lie fail " + e.Message); }
@@ -491,12 +550,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("red church finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static Player PlayerOf(EventModel ev) => RedCradleEvent.PlayerOfPublic(ev);
@@ -518,12 +572,16 @@ namespace Zhiji
                         EvGuard.RestoreOrFinish(ev, "RED_CHURCH.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
-                    if (pl.Creature != null)
+                    try
                     {
-                        int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
-                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
-                        ZLog.W("red church: offer, max hp -" + loss);
+                        if (pl.Creature != null)
+                        {
+                            int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
+                            pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                            ZLog.W("red church: offer, max hp -" + loss);
+                        }
                     }
+                    catch (Exception eHp) { ZLog.W("red church offer maxhp fail " + eHp.GetBaseException().Message); }
                 }
             }
             catch (Exception e) { ZLog.W("red church offer fail " + e.Message); }
@@ -604,12 +662,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("altar finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Feed(EventModel ev)
@@ -684,12 +737,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("vile market finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Buy(EventModel ev)
@@ -726,12 +774,16 @@ namespace Zhiji
                         EvGuard.RestoreOrFinish(ev, "VILE_MARKET.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
-                    if (pl.Creature != null)
+                    try
                     {
-                        int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
-                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
-                        ZLog.W("vile market: pledge -maxhp " + loss);
+                        if (pl.Creature != null)
+                        {
+                            int loss = (int)System.Math.Ceiling(pl.Creature.MaxHp * 0.10);
+                            pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
+                            ZLog.W("vile market: pledge -maxhp " + loss);
+                        }
                     }
+                    catch (Exception eHp) { ZLog.W("vile market pledge maxhp fail " + eHp.GetBaseException().Message); }
                 }
             }
             catch (Exception e) { ZLog.W("vile market pledge fail " + e.Message); }
@@ -788,12 +840,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("afterimage fork finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Chase(EventModel ev)
@@ -898,12 +945,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("blood gift finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Sample(EventModel ev)
@@ -997,12 +1039,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("theater finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Act(EventModel ev)
@@ -1085,12 +1122,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("war council finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static void PayHp(Player pl, double pct)
@@ -1102,7 +1134,7 @@ namespace Zhiji
                 pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - loss));
                 ZLog.W("war council -maxhp " + loss);
             }
-            catch { }
+            catch (Exception eP) { ZLog.W("war council payhp fail " + eP.GetBaseException().Message); }
         }
 
         static async Task War(EventModel ev)
@@ -1209,12 +1241,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("harvest fest finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Sell(EventModel ev)
@@ -1288,12 +1315,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("hatch finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static async Task Accept(EventModel ev)
@@ -1395,12 +1417,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("hatch late finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         // 全牌组 Attack/Skill 附魔「失控」——与早签共用同一规则（早签在 HatchEvent.Accept 内联）。
@@ -1438,22 +1455,28 @@ namespace Zhiji
                         EvGuard.RestoreOrFinish(ev, "HATCH_LATE.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
                         return;
                     }
+                    // 3.3.106（第六波 P2 #4）：成功获物后先置完成位/新位；后续附魔、扣 MaxHp、发牌
+                    // 各自局部兜住，外层 catch 仍 Finish 时不会丢位（否则熄火/迁移会误判、可重领）。
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateDone); } catch { }
+                    // 3.3.104（第五波 P2 #3）：仅“成功晚签并拿到失控之心”的分支置位；熄火不置位。
+                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateSigned); } catch { }
                     int ench = EnchantDeck(pl, "hatchlate");
                     int lost = 0;
-                    if (pl.Creature != null)
+                    try
                     {
-                        lost = (int)System.Math.Ceiling(pl.Creature.MaxHp * MaxHpLossPercent / 100.0);
-                        pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - lost));
+                        if (pl.Creature != null)
+                        {
+                            lost = (int)System.Math.Ceiling(pl.Creature.MaxHp * MaxHpLossPercent / 100.0);
+                            pl.Creature.SetMaxHpInternal(System.Math.Max(1, pl.Creature.MaxHp - lost));
+                        }
                     }
+                    catch (Exception eHp) { ZLog.W("hatchlate maxhp fail " + eHp.GetBaseException().Message); }
                     // 随机 1 张基础召唤牌（早签给三张，晚签只给一张，作为迟到的成本）。
                     try
                     {
                         RedCradleEvent.AddCardsPublic(pl, c => c is FeastCall || c is MultiplyGuest || c is SacrificeGuest, 1, true);
                     }
                     catch (Exception eGs) { ZLog.W("hatchlate grant summon fail " + eGs.Message); }
-                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateDone); } catch { }
-                    // 3.3.104（第五波 P2 #3）：仅“成功晚签并拿到失控之心”的分支置位；熄火不置位。
-                    try { ZhijiRun.Set(pl, ZhijiRun.HatchLateSigned); } catch { }
                     ZLog.W("hatchlate accepted: enchanted " + ench + " cards maxhp -" + lost + " max=" + (pl.Creature != null ? pl.Creature.MaxHp : -1));
                 }
             }
@@ -1508,12 +1531,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-            }
-            catch (Exception e) { ZLog.W("red heart finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static void Consume(Player pl)
@@ -1665,13 +1683,7 @@ namespace Zhiji
 
         static void Finish(EventModel ev, string key)
         {
-            try
-            {
-                var m = typeof(EventModel).GetMethod("SetEventFinished", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                if (m != null) m.Invoke(ev, new object[] { L(key) });
-                else ZLog.W("red afterfeast finish: SetEventFinished not found");
-            }
-            catch (Exception e) { ZLog.W("red afterfeast finish fail " + e.Message); }
+            EvGuard.Finish(ev, key);
         }
 
         static void Consume(Player pl)

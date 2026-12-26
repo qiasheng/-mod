@@ -395,6 +395,13 @@ namespace Zhiji
                 if (tree != null) CollectBlockingUi(tree.Root, 0, sbB);
                 string thoughtText = _thought ?? "";
                 string toastInfo = "-";
+                // 3.3.106 诊断：FindVisibleUi 的原始结果、watcher 是否存在、遮挡节流距今毫秒数。
+                bool blockedNow = false;
+                try { if (tree != null) blockedNow = FindVisibleUi(tree.Root, 0); } catch { }
+                bool watcherPresent = false;
+                try { watcherPresent = tree != null && tree.Root != null && tree.Root.GetNodeOrNull("ZhijiOverlayWatcher") != null; } catch { }
+                long occlAge = -1;
+                try { occlAge = System.Environment.TickCount64 - _lastOcclusion; } catch { }
                 try
                 {
                     if (_toastLabel != null && GodotObject.IsInstanceValid(_toastLabel))
@@ -407,6 +414,9 @@ namespace Zhiji
                 return "layers=" + (int)CurrentUiLayers()
                     + " map=" + mapVis
                     + " blocking=" + (sbB.Length > 0 ? sbB.ToString() : "-")
+                    + " blocked=" + blockedNow
+                    + " watcher=" + watcherPresent
+                    + " occlAge=" + occlAge
                     + " statLayer=" + (_statLayer != null && GodotObject.IsInstanceValid(_statLayer) && _statLayer.Visible)
                     + " ostyLayer=" + (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer) && _ostyLayer.Visible)
                     + " ostyParent=" + (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer) && _ostyLayer.GetParent() != null ? _ostyLayer.GetParent().Name.ToString() : "-")
@@ -904,6 +914,11 @@ namespace Zhiji
                 }
                 catch { }
                 // 玩家死亡：隐藏所有自绘层，避免残留在结算界面
+                // 3.3.106（第六波 P2 #1）：遗物详情打开时 UpdateOstySkin 的 0.7s 重显不能把
+                // _ostyLayer 拉回来（它挂在 NGame 默认画布，高于遗物详情页）；单独判断，不复用
+                // 只由 ShowOverlay 清的 _selfDrawnHidden。
+                bool inspectOpen = false;
+                try { inspectOpen = (CurrentUiLayers() & UiLayerFlags.RelicInspect) != 0; } catch { }
                 try
                 {
                     bool dead = pl == null || pl.Creature == null || pl.Creature.IsDead || (int)pl.Creature.CurrentHp <= 0;
@@ -923,7 +938,7 @@ namespace Zhiji
                         if (_zoomLayer != null && GodotObject.IsInstanceValid(_zoomLayer)) _zoomLayer.Visible = false;
                         return;
                     }
-                    else if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer))
+                    else if (!inspectOpen && _statLayer != null && GodotObject.IsInstanceValid(_statLayer))
                     {
                         _statLayer.Visible = true;
                         try { if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = true; } catch { }
@@ -2047,7 +2062,10 @@ namespace Zhiji
             "NChooseACardSelectionScreen","NCardRewardSelectionScreen","NDeckCardSelectScreen",
             "NDeckUpgradeSelectScreen","NDeckTransformSelectScreen","NDeckEnchantSelectScreen",
             "NInspectCardScreen","NRewardsScreen","NCardGridSelectionScreen","NChooseARelicSelection",
-            "NPauseMenu"
+            // 3.3.106（第六波 P2 #1，v3-16）：战斗内遗物详情也是前台遮挡 UI。_ostyLayer 挂在 NGame
+            // 默认画布（高于 NOverlayStack），不列入遮挡就会压住详情文字；加入后 SyncUiOcclusion
+            // 在 150ms 内隐藏 _ostyLayer，UpdateOstySkin 的重显分支也按 RelicInspect 跳过。
+            "NInspectRelicScreen","NPauseMenu"
         };
 
         static bool FindVisibleUi(Godot.Node n, int depth)
@@ -2129,8 +2147,11 @@ namespace Zhiji
                 var tree = Engine.GetMainLoop() as SceneTree;
                 if (tree == null) return;
                 bool blocked = FindVisibleUi(tree.Root, 0);
-                if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.Visible = !blocked;
-                if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = !blocked;
+                // 3.3.106（v3-16 实测恢复）：SyncUiOcclusion 现在由 0.25s debug pump 可靠驱动；结算/战败页
+                // 不在 BlockingUiTypes 里，必须同时尊重 HideAllSelfDrawn 的 _selfDrawnHidden，否则会把
+                // 刚隐藏的 _statLayer（及旧 _layer）重新显示，O-71/结算隐藏回归。
+                if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.Visible = !blocked && !_selfDrawnHidden;
+                if (_statLayer != null && GodotObject.IsInstanceValid(_statLayer)) _statLayer.Visible = !blocked && !_selfDrawnHidden;
                 if (_ostyLayer != null && GodotObject.IsInstanceValid(_ostyLayer)) _ostyLayer.Visible = !blocked && !_selfDrawnHidden;
             }
             catch { }

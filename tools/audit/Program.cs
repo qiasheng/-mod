@@ -669,7 +669,9 @@ class Program
                 new KeyValuePair<string, string[]>("SetEventFinished", new[] { "LocString" }),
                 new KeyValuePair<string, string[]>("SetEventState", new[] { "LocString", "IEnumerable`1" }) })
             {
-                bool found = false;
+                // 3.3.106（第六波 P2 #3）：契约要求“恰好一个”匹配签名；重载（>1）按失败计，
+                // 与运行时 ContractMethod / EvGuard 精确反射同口径。
+                int matches = 0;
                 if (evT != null)
                 {
                     foreach (var m in evT.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
@@ -679,10 +681,16 @@ class Program
                         if (ps.Length != spec.Value.Length) continue;
                         bool sigOk = true;
                         for (int i = 0; i < ps.Length; i++) if (ps[i].ParameterType.Name != spec.Value[i]) { sigOk = false; break; }
-                        if (sigOk) { found = true; break; }
+                        if (sigOk) matches++;
                     }
                 }
-                if (found) contracts++; else { contractFail++; fails.Add("contract:" + spec.Key); failed++; }
+                if (matches == 1) contracts++;
+                else
+                {
+                    contractFail++;
+                    fails.Add(matches > 1 ? "contract:" + spec.Key + ":ambiguous" + matches : "contract:" + spec.Key);
+                    failed++;
+                }
             }
             Console.WriteLine($"HOOKS regs={regs} resolved={resolved} hooks={checkedHooks} failed={failed} skipped={skipped} inline={inlineSites} contracts={contracts} uncounted={uncounted}"
                 + (fails.Count > 0 ? " [" + string.Join(";", fails) + "]" : ""));

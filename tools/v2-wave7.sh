@@ -33,9 +33,9 @@ TESTENV="${ZHIJI_TESTENV:-/home/firefly/zhiji-testenv}"
 BASE="r35reg-profile"
 PREFIX="w7"
 # 3.3.105 起 t:rarecap 探针已加入，rarecap 纳入默认。
-# stage 暴露 3.3.104 的 CrimsonStage 双触发 bug（EndOfTurnCleanup 每回合被引擎调用两次 → 自损 4 实际 8），
-# 待 3.3.106 修复后纳入默认；当前 --only stage 可复现（预期 php 139，实际 135）。
-ONLY="empty,sated,satedblock,debt,bloodsurge,carryreload,rarecap"
+# 3.3.106 修复 CrimsonStage/EndOfTurnCleanup 每回合双触发（P1）：stage 场景纳入默认；
+# 断言 4 点自损 + 红神回复 3 + 高跷 1 → 净 0（139→139）且日志有 skipped duplicate。
+ONLY="empty,sated,satedblock,debt,stage,bloodsurge,carryreload,rarecap"
 EVIDENCE=""
 KEEP=0
 
