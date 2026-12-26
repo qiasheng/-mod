@@ -195,3 +195,12 @@ dll sha256 9dd77c63a5d7e9b69a3648ab8bc2d1a776f557929f98894e571c2d67da272622（V1
   - 本复核独立重跑 V1（`evidence/a53v1-3.3.111/`，dll `24d4f19d…`）：AUDIT 106/upFail=0、HOOKS 109/failed=0、CONTRACT ok（enemy100/e252/selfK/red/gifts/conv/bloodRite/revertHeal/potions 与 3.3.109 相同）、SETTINGS/MOTION/ASC/POOL ok、DEADCODE 153/193/276 dead=0、ORPHANLOC 159/0/0。
   - 3.3.111 为 BLOOD_RAGE 回落 A/B 只读评估（不落盘数值），不改饥约规则。
 - **结论**：Bug #1 在 3.3.110 修复、在 3.3.111 上经本复核独立确认；饥约 0–5 功能在 3.3.110/111 无回归。发现 #2（选人页开关压返回箭头）仍开放，建议 3.3.112 修。
+
+## 11. 补记：agent-52 交叉复核的 P2 与缺口（2026-12-27，未由本报告实测）
+
+> agent-52 只读复核（3.3.109 主树 `39cc540`，含反编译）确认无 P0/P1、Bug #1 修复正确；提出下列 P2/缺口，供 3.3.112 或后续 QA 处理（本报告未新增实测，仅登记）：
+
+1. **慢宴（3 级）× 失控之心：文档自相矛盾、真实行为未测**——设计 §3.4 #6 写“失控之心（永久红神）3 级慢宴生效（红神回合抽牌 4）”，但 §2.3 又写失控走正常牌组抽牌“不受影响”；实现 `DrawInternalPrefix` 先判 `unboundDraw` 直接返回 true（正常 5 张），`AfterSetUpCombat` 才置 `Form=RedGod`。**建议补测**：`oldsave --add-relic UNBOUND_HEART`（或 `relic:unbound_heart`）+ `t:contract:apply:3` + 红神回合 `endturn`，看是否出现 `reddraw done: … -> 4`（预期不出现、抽 5）；再由 lead 定“改代码（慢宴对失控也 4）”或“改文档（失控不受慢宴影响）”。
+2. **Jmc 选未解锁级显示不一致（未测）**：Jmc 第三项固定 6 项；`unlocked=1` 时选“5 级 无归”→ `ApplyContract("jmc")` 钳到 1、prefs/选人页显示 1 级，但 Jmc 下拉在 `:211` 对 `jmc` 来源不回写，仍显示“5 级 无归”（下次非 jmc 修改/重启才自纠）。建议 3.3.112 真点选确认并修（Jmc 路径也 Push 回写实际值，或选项按 unlocked 禁用）。
+3. **文档过期**：设计 §7.2 `contract_midcombat_reload` 仍写“`contract enemy hp` 不出现第二次”，与 §13.5 D7（读档重建会再出现一组同值日志）矛盾；本报告 §2/§6 已按 D7 实测（再出现一组、N 同、HP 同、snapshot 仍 1、gold=75 不变）。请 agent-51 修 §7.2 措辞。
+4. **测试缺口（非 bug）**：`contract5_asc4`（asc4+lv5 药水 3→2→1，反编译顺序 `ApplyAscensionEffects` 先于 mod postfix，应正确，但无实测）；`contract1_gold_asc`（asc3+lv1 事件 90→67/饭馆 341→255，仅 V1 纯函数+asc0 V2）；`contract_nonzhiji`、`contract_enemy_after`（战中召唤不加成）、`contract_boss_phase`；真新局 lv2/lv4 未走（本报告 V3 为 0/1/3/5）；`tools/v2.sh` 固定 `settings` 断言不含 `contractKey/contractInstalled`；hp=9/1 边界已并入本报告 `wave10 bloodedge`（建议也纳入 wave9）。
