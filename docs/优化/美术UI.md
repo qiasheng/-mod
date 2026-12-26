@@ -1304,3 +1304,40 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - O-82：JmcModLib 1.10.0 弹窗约 1 行可视；`↓`/滚轮在本轮 r38a 未生效，拖弹窗滚动条可行；升级 JmcModLib 再复测。
 - 真实长局玩家对「精简/关闭」的偏好与疲劳感（无外部反馈样本）；`Popup` 静止仅代码 + V1，无 `t:fx:popup` 截图对照。
 - 音效：仍为原版/ironclad 资源（O-75）；本轮无音效改动。
+
+## 42. 第 38 轮（3.3.95）：红队 P1 #5/#7/#8/#9——无美术资源改动；机制词条/红神卡面文案实拍与悬停 UI 死代码清理
+
+**范围**：红队 P1 #5（基础牌只计攻防）、#7（流血/自助餐/卑贱/红神公式文案）、#8（无超时 UI 等待 + 死代码清扫）、#9（卡池硬校验）。改 `src/Cards.cs`、`src/Character.cs`、`src/ModEntry.cs`、`src/Visuals.cs`、`src/State.cs`、`tools/audit/*`、`tools/v2.sh`。**未新增/修改/删除任何美术文件、音效或 UI 布局**：`pkg/zhiji/art` 仍 310 个（无备份）；`AUDIT ART files=310 baseOwn=106 upOwn=106 baseMissing=0 upMissing=0`；`RELICART mapped=31 missing=0`；`POTION iconsMissing=0`。
+
+### 42.1 玩家可见 UI/文案改动
+
+| 项目 | 改动 | 验证/证据 |
+|---|---|---|
+| 「空放」词条文本 | 补“吱咿专属牌空放时获得 3+费用×2 格挡与 1 搏动；基础牌【打击】【防御】只计攻防，不获得此奖励” | V2 `tips_escape`/`tips_bleed*`/`tips_pulseaid_base`；V3 `03-hover-escape-bleed.png`（悬停【逃离】） |
+| 「攻防计数」词条文本 | 补“（含基础牌【打击】【防御】）” | V2 `tips_count_base`（CHILDHOOD_END 5 条 tip 输出）；V1 `LOC notes=100 tips=134` |
+| 「自助餐」词条文本 | 改为总倍率公式：`自助餐加成 = 消耗点数 ×（1 + 血色舞台 1 + 迫切饥饿/4）`；无舞台单次至多 8 点、不足透支 3 点的说明保留 | V2 `tips_fleshrend`；V3 `02-hover-feed-buffet.png`（悬停【喂食】） |
+| 「流血」词条文本 | 补施加时加成链（红神×1.5、黄金寿衣再×1.5、越割越深每层再+50%、血肉砧板+2、血之本能+层、血契之钉每场首次+2、血之容器+层、血之漏斗每回合首次+1）与“红神伤害牌对流血目标每 15 层再 +25%（【收获】守/均形态除外）”；tick 规则/无上限保留 | V2 `tips_bleed`/`tips_bleed_esc`；V3 `03-hover-escape-bleed.png`（悬停【逃离】5 条 tip 中流血完整可见） |
+| 「卑贱之物」词条文本 | 补【卑贱清算】公式：“消耗全部层数，每层造成 3 点伤害（升级 4；至少 1）” | V2 `tips_vile`；V3 `05-hover-vile-reckoning.png`（悬停【卑贱清算】） |
+| 红神 6 张卡面文本 | 贪食/存在的缺失/血肉撕裂/均衡之刃/血矛/收获补总公式（自助餐加成见【自助餐】；目标每 15 层流血再 +25%；收获守/均除外）；血矛补骰点倍率；收获均形态“自助餐/2”→“自助餐加成/2” | V2 `desc_gluttony`/`desc_missing`/`desc_rend`/`desc_balance`/`desc_lancepop`/`desc_harvest`；V1 `descallall bad=0`、占位符 0 缺失 |
+| 基础牌（卡面不变） | 打击/防御卡面仍为“造成 {Damage} 点伤害。”“获得 {Block} 点格挡。”；行为改动只在计数（`CountUse(play,false)`） | V2 `base_play_strike`/`base_play_defend`/`base_count_state`；V1 `desc_zstrike`/`desc_zdefend` 仍 PASS |
+| 布局/位置/按钮 | **无改动**（无新按钮、无坐标变化；HUD 4 行逻辑/Mod Settings 两行/选人页双开关沿用 3.3.94） | V2 回归中 `motion*`/`settings`/`hudtest` 等旧用例全部 PASS；V3 截图 HUD 仍为 2 行（均为非红神形态下原有布局） |
+
+### 42.2 真实鼠标悬停实拍（r39v，GPU 无头 1920×1080，`--fps 30`，`evidence/r39v-3.3.95-hover/`）
+
+- 环境与流程：`r35reg-profile` 副本 → `start.sh --session r39v --mod pkg/zhiji --save-dir saves/r39v-profile --fps 30` → `press:continue` 进 Bygone 战斗 → `give:ESCAPE`（`debug give ESCAPE ok=True`）→ `input.sh mousemove 340 960` 悬停【逃离】→ `shot`。随后 `give:VILE_RECKONING`、`input.sh mousemove 1540 945` 悬停【卑贱清算】；另一次鼠标移到 770,930 悬停【喂食】。
+- **`03-hover-escape-bleed.png`**：悬停【逃离】显示 5 条独立 tip（空放、搏动、流血、骰点、Vulnerable），全部可读、无裁切/重叠；空放新例外（“基础牌【打击】【防御】只计攻防，不获得此奖励”）与流血完整施加链/红神 +25% 同屏可见；卡面仍为 4 行精简文案。
+- **`02-hover-feed-buffet.png`**：悬停【喂食】显示【饥饿】【自助餐】【血肉】3 条 tip；自助餐新公式（“自助餐加成 = 消耗点数 ×（1 + 血色舞台 1 + 迫切饥饿/4）”）完整显示。
+- **`05-hover-vile-reckoning.png`**：悬停【卑贱清算】显示【卑贱之物】新公式（“【卑贱清算】消耗全部层数，每层造成 3 点伤害（升级 4；至少 1）”）与卡面“消耗全部【卑贱之物】，每层造成3点伤害。”一致。
+- 说明：悬停前的手牌布局（`01-hand-escape.png` 4 张、`04-hand-vile.png` 8 张）由 `give:` 调试命令增加手牌造成，仅用于取文案证据，不作卡牌/节点稳定性依据（O-60/O-77 仍待纯鼠标短局）。
+
+### 42.3 UI 死代码清理（无可见行为变化）
+
+- 删除 `Visuals.Choose`/`ChooseMany`/`HideChoice`/`ChoiceResult`/`_choiceLayer`/`_choiceResult` 与 `ZhijiCard.PickEnemy`：自绘二选一/多选按钮层的 `while(_choiceResult<0)` 无取消/无超时，且唯一调用方 `PickEnemy` 也无调用方（红队 P1 #8）；`SyncStatPanel` 的死亡隐藏与 `HideAllSelfDrawn` 同步去掉 `_choiceLayer` 引用。
+- 扩展 `tools/audit/deadcode.py` 第三段（public/protected 非 override 方法）后删除的旧 UI/角色系统死代码：`Visuals.PlayScreenZoom`/`ShowRelicButton`/`SetOverlayBehindUi`/`IsOverlayVisible`/`IsRed`/`HasSprite`/`IsCombatVisuals`/`InCombat`/`HideSpine`/`Spawn`/`Despawn`/`OneShot`/`SetForm`/`ApplyZoom`、`_sprite`/`Hidden`/`_relicBtnLayer` 字段、`CombatUiExitPostfix` 中的 `Despawn()` 调用、`LogCopy` 类、`ZhijiStore.Reset`。这些方法/字段在 3.3.93 的 `_overlay`/`_sceneSprites`/`_statLayer` 体系之后已无调用方；`_sprite` 从未被赋新值，删除不影响当前战斗立绘（`_overlay`）、场景立绘（`_sceneSprites`）或选人页/设置逻辑。
+- 结果：`DEADCODE publicHooks=148 dead=0 / privateMethods=168 dead=0 / publicMethods=225 dead=0`；`HOOKS regs=106 resolved=106 hooks=106 failed=0 skipped=0`；V2 135/135 PASS（含 `motion*`/`fx_*`/`hudtest`/`settings`），V3 悬停正常。
+
+### 42.4 仍开放
+
+- 红队 #3 纯鼠标短局（真实鼠标拖 2 张牌→结束回合→拿奖励→保存退出→继续；O-60/O-77）与 #6 `zh_CN` + 多分辨率视觉回归（HUD 4 行、5+ tips 同屏、事件/奖励/商店/牌库/PotionLab、Mod Settings 两行、选人页双开关 `60,640/60,704`）。
+- O-82 JmcModLib 下拉弹窗约 1 行（非本 mod）；O-64 16:10/窄屏；O-71 5+ tips 遮挡/中英混排（本轮【逃离】5 tips 在 1920×1080 无遮挡，但 `zh_CN`/更高缩放未测）。
+- 角色动态长局偏好/疲劳、`Popup` 静止截图、精简/关闭下真实鼠标出牌/受击。
