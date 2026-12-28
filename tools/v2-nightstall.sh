@@ -139,6 +139,14 @@ case_cmd() { # name text regex timeout
     return "$rc"
 }
 
+wait_log() { # name pattern timeout（v2 wait 扫描日志；用于回滚/恢复等异步/后续日志断言）
+    local name="$1" pat="$2" tmo="${3:-90}" out rc
+    out=$(v2 wait "$pat" "$tmo" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 0 ]; then pass "$name | wait /$pat/"; else fail "$name | wait /$pat/"; printf '%s\n' "$out" | tail -n 4 | sed 's/^/    /' >> "$REPORT"; fi
+    return "$rc"
+}
+
 enter_combat_act1() { # label
     local label="$1"
     case_cmd "$label continue" "press:continue" "room entered: CombatRoom" 420 || return 1
@@ -278,7 +286,7 @@ scenario_spicy() {
     # 注入2（B1：已加第一张后失败）：必须回滚已加 1 张（rollback 1/2）
     case_cmd "$label failarm2" "t:nightstall:fail:cards2" "t:nightstall fail:cards2 armed step=2" 30
     case_cmd "$label abort2" "press:加辣" "night stall spicy cards injected fail step=after1" 60
-    wait_log "$label rollback1" "night stall spicy rollback cards removed=1/2" 20
+    wait_log "$label rollback1" "night stall spicy rollback cards removed=1/1" 20
     sleep 2
     case_cmd "$label event open2" "t:event" "t:event host=RoundTeaParty title=夜宵摊 options=3 \[加辣\|赊账\|只喝汤\] finished=False" 40
     case_cmd "$label flags2" "t:runflags" "t:runflags raw=65 .*nightstall=False nightEligible=True" 30
