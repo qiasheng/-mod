@@ -128,7 +128,7 @@
 - **其他**：默认饥约 0（contract snapshot level=0 label=关）；`Can't add child`/`already has a parent`/`Exception`/`patch fail` 均 0（`Invalid Task ID`=2 已知启动预载+Save/Quit）；与 3.3.114 逐项一致无回归。
 
 ### 7.5 未闭环/并行
-- **V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量**：由 agent-54 独立跑（私有 env，已冻结 3.3.115 dll `a82b1a7d…`；`--jmc-guide-row 3`）；本文件 §7.6 待其回填。
+- **V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量**：**已完成（agent-54，见 §7.6）**——1080p/16:10 的 guide·jmc·ns、nsfail 35/35、nsold 六案、restart 13/13、非吱咿 26/26，全部 PASS（dll `a82b1a7d…`）；工具 `tools/v3-content2-115.py` 已入库。
 - **并行 e2e**：已入主树（§7.4 / 审计 R61-06）——**34/34 PASS**；**最终旧档** oldsave-qa 全量已闭（见下 / 审计 R61-08）；**RC/安装冒烟/门禁清单** release-packager 同步中。
 - **并行 oldsave-qa 全量（16c 已闭）**：`/home/firefly/zhiji-oldsave-qa/evidence-3.3.115/REPORT.md`（dll `a82b1a7d…`；18 份干净运行日志 `Exception=0`、`patch fail=0`、`freed=0`、`duplicate=0`、`migrate fail=0`，仅启动 `Invalid Task ID` 13 条噪声）：
   - **标准三项 PASS**：oldsave-regress（nofl/fl `cards=6 bags=1`；`force hatch cache=True` 进 EventRoom；fl `backfilled HatchRefused` `backfill=1`）、铁甲旧档两轮（`legacy migrate skip non-zhiji`、`dumpdeck n=11` 无 `ZHIJI_*`、BRACE 保留、save 无 ZHIJI、进 CombatRoom）、BRACE（`cards=7 bags=1`、`BRACE→ZHIJI_BRACE`、`t:legacy total=13 oldBrace=0`）。
@@ -142,11 +142,35 @@
 - 残余：`ApplyMaxHpLoss` 若在 `SetMaxHpInternal/SetCurrentHpInternal` 已部分生效后异常，现由函数内 catch 恢复 max/current 再抛（`t:failmaxhpafter` + `maxhpafter` V2 已覆盖）；若恢复本身失败会记录 `night stall maxhp restore fail …` 并继续抛异常（调用方仍回滚奖励/恢复选项；极端情况下 max 可能未完全恢复——已最尽力，标注残余）。
 - 月近 99% 停手保存证据（本轮证据均已落盘于 `/home/firefly/zhiji-testenv-gpu/evidence/` 与 main 提交）。
 
-### 7.6 V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量（agent-54，待其独立跑后回填）
+### 7.6 V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量（agent-54，已完成）
 
-- 状态：**进行中/待回填**。agent-54 已冻结 `/home/firefly/zhiji-qa-115-final`（dll 校验 `a82b1a7d…`），WIP 预验证反馈的 `:fail:cards2` 回滚日志 `removed=1/1` 已按实际修正 V2（`c54f9fd`）；其 V3 计划含：1080p guide `--second-run`/restart、Jmc `--jmc-guide-row 3`（第 4 行「首局提示」）、16:10 guide/jmc/ns、nsfail 全注入（含 `t:failmaxhpafter`）、nsold 六案真实 Save & Quit→Continue、夜宵摊三分支结果页实际数值、非吱咿 0 触发。
-- 回填字段：V3 报告路径/通过数、16:10 结论、Jmc 实际行序（若与预期异序按 lead 指示记录）、oldsave 六案结果、失败注入结果、0 Exception。
-- 说明：lead 已明确 V3/16:10/失败注入/oldsave 全量由 agent-54 提交；e2e/旧档/FTUE/RC 由 lead 另派并行会话。
+- 状态：**PASS**。环境：私有 env（`/home/firefly/zhiji-testenv-1610`，1080p/16:10 各用独立 profile；不占共享 env/GPU），快照 `/home/firefly/zhiji-qa-115-final`（main `pkg/zhiji`，version 3.3.115，dll `a82b1a7d7f6cb8de2cc0a823259ef472fce5f98b4c40909b199cd29e1aa34c20`）；工具 `tools/v3-content2-115.py`（本次入库；接口/坐标/中间发现见 `/tmp/a54-115-qa/QA-3.3.115-独立抽查-计划.md`）；证据 `/home/firefly/zhiji-testenv/evidence/a54-final-*`（含 report.txt 与截图）及 WIP `a54-wip*`。
+- **1080p**（真实鼠标；私有 env）：
+  - **guide `--second-run`**：`a54-final-guide-3.3.115-1080p-v4`，**48/48 PASS**。toast① 在 `turn start sync` 后且玩家可操作时出现（`t:uistate toast=1:1920x64@0,324`），几何 y=324..388 vs HUD 130..290、意图 top 470 不重叠，HUD 白字掩码 xor≤2；5 条各 1 次、文案逐字、FIFO（触发序=显示序，本轮 2,4,8）、⑤ 奖励屏可见、mask=31 bits=11111 keys=5/5 queue=0、prefs guide=31/guideOn=true、0 异常；第二局（`savequit`→主菜单有存档→`press:放弃`→弹窗「不了/好的」→`press:好的`→`press:单人`→`press:标准模式`→选人页→新局→首战 T1）无新 fired（仍 5）、mask 仍 31、无 toast、0 异常。截图见同目录 `G1080-01-toast1-1080.png`、`G1080-05-toast5-reward-1080.png` 等。
+  - **jmc**：`a54-final-jmc-3.3.115-1080p`，**21/21 PASS**。4 项注册（`settings bridge installed … guideKey=吱咿 Zhiji.zhiji_guide_on`、`guideInstalled=True`、`settings push jmc guide label=开 ok=True`）；行序 **变身演出/角色动态/饥约/首局提示**（行中心 692/774/856/938，截图 `J1080-03-modsettings-collapsed.png`）；关→`guide on=False source=jmc`+prefs guideOn=false；开→guideOn=true；再关→false；关后新局 T1 无 `guide fired`/无 toast、`t:guide on=False mask=0`、0 异常。
+  - **ns**：`a54-final-ns-3.3.115-1080p-v2`，**60/60 PASS**（覆盖同 16:10；全有 4 遗物→75 金由 V2 `gold` 覆盖——V3 默认跳过：`relic:vile_purse`/`blood_nail` 调试命令需战斗态，非战斗态只加到 2 件）。
+  - **nsfail**：`a54-final-nsfail-3.3.115-1080p-v2`，**35/35 PASS**：`:fail:cards`(step1) 与 `:fail:cards2`(step2；**rollback cards removed=1/1**、deck 恢复 12) → 恢复 3 选项/不置位/不变血金牌/无奖励、重试成功；`t:failmaxhp` 加辣（`injected maxhp fail` + `rollback cards removed=2/2`）；`t:failmaxhpafter`（`night stall maxhp restore after exception: max=121 hp=121 (was 121/121)` + `removed=2/2`）；`t:failobtain:ALL`（赊账恢复/无位/无金变）；`t:failmaxhp` 赊账（`rollback relic=<ID> ok=True`、回滚遗物不在 `relics`）；`:fail:heal`（`soup heal fail -> rollback gold`）；各失败后不置位/不变血金/无奖励、重试只结算一次；0 exception/patch fail/zhiji fail/节点错（预期注入 `fail` 日志由 err_scan 白名单排除、白名单外 0）。
+  - **restart**：`a54-final-restart-3.3.115-1080p`，**13/13 PASS**：prefs guide=31 重启→新局首战 T1 无 fired/无 toast、mask 仍 31、0 异常。
+  - **nsold 六案**（真实 Save & Quit：结果页 `proceed`→地图语境 `t:forcesave`→`savequit`→重启→Continue；`savequit` 本身只回主菜单不写盘，事件房内不 forcesave）：
+    - act1（flags=65）：`a54-final-nsold-act1-3.3.115-1080p` **21/21 PASS**——raw 65→577、旧位保留、重载 MapRoom `raw=577 nightstall=True nightEligible=False`、`t:nightstall night=True force=False`、再进 RoundTeaParty `force=False`（标题「圆桌茶会」，不再强制）、0 异常。
+    - act2（flags=65）：`a54-final-nsold-act2-3.3.115-1080p` **9/9 PASS**——act2 `nightEligible=False force=False`、RoundTeaParty 不被强制；切回 act1 `force=True`。
+    - hasheart（flags=1+UNBOUND_HEART）：`a54-final-nsold-hasheart-3.3.115-1080p` **7/7 PASS**——`nightEligible=False redHeartEligible=True`；`t:evm:RoundTeaParty force=True` 标题「红神之心」options [接过心脏|剖开胸腔|关上门]、非夜宵摊。
+    - noflags（无 flags 属性档）：`a54-final-nsold-noflags-3.3.115-1080p-v2` **19/19 PASS**（首跑 `…-noflags-…` 19/20 的唯一 FAIL 为脚本对无属性档断言 `seen/late=True`，已修并复跑全绿）。raw 0→512；真实 Save&Quit→Continue 载入 MapRoom `raw=512 nightstall=True nightEligible=False`、RoundTeaParty 不被强制、0 异常。
+    - hasredheart（flags=65+RED_GOD_HEART）：`a54-final-nsold-hasredheart-3.3.115-1080p-v2` **8/8 PASS**（首跑 `…-hasredheart-…` 7/8 的唯一 FAIL 为脚本把 bool `redheart` 与字符串比较，已修并复跑全绿）。act1 `nightEligible=False hasRedGodHeart=True`、`t:nightstall force=False redheart=True`；切 act2→`t:evm:RoundTeaParty force=True` 标题「红神余宴」options [留下旧牌|留下血肉|什么也不留]、非夜宵摊。
+    - reddone（flags=67）：`a54-final-nsold-reddone-3.3.115-1080p-v2` **6/6 PASS**（首跑 `…-reddone-…` 5/6 的唯一 FAIL 为 `t:runflags` 无 `redDone` 字段，已改由 `t:nightstall redDone=True` 断言、runflags `redheart=True`，复跑全绿）。`nightEligible=False`、`t:nightstall force=False redDone=True`、0 异常。
+- **16:10（1920×1200，`--res 1610`，私有 env）**：
+  - guide：`a54-final-guide-3.3.115-1610p`，**35/35 PASS**：toast① y=360..424（0.30H），HUD 120..230、意图 top 520 不重叠，HUD 白字 xor=0；5 条/队列/⑤/mask=31/prefs/0 异常。
+  - jmc：`a54-final-jmc-3.3.115-1610p`，**21/21 PASS**：行序同上；折叠 JmcModLib 后 4 行中心 692/774/856/938（与 1080p 相同，无需滚动）；关/开/再关、prefs、关后新局 T1 无 fired/无 toast/`t:guide on=False mask=0`、0 异常。
+  - ns：`a54-final-ns-3.3.115-1610p-v2`，**60/60 PASS**（强制/3 分支动态结果页/act2·act0/WoodCarvings·TeaMaster 排除/ShrineOfTheWarlord 强制/UnboundHeart 排除/0 异常）。
+  - 16:10 备注（非产品缺陷）：新号主菜单「设置」= (780,917)（文本行中心：单人 817/多人 867/设置 917/退出 967）；模组设置 tab y=115 需窗口偏移 (-620,0)；首次渲染可能为 16:9 letterbox（内容 1728×1080 居中），先移动一次窗口重排，否则首个真实鼠标点击按 letterbox 坐标命中。
+- **非吱咿**：`tools/v3-nonzhiji.py`（final 快照）`a54-final-nonzhiji-3.3.115-1080p` **26/26 PASS**：铁甲真实新局 n=10（无 ZHIJI_*）、无 contract snapshot、`t:contract` 仅 5/5（无 run=）、战斗无 contract enemy hp、无吱咿 overlay/spine 隐藏、存档 IRONCLAD 无 ZHIJI_*/FleshStilts、0 异常；日志 **0** `guide fired`/`guide toast shown`/`night stall`/`t:nightstall`/`NightStall`，prefs 保持 `guide:0,guideOn:true`（0 触发/0 改写）。
+- **Jmc 实际行序**：**变身演出 / 角色动态 / 饥约 / 首局提示**（与预期一致；JmcModLib 按显示名 Unicode 升序：变 53D8 < 角 89D2 < 饥 9965 < 首 9996）。
+- **失败注入**：见 nsfail（35/35；`:fail:cards2` 回滚日志为 `removed=1/1`，V2 已按 `c54f9fd` 修正为同一口径）。
+- **0 Exception**：所有最终会话 `exception / patch_fail / zhiji_fail / cant_add_child / already_has_parent / ncard_already_freed / duplicate_card` 均 0（`invalid_task_id`/`error_line` 仅为引擎启动/读档噪声，与 3.3.111–114 基线一致）。
+- 未在本轮重跑：V2 全量（由 agent-51 `guide-r71g10` 145/145、`nightstall-r72n9` 485/485、regress 204/204、brace 20/20、wave12 43/43 覆盖）；全有 4 遗物→75 金由 V2 `gold` 覆盖。
+- 说明：V3 独立跑期间发现并即时反馈给 lead/agent-51 的 WIP 问题（toast① 在开场动画期耗尽 4.5s、Jmc 行序/显示名、`:fail:cards2` 回滚期望 1/2 vs 实际 1/1）均已修复并复验；本轮最终以 main `a82b1a7d…` 复跑通过。
+- **未跑/遗留**：FTUE 首次教程流程未完成（由 FTUE/并行会话另报，非本 V3 范围）；V3 未重跑 V2 全量（见上，agent-51 已跑）；全有 4 遗物→75 金 V3 未跑（V2 `gold` 覆盖）；安装冒烟/RC 打包由 release-packager/lead 另行；本轮未 commit 工具/报告之外的文件，不改 src/版本/art，不 push/tag/Release。
+- 本轮 V3 证据索引：1080p guide `a54-final-guide-3.3.115-1080p-v4`(48/48)、`-v3`(46/48，2 项已修脚本断言)、`-v2`(主流程 PASS，second-run 旧路径)、`a54-final-secondrun-3.3.115-1080p`(探针)；1080p jmc `a54-final-jmc-3.3.115-1080p`(21/21)；1080p ns `a54-final-ns-3.3.115-1080p-v2`(60/60)；1080p nsfail `a54-final-nsfail-3.3.115-1080p-v2`(35/35)；restart `a54-final-restart-3.3.115-1080p`(13/13)；nsold `a54-final-nsold-{act1,act2,hasheart}-3.3.115-1080p` 与 `…-{noflags,hasredheart,reddone}-3.3.115-1080p-v2`；16:10 guide `a54-final-guide-3.3.115-1610p`(35/35)、jmc `a54-final-jmc-3.3.115-1610p`(21/21)、ns `a54-final-ns-3.3.115-1610p-v2`(60/60)；非吱咿 `a54-final-nonzhiji-3.3.115-1080p`(26/26)；WIP 预验证 `a54-wip*`。
 
 ## 8. 已知限制 / 残余 / 后续
 
