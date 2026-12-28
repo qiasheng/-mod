@@ -1,6 +1,6 @@
 # QA / 交付记录：3.3.115 内容提案 P0「第一课」+ P1「夜宵摊」（2026-12-28，Ralph 72 / 第 59 轮）
 
-> 基线：main `94a2e4f`（3.3.114 FINAL-READY，dll `133d4230…`）；开发 worktree `/tmp/zhiji-115`（分支 `wip/3.3.115-agent51`），版本 **3.3.115**；worktree dll `f64e8c3c…`（最终以 main 重建 sha 为准，路径元数据导致 worktree/main sha 可不同）。
+> 基线：main `94a2e4f`（3.3.114 FINAL-READY，dll `133d4230…`）；开发 worktree `/tmp/zhiji-115`（分支 `wip/3.3.115-agent51`），版本 **3.3.115**；worktree dll `f64e8c3c…`；已合入 **main** `bdd432c`（功能提交；父 `5755e57`），main 重建 dll **`a82b1a7d7f6cb8de2cc0a823259ef472fce5f98b4c40909b199cd29e1aa34c20`**（bin=pkg，0/0）；V2 脚本修正提交 `c54f9fd`（产品代码不变）。
 > 来源：`docs/优化/并行提案-20261226-content2.md` P0/P1（P2 药水池 3.3.108 已完成，不在本轮）+ lead 2026-12-28 11 条决策 + agent-47 两轮复核（`/tmp/zhiji-47-content2-p0p1-review-20261228.md`、`/tmp/zhiji-47-3.3.115-wip-review-20261228.md` B1–B8）+ agent-54 WIP 实测（Jmc 行序、toast① 时序）。
 
 ## 1. 范围与边界
@@ -64,24 +64,24 @@
 - 命令：`/home/firefly/dotnet9/dotnet build zhiji.csproj`（0 error/0 warning）→ 复制 `bin/zhiji.dll` → `pkg/zhiji/zhiji.dll`；`dotnet build tools/audit/zhiji_audit.csproj`；`dotnet run --no-build`；`python3 tools/audit/deadcode.py`；`python3 tools/audit/orphanloc.py`。
 - 证据：`/home/firefly/zhiji-testenv-gpu/evidence/r72v1-3.3.115-final/`（`build.txt`、`audit.txt`、`deadcode.txt`、`orphanloc.txt`、`dll.txt`）。
 - 关键行：`AUDIT cards=106 upFail=0`、`ART files=324`、`LOC entries=228 tips=310`、`HOOKS regs=109 hooks=109 failed=0`、`SETTINGS/MOTION ok=True`、`ASC goldSites=13 helperCalls=13 literal=0`、`CONTRACT ok`、`GUIDE keys=5/5 fallback=11111 masks=True defaults=True jmc4=True facts=True ok=True`、`NIGHTSTALL keys=11/11 events=170 options=3 gate=True flag=512 hosts=13 gold=75/56/42/20/15/11 pages=True dyn=True failHooks=True ok=True`、`LEGACY ok=True`、`POOL ok=True`、`DEADCODE publicMethods=302 dead=0`、`ORPHANLOC events keys=170 orphans=0 duplicates=0 allow=0`。
-- dll：`f64e8c3c27f1cab86979a0c4b725f587490f93ecccc928c5096225467d74b42c`（worktree，bin=pkg；main 重建以 main sha 为准）。
+- dll：worktree `f64e8c3c27f1cab86979a0c4b725f587490f93ecccc928c5096225467d74b42c`（bin=pkg）；**main 重建 `a82b1a7d7f6cb8de2cc0a823259ef472fce5f98b4c40909b199cd29e1aa34c20`**（bin=pkg；main 证据 `evidence/r72v1-main-3.3.115/`，与 worktree 逐项一致）。
 
 ## 5. V2（GPU env `/home/firefly/zhiji-testenv-gpu`，独立脚本）
 
 ### 5.1 `tools/v2-guide.sh`（`ZHIJI_ROOT=/tmp/zhiji-115`）
 - 场景（默认全跑）：`fresh`（旧 prefs 默认 on/0；① 在 turn start/可操作后触发并可见 `toast=1:1920x64@0,324`；②③④⑤ 各一次；mask=31；每 bit 恰一次）；`empty`（基础牌 `count only … def+1` 不触发 ②；非基础 `ZHIJI_BRACE` 空放 → ② trigger=empty-play；mask=3）；`queue`（FIFO 按触发序，4 条 fired/shown/hidden 各一次，shown/hidden 严格交替，mask=15，queue=0）；`vile`（guideOn=false 隔离：`t:viletoast` 立即显示 @0,140、4.5s 后隐藏，无 guide 干扰）；`overlap`（① 显示中 `t:viletoast` → `vile toast queued`；顺序 show1<queue<hide1<vileShow<hide1…<show2；①/② 各显示一次、fired 各一次、mask=3；不丢条不重发）；`off`（off 不弹不消耗位；`:on` 后补触发 ①②（mask=3）；运行时 `:off` 不触发 ③；`:on` 后 ③（mask=7）；`:reset` 后按条件重触发 ①②③（mask=7）；evolve → ④（mask=15）；prefs `"guide":15,"guideOn":true`）；`persist`（prefs guide=31/on：0 fired/0 toast、mask=31）；`autopending`（`t:auto:pending` 静默：reset+hunger:55 仍 mask=0/无新 toast；`:off` 后补触发 ①②③ mask=7）；`twocombat`（第一场 off+reset → `t:enc:SLIMES_WEAK@1` 第二场：新日志 `combat state reset (hp kept) guideReady=-1 sawEmpty=False`；setup 中 `t:guide:on`；断言 reset < turn start sync < fired bit=1 且其间无 fired；最终 mask=1）；`autoslay`（`t:autoslay` 0 fired/0 toast、prefs 未写 guide、`t:guide autoslay=True`；`t:asstop` → `cleared=True`、`t:guide autoslay=False`）；`nonzhiji`（`r36van-profile` 铁甲旧档：0 fired/0 toast/0 prefs saved；`t:` 分派在无玩家时跳过，故不查 `t:guide` 状态）。
 - 证据：`/home/firefly/zhiji-testenv-gpu/evidence/guide-r71g8-3.3.115/`（`report.txt` + 各场景 `evidence/`）。
-- 结果：`v2-guide RESULT: PASS checks=… fail=0`（见 §7 收口记录）。
+- 结果：最终轮 `guide-r71g10-3.3.115/` `v2-guide RESULT: PASS checks=145 fail=0`（main 最终 dll）；调试轮 r71g8（146 checks，2 处脚本期望已修）+ r71g9-fix 22/22（见 §7）。
 
 ### 5.2 `tools/v2-nightstall.sh`
-- 场景：`gate`（纯函数/11 Loc/3 选项/force=True/选前 proceed 退出：不置位/不给金/不变血/不变牌）；`soup`（满血：heal 17 capped 139/139、gained=0、+20 金、动态页 `回复生命 0（139→139）；获得金币 +20（当前 243）。`、raw=577）；`souplow`（setph:60；`:fail:heal` → `heal fail -> rollback gold`、选项恢复、金/血不变、无 soup 日志；重试成功 heal 17 now=77/139 +20、动态页 `回复生命 17（60→77）…`、日志恰 1 条）；`spicy`（`:fail:cards` 第一张前失败；`:fail:cards2` 已加 1 张后失败 → `rollback cards removed=1/2`；重试成功 2 张不同、139→127、deck 12→14；`t:failmaxhp` 发牌成功后扣血失败 → `rollback cards removed=2/2`、选项恢复、不置位、无奖励日志；重试 127→116 只结算一次；采样至 4 张全出现、每对不相同、每步按 `ceil(当前max*8%)` 递减）；`maxhpafter`（`t:failmaxhpafter` 改后抛 → `night stall maxhp restore after exception: max=139 hp=139 (was 139/139)`、回滚 2 张、选项恢复、不置位、无奖励日志；重试 139→127、deck 14、日志 1 条）；`lowhp`（setph:1：加辣 hp=1/127；赊账 max 127→114、hp=1/114）；`credit`（4 件遗物不重复；逐次 `ceil(当前max*10%)`：139→125→112→100→90；第 5 次全拥有 90→81 + 75 金；动态页首行数值；金 223→298）；`creditfail`（`:failobtain:ALL` 遗物失败 → 恢复选项/不扣血/不置位、重试 139→125；`:failmaxhp` 已发遗物后扣血失败 → `rollback relic=ID ok=True`、`relics` 不含该 ID、恢复选项/不扣血/不置位；重试 125→112、credit 奖励日志 total=2）；`gold`（asc3：75→56、20→15；contract1：56/15；asc3+contract1：42/11；只喝汤治疗 15（125 max）；全部已拥有 + 金币缩放）；`hosts`（13 个 mod 专属宿主 `force=False` 且 `t:event` 真实事件非夜宵摊标题/选项；WoodCarvings→阴暗饭馆；RoundTeaParty/ShrineOfTheWarlord `force=True` 且 title=夜宵摊 options=3）；`oldsave`（A：flags=65 旧档 act1 触发一次 → 完成后 raw=577/旧位保留/force=False → proceed 到地图 → `savequit` 真实 Save & Quit→Continue → 重启 continue：raw=577/nightstall=True/force=False、再进 RoundTeaParty `force=False` 且非夜宵摊；B：`--no-flags` 老档 → 触发后 raw=512；C：act2 不触发、回 act1 可触发；D：UNBOUND_HEART（flags=1）→ nightEligible=False，红神之心旧优先级 force=True/title=红神之心；E：RED_GOD_HEART → act1 force=False；act2 RedFeast 旧优先级 force=True/title=红神余宴；F：RedHeartDone（flags=67）→ 排除）。
+- 场景：`gate`（纯函数/11 Loc/3 选项/force=True/选前 proceed 退出：不置位/不给金/不变血/不变牌）；`soup`（满血：heal 17 capped 139/139、gained=0、+20 金、动态页 `回复生命 0（139→139）；获得金币 +20（当前 243）。`、raw=577）；`souplow`（setph:60；`:fail:heal` → `heal fail -> rollback gold`、选项恢复、金/血不变、无 soup 日志；重试成功 heal 17 now=77/139 +20、动态页 `回复生命 17（60→77）…`、日志恰 1 条）；`spicy`（`:fail:cards` 第一张前失败；`:fail:cards2` 已加 1 张后失败 → `rollback cards removed=1/1`；重试成功 2 张不同、139→127、deck 12→14；`t:failmaxhp` 发牌成功后扣血失败 → `rollback cards removed=2/2`、选项恢复、不置位、无奖励日志；重试 127→116 只结算一次；采样至 4 张全出现、每对不相同、每步按 `ceil(当前max*8%)` 递减）；`maxhpafter`（`t:failmaxhpafter` 改后抛 → `night stall maxhp restore after exception: max=139 hp=139 (was 139/139)`、回滚 2 张、选项恢复、不置位、无奖励日志；重试 139→127、deck 14、日志 1 条）；`lowhp`（setph:1：加辣 hp=1/127；赊账 max 127→114、hp=1/114）；`credit`（4 件遗物不重复；逐次 `ceil(当前max*10%)`：139→125→112→100→90；第 5 次全拥有 90→81 + 75 金；动态页首行数值；金 223→298）；`creditfail`（`:failobtain:ALL` 遗物失败 → 恢复选项/不扣血/不置位、重试 139→125；`:failmaxhp` 已发遗物后扣血失败 → `rollback relic=ID ok=True`、`relics` 不含该 ID、恢复选项/不扣血/不置位；重试 125→112、credit 奖励日志 total=2）；`gold`（asc3：75→56、20→15；contract1：56/15；asc3+contract1：42/11；只喝汤治疗 15（125 max）；全部已拥有 + 金币缩放）；`hosts`（13 个 mod 专属宿主 `force=False` 且 `t:event` 真实事件非夜宵摊标题/选项；WoodCarvings→阴暗饭馆；RoundTeaParty/ShrineOfTheWarlord `force=True` 且 title=夜宵摊 options=3）；`oldsave`（A：flags=65 旧档 act1 触发一次 → 完成后 raw=577/旧位保留/force=False → proceed 到地图 → `savequit` 真实 Save & Quit→Continue → 重启 continue：raw=577/nightstall=True/force=False、再进 RoundTeaParty `force=False` 且非夜宵摊；B：`--no-flags` 老档 → 触发后 raw=512；C：act2 不触发、回 act1 可触发；D：UNBOUND_HEART（flags=1）→ nightEligible=False，红神之心旧优先级 force=True/title=红神之心；E：RED_GOD_HEART → act1 force=False；act2 RedFeast 旧优先级 force=True/title=红神余宴；F：RedHeartDone（flags=67）→ 排除）。
 - 证据：`/home/firefly/zhiji-testenv-gpu/evidence/nightstall-r72n7-3.3.115/`。
-- 结果：`v2-nightstall RESULT: PASS checks=… fail=0`（见 §7）。
+- 结果：最终轮 `nightstall-r72n9-3.3.115/` `v2-nightstall RESULT: PASS checks=485 fail=0`（main 最终 dll）；调试轮 r72n7（444 checks，gold 变量/oldsave savequit 未写盘脚本问题已修）+ r72n8-fix 124/124（见 §7）。
 
 ### 5.3 回归
-- 固定 regress **204**（GPU 单进程单会话，profile `r71reg115-profile`←`r35reg-profile`）：见 §7。
-- `regress-brace`（`r71brace115`）：见 §7。
-- 饥约 `wave12`（`r71w12c`）：见 §7。
+- 固定 regress **204**（GPU 单进程单会话，profile `r71reg115b-profile`←`r35reg-profile`）：**204/204 PASS**（`evidence/r71reg115b-3.3.115-regress.txt` + `r71reg115b-3.3.115-final/`）。
+- `regress-brace`（`r71brace115`）：**20/20 PASS**（19 项 PASS + 汇总 PASS；与 3.3.114 `r71brace-3.3.114.txt` 19 项逐项同名 `diff` 为空，无漏项），`evidence/oldsave-brace-r71brace115-20261228-114506.txt` + 目录。
+- 饥约 `wave12`（`r71w12c`）：**43/43 PASS**（`evidence/wave12-r71w12c-3.3.115/`）。
 
 ## 6. 复核修复对照（agent-47 B1–B8 + 追加项）
 
@@ -100,15 +100,34 @@
 | 追加：Jmc 行序 | 显示名改「首局提示」；GUIDE audit 断言；文档/QA/V3 说明 | `SettingsBridge.cs`/`audit`；`agent-54 V3`（行序实测） |
 | 追加：FIFO | guide 队列按触发顺序、一次一条；V2 `queue` 不写死序号 | `Visuals.cs`；`v2-guide.sh queue` |
 
-## 7. 收口记录（待测试完成后回填）
+## 7. 收口记录
 
-- V2 guide：`…`
-- V2 nightstall：`…`
-- 固定 regress 204：`…`
-- `regress-brace`：`…`
-- `wave12`：`…`
-- main 合并：`…`（commit、dll）
-- V3 / 16:10 / 非吱咿：由 agent-54 在 main 提交后独立跑（本文件回填结果/证据路径）。
+### 7.1 主树合并与构建
+- worktree 提交 `989a181` → cherry-pick 到 main：**`bdd432c`**（`feat: 3.3.115 内容提案 P0 第一课 + P1 夜宵摊…`；父 `5755e57` 仅 3.3.114 文档补记）；main 重建：**0 error / 0 warning**，`bin/zhiji.dll` = `pkg/zhiji/zhiji.dll` = **`a82b1a7d7f6cb8de2cc0a823259ef472fce5f98b4c40909b199cd29e1aa34c20`**。
+- 主树 V1：`/home/firefly/zhiji-testenv-gpu/evidence/r72v1-main-3.3.115/`（`audit.txt`/`deadcode.txt`/`orphanloc.txt`/）：AUDIT 106/upFail0、ART 324、LOC 228、HOOKS 109/109、SETTINGS/MOTION/CONTRACT/LEGACY/POOL ok、GUIDE ok、NIGHTSTALL ok、ASC goldSites=13、DEADCODE 302/0、ORPHANLOC 170/0/0（与 worktree V1 逐项一致）。
+- 后续提交：`c54f9fd`（V2 nightstall 脚本修正：补 `wait_log` helper、`:fail:cards2` 回滚日志实为 `removed=1/1`；产品代码/dll 不变）；文档回填提交见 main HEAD。
+
+### 7.2 V2 最终轮（main 最终 dll `a82b1a7d…`）
+- **guide**：`guide-r71g10-3.3.115/` → `v2-guide RESULT: PASS checks=145 fail=0`（全 11 场景：fresh/empty/queue/vile/overlap/off/persist/autopending/twocombat/autoslay/nonzhiji）。
+- **nightstall**：`nightstall-r72n9-3.3.115/` → `v2-nightstall RESULT: PASS checks=485 fail=0`（全 12 场景：gate/soup/souplow/spicy/maxhpafter/lowhp/credit/creditfail/gold/hosts/oldsave）。
+- 说明（调试轮，保留作记录）：`guide-r71g8-3.3.115/` 146 checks 仅 2 条脚本期望问题（twocombat 第二场可操作后实际 ①→② mask=3；autoslay `t:asstop` 后无玩家时 `t: no player` 不输出状态）→ 修正后 `guide-r71g9-fix/` 22/22 PASS；`nightstall-r72n7-3.3.115/` 444 checks 仅 2 条脚本问题（gold 误取 `t:runflags` 行而非 credit 日志行；oldsave A 事件房 `savequit` 未写盘）→ 修正（gold 取 credit 日志行；oldsave 改 `proceed`→地图→`t:forcesave` 写盘→`savequit`→Continue）后 `nightstall-r72n8-fix/` 124/124 PASS；另补 `wait_log` 在 nightstall 脚本中缺失（原 `:fail:cards2`/回滚/relic 回滚/restore 等待被跳过，已补并随最终轮实际断言）。
+
+### 7.3 固定回归（main 最终 dll）
+- **固定 regress 204**：`r71reg115b` → `regress: PASS -> evidence/r71reg115b-3.3.115-regress.txt`（**204/204 PASS**，0 FAIL；`evidence/r71reg115b-3.3.115-final/` 存档/日志；`settings` 断言含 `guideKey=吱咿 Zhiji.zhiji_guide_on guideInstalled=True` 通过）。
+- **regress-brace**：`r71brace115` → **20/20 PASS**（19 项 PASS + 汇总 PASS；与 3.3.114 `r71brace-3.3.114.txt` 的 19 项检查逐项同名、无删减；`evidence/oldsave-brace-r71brace115-20261228-114506.txt` + 目录；旧档 BRACE 指纹门控保持：old `fingerprint=1` 迁移 7 张、new `fingerprint=0` 保留 1 张 BRACE）。
+- **wave12**（饥约）：`r71w12c` → **43/43 PASS**；`evidence/wave12-r71w12c-3.3.115/`；goldasc（asc3+契约1）TeaMaster tear 67 / watch +33。
+
+### 7.4 未闭环/并行
+- **V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量**：由 agent-54 独立跑（私有 env，已冻结 3.3.115 dll `a82b1a7d…`；`--jmc-guide-row 3`）；本文件 §7.5 待其回填。
+- e2e / 旧档 / FTUE / RC 打包由 lead 另行安排；**未 push/tag/Release**。
+- 残余：`ApplyMaxHpLoss` 若在 `SetMaxHpInternal/SetCurrentHpInternal` 已部分生效后异常，现由函数内 catch 恢复 max/current 再抛（`t:failmaxhpafter` + `maxhpafter` V2 已覆盖）；若恢复本身失败会记录 `night stall maxhp restore fail …` 并继续抛异常（调用方仍回滚奖励/恢复选项；极端情况下 max 可能未完全恢复——已最尽力，标注残余）。
+- 月近 99% 停手保存证据（本轮证据均已落盘于 `/home/firefly/zhiji-testenv-gpu/evidence/` 与 main 提交）。
+
+### 7.5 V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量（agent-54，待其独立跑后回填）
+
+- 状态：**进行中/待回填**。agent-54 已冻结 `/home/firefly/zhiji-qa-115-final`（dll 校验 `a82b1a7d…`），WIP 预验证反馈的 `:fail:cards2` 回滚日志 `removed=1/1` 已按实际修正 V2（`c54f9fd`）；其 V3 计划含：1080p guide `--second-run`/restart、Jmc `--jmc-guide-row 3`（第 4 行「首局提示」）、16:10 guide/jmc/ns、nsfail 全注入（含 `t:failmaxhpafter`）、nsold 六案真实 Save & Quit→Continue、夜宵摊三分支结果页实际数值、非吱咿 0 触发。
+- 回填字段：V3 报告路径/通过数、16:10 结论、Jmc 实际行序（若与预期异序按 lead 指示记录）、oldsave 六案结果、失败注入结果、0 Exception。
+- 说明：lead 已明确 V3/16:10/失败注入/oldsave 全量由 agent-54 提交；e2e/旧档/FTUE/RC 由 lead 另派并行会话。
 
 ## 8. 已知限制 / 残余 / 后续
 
