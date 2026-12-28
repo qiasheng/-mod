@@ -137,8 +137,8 @@
   - **O-80 19 PASS / 0 FAIL**：old `CARD.BRACE→ZHIJI_BRACE`×1（`done cards=7 bags=1`、`oldBrace=0`）；new `kept CARD.BRACE as vanilla`×1（`done cards=0 bags=1`、`oldBrace=1 nonZhiji=1`）；与 agent-47 GPU regress-brace 20/20 独立一致。
   - **NightStall A/B/C 43 PASS / 0 FAIL**：A flags=65 → act1 `force=True` → 夜宵摊 → 只喝汤（heal 17 capped、+20 金）→ `raw=577`（旧位 seen/late 保留+512）→ Save&Quit→Continue 后 `raw=577 nightstall=True`；B `--no-flags` → 完成后 `raw=512`；C flags=65 act2 → `force=False`、回 act1 `nightEligible=True force=True`（act2 不触发、回 act1 可触发）。
   - **限制（已记录）**：NightStall 为官方 A/B/C 裁剪，D/E/F（失控之心/红神之心/RedHeartDone）未纳入本轮（V2 `nightstall-r72n9` 已覆盖 D/E/F）；A 初始日志被同会话 reload 覆盖（保 report 断言+reload 日志）；oldsave-regress 用仅超时放宽 900s 的冻结副本；O-80 合成样本、未自然新局；未重跑 V2（3.3.115 新内容由 V1/V2/agent-54 覆盖）。
-  - **16c 旧档全量已闭**；**V3/16:10/非吱咿/失败注入/oldsave 全量已闭（§7.6，agent-54，PASS）**；剩余 FTUE 3.3.115（qa-runner 低负载补跑；控制面记未过/须补跑，通过或 lead 明确替代验收前不得 FINAL-READY）与 RC/16d（release-packager/lead）。
-- e2e / 旧档已闭；FTUE 3.3.115（qa-runner 补跑；未过/须补跑）与 RC 打包/16d 由 lead/release-packager 另行安排；**未 push/tag/Release**。
+  - **16c 旧档全量已闭**；**V3/16:10/非吱咿/失败注入/oldsave 全量已闭（§7.6，agent-54，PASS）**；**FTUE 3.3.115 v2 已 PASS（lead 2026-12-28 明确接受，带证据缺口/既有已知限制；§7.7）**；**16d CLOSED、3.3.115 FINAL-READY（本地，不发布）**；RC 由 release-packager 同步。
+- e2e / 旧档 / V3 已闭；**FTUE v2 PASS（lead 接受，带限制；§7.7）→ 16d CLOSED、3.3.115 FINAL-READY（本地，不发布）**；RC/安装包定稿由 release-packager/lead 同步；**未 push/tag/Release**。
 - 残余：`ApplyMaxHpLoss` 若在 `SetMaxHpInternal/SetCurrentHpInternal` 已部分生效后异常，现由函数内 catch 恢复 max/current 再抛（`t:failmaxhpafter` + `maxhpafter` V2 已覆盖）；若恢复本身失败会记录 `night stall maxhp restore fail …` 并继续抛异常（调用方仍回滚奖励/恢复选项；极端情况下 max 可能未完全恢复——已最尽力，标注残余）。
 - 月近 99% 停手保存证据（本轮证据均已落盘于 `/home/firefly/zhiji-testenv-gpu/evidence/` 与 main 提交）。
 
@@ -169,8 +169,18 @@
 - **0 Exception**：所有最终会话 `exception / patch_fail / zhiji_fail / cant_add_child / already_has_parent / ncard_already_freed / duplicate_card` 均 0（`invalid_task_id`/`error_line` 仅为引擎启动/读档噪声，与 3.3.111–114 基线一致）。
 - 未在本轮重跑：V2 全量（由 agent-51 `guide-r71g10` 145/145、`nightstall-r72n9` 485/485、regress 204/204、brace 20/20、wave12 43/43 覆盖）；全有 4 遗物→75 金由 V2 `gold` 覆盖。
 - 说明：V3 独立跑期间发现并即时反馈给 lead/agent-51 的 WIP 问题（toast① 在开场动画期耗尽 4.5s、Jmc 行序/显示名、`:fail:cards2` 回滚期望 1/2 vs 实际 1/1）均已修复并复验；本轮最终以 main `a82b1a7d…` 复跑通过。
-- **未跑/遗留**：FTUE 首次教程流程未完成（由 FTUE/并行会话另报，非本 V3 范围）；V3 未重跑 V2 全量（见上，agent-51 已跑）；全有 4 遗物→75 金 V3 未跑（V2 `gold` 覆盖）；安装冒烟/RC 打包由 release-packager/lead 另行；本轮未 commit 工具/报告之外的文件，不改 src/版本/art，不 push/tag/Release。
+- **未跑/遗留**：FTUE 由 qa-runner v2 补跑并 PASS（lead 接受，带限制；§7.7/R61-09）；V3 未重跑 V2 全量（见上，agent-51 已跑）；全有 4 遗物→75 金 V3 未跑（V2 `gold` 覆盖）；安装冒烟/RC 打包由 release-packager/lead 另行；本轮未 commit 工具/报告之外的文件，不改 src/版本/art，不 push/tag/Release。
 - 本轮 V3 证据索引：1080p guide `a54-final-guide-3.3.115-1080p-v4`(48/48)、`-v3`(46/48，2 项已修脚本断言)、`-v2`(主流程 PASS，second-run 旧路径)、`a54-final-secondrun-3.3.115-1080p`(探针)；1080p jmc `a54-final-jmc-3.3.115-1080p`(21/21)；1080p ns `a54-final-ns-3.3.115-1080p-v2`(60/60)；1080p nsfail `a54-final-nsfail-3.3.115-1080p-v2`(35/35)；restart `a54-final-restart-3.3.115-1080p`(13/13)；nsold `a54-final-nsold-{act1,act2,hasheart}-3.3.115-1080p` 与 `…-{noflags,hasredheart,reddone}-3.3.115-1080p-v2`；16:10 guide `a54-final-guide-3.3.115-1610p`(35/35)、jmc `a54-final-jmc-3.3.115-1610p`(21/21)、ns `a54-final-ns-3.3.115-1610p-v2`(60/60)；非吱咿 `a54-final-nonzhiji-3.3.115-1080p`(26/26)；WIP 预验证 `a54-wip*`。
+
+### 7.7 最终 FTUE / 首局第一课（并行 qa-runner v2；lead 接受）
+- **证据**：`/home/firefly/zhiji-qa-runner/evidence-3.3.115-ftue-v2/`（`README.md` + 截图 `g115v2-*.png` + `logs/`）；qa-runner `QA报告-20261226.md` **§16**；run `qa-115-ftue-v2`（唯一会话，已 stop）；`mod-ready` 副本（`enable_ftues=True`、`ftue=[]`、无角色数据/run/`zhiji_prefs.json`）、Seed `0JS1WAZ1079N`、Asc 0、1080p zhs、真实鼠标；dll `a82b1a7d…`；开始 HEAD `02ae380`、收尾 `1044cda`（均 docs-only，dll/版本未变）。
+- **首局流程 PASS**：新档主菜单→单人→标准→吱咿→进阶 FTUE→Embark→“不了”→地图→首战小啃兽 44/44→手牌 5 张→真实鼠标拖【驱力】（敌 42/44、饥饿 1/100）→`t:endcombat`→奖励 14 金+能量药水+卡牌→返回地图；未黑屏/未超时；首局 0 `Exception`。
+- **P0 五条 toast（各 1 次）**：初始 `on=True mask=0 bits=00000`；最终 `on=True mask=31 bits=11111 queue=0`，prefs `guide=31, guideOn=true`。① `bit=1 trigger=turn1` 自然（首战可操作 T1）；② `bit=2 trigger=hunger>0` 自然（真实鼠标出【驱力】后首次饥饿）；③ `bit=4 trigger=hunger>=50`（调试 `hunger:50`）；④ `bit=8 trigger=evolve`（调试 `evolve`）；⑤ `bit=16 trigger=reward-screen` 自然到达（奖励屏；首战用 `t:endcombat` 推进）。①④⑤ 长文案单行完整显示于 `pos=0,324 size=1920x64`，无缺字/裁切/溢出，不遮挡 HUD/手牌/按钮。
+- **不重复**：地图 `保存并退出`→主菜单 `继续游戏`（日志 `Continuing Standard run with character: CHARACTER.ZHIJI`）→ `guide fired` 5→5（0 新增）、无新 toast、`t:guide mask=31`。
+- **Jmc 第 4 项**：行序 变身演出/角色动态/饥约/**首局提示**（`g115v2-23-modsettings-scrolled.png`）；`zhiji_guide_on=开`；下拉可打开但仅露 1.5 行、未成功选「关」（既有 O-82；agent-54 V3 jmc 21/21 覆盖切换）。
+- **证据缺口 → 覆盖映射（lead 明确接受，带限制）**：②③无 toast 显示帧 → V3 `G1080-seq1/2/3` + 16:10 guide 35/35 覆盖；Jmc 关选项 1.5 行 = 既有 **O-82**（V3 jmc 21/21 覆盖）；进程级重启未做（唯一会话约束）→ V3 restart 13/13 覆盖；P0 五条未逐条做显示窗口内点击 → e2e #1 可见期间真实鼠标拖牌 `PLAYED PULSE_AID` 成功 + 共享 toast `t:viletoast` 显示期间点击“跳过”成功（`g115v2-27-vile-toast-click.png`）+ 代码 `_toastLabel.MouseFilter=Ignore` 覆盖。
+- **附带观察（既有、非 3.3.115 回归；lead 已核对）**：Save&Quit→Continue 落于 FinishedCombat 奖励屏而非地图 = 既有保存边界（`纯鼠标短局-E2E` 新发现2 / `实现参数.md` §274.1）；奖励屏/暂停/设置背景显示铁甲战士立绘 = 既有非战斗房间隐藏玩家立绘显示原版铁甲（`实现参数.md` §57）。
+- **结论**：**FTUE v2 PASS（lead 2026-12-28 明确接受作为 16d 的 FTUE 通过，带上述证据缺口/既有已知限制）**；**16d CLOSED、3.3.115 FINAL-READY（本地，不发布）**；未 push/tag/Release。
 
 ## 8. 已知限制 / 残余 / 后续
 
