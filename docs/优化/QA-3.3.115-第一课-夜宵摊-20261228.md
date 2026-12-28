@@ -117,13 +117,24 @@
 - **regress-brace**：`r71brace115` → **20/20 PASS**（19 项 PASS + 汇总 PASS；与 3.3.114 `r71brace-3.3.114.txt` 的 19 项检查逐项同名、无删减；`evidence/oldsave-brace-r71brace115-20261228-114506.txt` + 目录；旧档 BRACE 指纹门控保持：old `fingerprint=1` 迁移 7 张、new `fingerprint=0` 保留 1 张 BRACE）。
 - **wave12**（饥约）：`r71w12c` → **43/43 PASS**；`evidence/wave12-r71w12c-3.3.115/`；goldasc（asc3+契约1）TeaMaster tear 67 / watch +33。
 
-### 7.4 未闭环/并行
-- **V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量**：由 agent-54 独立跑（私有 env，已冻结 3.3.115 dll `a82b1a7d…`；`--jmc-guide-row 3`）；本文件 §7.5 待其回填。
+### 7.4 并行 e2e（已入主树）
+- **报告**：`/home/firefly/zhiji-e2e/REPORT-3.3.115-20261228.md` → **34/34 CHECK PASS、0 Exception、无回归**；冻结快照 `/home/firefly/zhiji-e2e/zhiji-snapshot-3.3.115-final-20261228-1140`（11:39:43；HEAD `bdd432c`；dll `a82b1a7d…` 826,368 B；manifest 3.3.115）；证据目录 `/home/firefly/zhiji-e2e/evidence/e2e-20261228-1140/`（`guide-evidence.txt`、`checks.json` 34 项、`report.md`、`game.log` 等）。
+- **P0 第一课纯鼠标实测**：新 profile（GuideOn 默认开、mask=0）真实触发 3 条一次性 toast（均 y=324、size 1920x64、自动隐藏、无残留）：
+  - **#1 turn1**：shown 11:45:15.373 → hidden 11:45:28.873（主机高负载下约 13.5s，正常 4.5s+轮询延迟）；期间 11:45:27 真实鼠标 `DRAG play1 middle->enemy` → `PLAYED … PULSE_AID` 成功（**toast 可见时拖牌成功、不吞点击**）；
+  - **#2 hunger>0**：shown 11:47:49.500 → hidden 11:47:55.429；无点击阻断；
+  - **#5 reward-screen**：shown 11:54:26.791 → hidden 11:54:32.595；随后奖励页鼠标选牌 `CARD.NOURISH`、金币 +12 成功。
+  - 掩码按 1→3→19 持久化（bits=1/2/16），本 profile 不重复；Jmc `settings push jmc guide label=开 ok=True`、`guideKey=吱咿 Zhiji.zhiji_guide_on guideOptions=开/关`。
+  - **#3（饥饿≥50）/ #4（首次 Evolve）短局未到达，未作结论**——分别由 V2 `guide-r71g10`（③）、`t:evolve`/V2 与 V3 覆盖；**P1 夜宵摊 Act1 短路径未触发**（无 nightstall 日志；由 V2 `nightstall-r72n9` 与 V3 覆盖）。
+- **其他**：默认饥约 0（contract snapshot level=0 label=关）；`Can't add child`/`already has a parent`/`Exception`/`patch fail` 均 0（`Invalid Task ID`=2 已知启动预载+Save/Quit）；与 3.3.114 逐项一致无回归。
+
+### 7.5 未闭环/并行
+- **V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量**：由 agent-54 独立跑（私有 env，已冻结 3.3.115 dll `a82b1a7d…`；`--jmc-guide-row 3`）；本文件 §7.6 待其回填。
+- **并行 e2e**：已入主树（§7.4 / 审计 R61-06）——**34/34 PASS**；**最终旧档** oldsave-qa 进行中；**RC/安装冒烟/门禁清单** release-packager 同步中（11:51 旧快照待其更新）。
 - e2e / 旧档 / FTUE / RC 打包由 lead 另行安排；**未 push/tag/Release**。
 - 残余：`ApplyMaxHpLoss` 若在 `SetMaxHpInternal/SetCurrentHpInternal` 已部分生效后异常，现由函数内 catch 恢复 max/current 再抛（`t:failmaxhpafter` + `maxhpafter` V2 已覆盖）；若恢复本身失败会记录 `night stall maxhp restore fail …` 并继续抛异常（调用方仍回滚奖励/恢复选项；极端情况下 max 可能未完全恢复——已最尽力，标注残余）。
 - 月近 99% 停手保存证据（本轮证据均已落盘于 `/home/firefly/zhiji-testenv-gpu/evidence/` 与 main 提交）。
 
-### 7.5 V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量（agent-54，待其独立跑后回填）
+### 7.6 V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量（agent-54，待其独立跑后回填）
 
 - 状态：**进行中/待回填**。agent-54 已冻结 `/home/firefly/zhiji-qa-115-final`（dll 校验 `a82b1a7d…`），WIP 预验证反馈的 `:fail:cards2` 回滚日志 `removed=1/1` 已按实际修正 V2（`c54f9fd`）；其 V3 计划含：1080p guide `--second-run`/restart、Jmc `--jmc-guide-row 3`（第 4 行「首局提示」）、16:10 guide/jmc/ns、nsfail 全注入（含 `t:failmaxhpafter`）、nsold 六案真实 Save & Quit→Continue、夜宵摊三分支结果页实际数值、非吱咿 0 触发。
 - 回填字段：V3 报告路径/通过数、16:10 结论、Jmc 实际行序（若与预期异序按 lead 指示记录）、oldsave 六案结果、失败注入结果、0 Exception。
