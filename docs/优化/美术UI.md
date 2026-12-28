@@ -1530,3 +1530,9 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - **本 worker 未改任何美术资源、动画或 UI 文件**：`pkg/zhiji/art` 仍 324 顶层文件；`transform*`/开大动画未触碰；未运行美术生成脚本；未改 `Visuals.cs`/`CharPatches.cs`/`Art.cs`/卡面/立绘/字体/布局/药水 UI。
 - 本轮只改 `tools/oldsave.py`（`--potion-slots`）、新增 `tools/v2-wave12.sh`、`tools/v2.sh`（regress `settings` 断言补 `contractKey/contractInstalled`，用于固定门禁观测设置桥而非玩家可见 UI）与文档；无玩家可见 UI/数值变化。离线验证证据 `r70-tools-3.3.114/tools-offline.txt`；容器 V2 待 12-28 08:00 额度重置后跑（见审计 §1.65/交接 §70）。
+
+## 62. 2026-12-28（Ralph 71，第 58 轮，3.3.114 发布门禁收口）：无美术/动画/UI 改动（仅验证）
+
+- **本 worker 未改任何美术资源或动画**：art 顶层 324 文件；`transform`+`transform_back` 434 文件、树 hash `b4b09e870af2ca7e479e020fe94872576e6c1249f6643f421b2f19cf3444c3f4`（mtime 2026-10-27 11:39）未触碰；未入 git；开大动画禁改保持。
+- 3.3.114 只验证：V1（ART files=324/cards=106、RELICART 31、POTION 6）、固定 regress 204、O-80 brace 两样本、wave12；均无 UI/美术/动画改动。
+- 3.3.113 的 P1 非吱咿门控/3.3.112 HUD/第三开关/3.3.108 24 美术覆盖保留；不重拍 V3（3.3.114 无 UI/美术改动）。
