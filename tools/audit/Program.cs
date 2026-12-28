@@ -400,6 +400,12 @@ class Program
         // ---- 饥约 0–5 级（3.3.109）：常量/纯函数/存档字段/hooks/Events 调用点 ----
         ContractAudit(errors);
 
+        // ---- 「第一课」新手提示（3.3.115，P0）：5 条 Loc/兜底/掩码/prefs 默认/Jmc 第 4 项 ----
+        GuideAudit(errors);
+
+        // ---- 「夜宵摊」（3.3.115，P1）：11 条 events Loc/events=170/门控/旗标 1<<9/13 宿主让位/金缩放/4 牌 4 遗物 ----
+        NightStallAudit(errors);
+
         // ---- 旧档迁移规则（3.3.114，O-80）：BRACE 仅在旧铁甲基础牌指纹存在时迁移 ----
         LegacyAudit(errors);
 
@@ -539,7 +545,7 @@ class Program
                 && g2 == g0 && g3 == "45/90/56/75/18/22/37" && g6 == g3 && g7 == g3 && g10 == g3
                 && d0 == "210/105/35/0" && d3 == "157/78/26/0" && d7 == d3
                 && poverty == "F/F/T/T/T/T" && noInject == "F/F/F/F/T/T"
-                && ofNull == 0 && goldSites == 11 && helperCalls == 11 && literal == 0;
+                && ofNull == 0 && goldSites == 13 && helperCalls == 13 && literal == 0;
             Console.WriteLine($"ASC poverty={Zhiji.AscScale.PovertyLevel} scarcity={Zhiji.AscScale.ScarcityLevel} mult={Zhiji.AscScale.PovertyMult} "
                 + $"g0=[{g0}] g3=[{g3}] g7=[{g7}] d0=[{d0}] d3=[{d3}] gates={poverty} noInject={noInject} ofNull={ofNull} "
                 + $"goldSites={goldSites} helperCalls={helperCalls} literal={literal} ok={ok}");
@@ -641,7 +647,7 @@ class Program
                 && g1 == "45/90/56/75/18/22/37" && g3 == "33/67/42/56/13/16/27"
                 && g0 == "60/120/75/100/25/30/50" && g00 == "45/90/56/75/18/22/37"
                 && d1 == "157/78/26/0" && d3 == "117/58/19/0" && d0 == "210/105/35/0" && d30 == "157/78/26/0"
-                && fields && hooks && consts && labels && settingsOk && hudOk && ascLeft == 0 && callsTotal == 11;
+                && fields && hooks && consts && labels && settingsOk && hudOk && ascLeft == 0 && callsTotal == 13;
             Console.WriteLine("CONTRACT names=[" + names + "] flags=" + flags + " enemy100=[" + enemy + "] e252=" + e252 + " e7=" + e7
                 + " selfK=[" + selfK + "] red=[" + red + "] gifts=" + gifts + " conv=" + conv + " bloodRite=" + cost + " revertHeal=" + heal
                 + " potions=" + pots + " g1=[" + g1 + "] g3=[" + g3 + "] d1=[" + d1 + "] d3=[" + d3 + "]"
@@ -650,6 +656,136 @@ class Program
             if (!ok) errors.Add("contract-audit");
         }
         catch (Exception e) { Console.WriteLine("CONTRACT fail " + e.GetBaseException().Message); errors.Add("contract-audit-fail"); }
+    }
+
+    // 3.3.115（P0）：「第一课」新手提示静态审计（V1）——5 条 Loc 与兜底逐字一致、掩码位 1/2/4/8/16
+    // （并集 0x1F）、ZhijiPrefs guide/guideOn 字段与默认（旧 prefs 缺键=开/0）、Jmc 第 4 项（保留第 3 项饥约）、
+    // 文案事实口径（① 基础牌仍计防守；③ ≥75/无通用变身停止；④ 【收获】除外）。
+    static void GuideAudit(List<string> errors)
+    {
+        try
+        {
+            var keys = Zhiji.ZhijiGuide.Keys;
+            var bits = Zhiji.ZhijiGuide.Bits;
+            var fb = Zhiji.ZhijiGuide.Fallback;
+            string bitsStr = string.Join("/", bits);
+            int locOk = 0;
+            string texts = "";
+            var loc = Build("guide");
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string v;
+                if (loc != null && loc.TryGetValue(keys[i], out v) && !string.IsNullOrEmpty(v))
+                {
+                    locOk++;
+                    texts += (v == fb[i]) ? "1" : "0";
+                }
+                else texts += "-";
+            }
+            bool masks = bits.Length == 5 && bitsStr == "1/2/4/8/16"
+                && (bits[0] | bits[1] | bits[2] | bits[3] | bits[4]) == 0x1F && Zhiji.ZhijiGuide.MaxMask == 0x1F;
+            bool prefsFields = typeof(Zhiji.ZhijiPrefs).GetField("GuideOn") != null && typeof(Zhiji.ZhijiPrefs).GetField("GuideMask") != null;
+            bool defaults = Zhiji.ZhijiPrefs.GuideOn && Zhiji.ZhijiPrefs.GuideMask == 0;
+            bool jmc4 = Zhiji.ZhijiSettingsBridge.GuideOptions.Length == 2
+                && string.Join("/", Zhiji.ZhijiSettingsBridge.GuideOptions) == "开/关"
+                && Zhiji.ZhijiSettingsBridge.GuideDisplayName == "首局提示"
+                && Zhiji.ZhijiSettingsBridge.GuideLabelOf(true) == "开" && Zhiji.ZhijiSettingsBridge.GuideLabelOf(false) == "关"
+                && Zhiji.ZhijiSettingsBridge.GuideOnFromLabel("关") == false && Zhiji.ZhijiSettingsBridge.GuideOnFromLabel("开") == true
+                && Zhiji.ZhijiSettingsBridge.ContractStorageKey == "zhiji_contract_level";
+            // 3.3.115 复核：逐字语义断言（防“寿衣豁免两段”的误读；① 基础牌仍计防守无空放奖励；④ 【收获】除外）。
+            string F0 = "拖到空白/自己=空放：基础牌仍计防守，但没有空放额外奖励";
+            string F1 = "4 点搏动=1 点饥饿；饥饿满 100 获得【童年的终结】，打出后变身红神";
+            string F2 = "饥饿>0 时每回合开始按最大生命比例自伤（红神/寿衣/回落中免此项）；幼年≥75 仍 +2 搏动、-3 生命";
+            string F3 = "红神牌（【收获】除外）每张 +15 收割；收割满 100 自动获得【收获】";
+            string F4 = "奖励/选牌时悬停卡牌与关键词可看机制说明";
+            bool facts = fb[0] == F0 && fb[1] == F1 && fb[2] == F2 && fb[3] == F3 && fb[4] == F4
+                && F2.Contains("免此项") && F2.Contains("仍 +2 搏动") && !F2.Contains("不自伤");
+            bool ok = keys.Length == 5 && locOk == 5 && texts == "11111" && masks && prefsFields && defaults && jmc4 && facts;
+            Console.WriteLine("GUIDE keys=" + locOk + "/" + keys.Length + " fallback=" + texts + " bits=" + bitsStr + " masks=" + masks
+                + " prefs=" + prefsFields + " defaults=" + defaults + " jmc4=" + jmc4 + " facts=" + facts + " ok=" + ok);
+            if (!ok) errors.Add("guide-audit");
+        }
+        catch (Exception e) { Console.WriteLine("GUIDE fail " + e.GetBaseException().Message); errors.Add("guide-audit-fail"); }
+    }
+
+    // 3.3.115（P1）：「夜宵摊」静态审计（V1）——events 表 170 键、11 条 NIGHT_STALL Loc、3 选项/标题、
+    // Eligible 纯函数 7 例矩阵、NightStallDone=1<<9（旧 0..8 位不动）、13 个 mod 专属宿主让位、
+    // 4 牌 4 遗物 2 张不同、金走 EventGold/饥约缩放（75→56→42、20→15→11）、无新美术。
+    static void NightStallAudit(List<string> errors)
+    {
+        try
+        {
+            var evLoc = Build("events");
+            string[] keys = {
+                "NIGHT_STALL.title", "NIGHT_STALL.pages.INITIAL.description",
+                "NIGHT_STALL.options.SPICY.title", "NIGHT_STALL.options.SPICY.description",
+                "NIGHT_STALL.options.CREDIT.title", "NIGHT_STALL.options.CREDIT.description",
+                "NIGHT_STALL.options.SOUP.title", "NIGHT_STALL.options.SOUP.description",
+                "NIGHT_STALL.pages.SPICY.description", "NIGHT_STALL.pages.CREDIT.description", "NIGHT_STALL.pages.SOUP.description"
+            };
+            int keyOk = 0;
+            foreach (var k in keys) { string v; if (evLoc != null && evLoc.TryGetValue(k, out v) && !string.IsNullOrEmpty(v)) keyOk++; }
+            string titles = "";
+            foreach (var k in new[] { "NIGHT_STALL.options.SPICY.title", "NIGHT_STALL.options.CREDIT.title", "NIGHT_STALL.options.SOUP.title" })
+            { string v; if (evLoc != null && evLoc.TryGetValue(k, out v)) titles += (titles.Length > 0 ? "/" : "") + v; }
+            int eventsCount = evLoc != null ? evLoc.Count : 0;
+            // EventOption 构造在无游戏运行时（审计进程）会解析 EVENT.ROUND_TEA_PARTY 而失败；
+            // 选项数改为源码计数（3 个 new EventOption(ev, ...)），实机由 t:nightstall options=3 断言。
+            string evSrc = "";
+            try { evSrc = File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "src", "Events.cs")); } catch { }
+            int nsAt = evSrc.IndexOf("public static class NightStallEvent", StringComparison.Ordinal);
+            int optCount = nsAt >= 0 ? Regex.Matches(evSrc.Substring(nsAt), @"new EventOption\(ev,").Count : -1;
+            bool buildOptions = typeof(Zhiji.NightStallEvent).GetMethod("BuildOptions") != null;
+            bool gate = Zhiji.NightStallEvent.Eligible(1, false, false, false, false)
+                && !Zhiji.NightStallEvent.Eligible(0, false, false, false, false)
+                && !Zhiji.NightStallEvent.Eligible(2, false, false, false, false)
+                && !Zhiji.NightStallEvent.Eligible(1, true, false, false, false)
+                && !Zhiji.NightStallEvent.Eligible(1, false, true, false, false)
+                && !Zhiji.NightStallEvent.Eligible(1, false, false, true, false)
+                && !Zhiji.NightStallEvent.Eligible(1, false, false, false, true);
+            int flag = Zhiji.ZhijiRun.NightStallDone;
+            bool flags = flag == (1 << 9)
+                && Zhiji.ZhijiRun.HatchSeen == 1 && Zhiji.ZhijiRun.RedHeartDone == 2 && Zhiji.ZhijiRun.VassalGrown == 4
+                && Zhiji.ZhijiRun.DinerSeen == 8 && Zhiji.ZhijiRun.RedFeastDone == 16 && Zhiji.ZhijiRun.HatchRefused == 32
+                && Zhiji.ZhijiRun.HatchLateDone == 64 && Zhiji.ZhijiRun.HatchLateSigned == 128 && Zhiji.ZhijiRun.RedHeartAccepted == 256;
+            var hsField = typeof(Zhiji.ZhijiPatcher).GetField("_nightStallExcludedHosts", BindingFlags.NonPublic | BindingFlags.Static);
+            var hs = hsField != null ? hsField.GetValue(null) as string[] : null;
+            bool hosts = hs != null && hs.Length == 13
+                && new HashSet<string>(hs).Count == 13
+                && hs[0] == "MegaCrit.Sts2.Core.Models.Events.WoodCarvings"
+                && System.Array.IndexOf(hs, "MegaCrit.Sts2.Core.Models.Events.Reflections") >= 0
+                && System.Array.IndexOf(hs, "MegaCrit.Sts2.Core.Models.Events.DenseVegetation") >= 0
+                && System.Array.IndexOf(hs, "MegaCrit.Sts2.Core.Models.Events.SunkenTreasury") >= 0;
+            string[] cards = Zhiji.NightStallEvent.SpicyCardIds;
+            string[] relics = Zhiji.NightStallEvent.CreditRelicIds;
+            bool pool = cards.Length == 4 && string.Join(",", cards) == "SLIT_THROAT,VILE_BRAND,DODGE_WHIRL,GLEAN"
+                && relics.Length == 4 && string.Join(",", relics) == "OLD_SCYTHE,AFTERIMAGE_CHIME,VILE_PURSE,BLOOD_NAIL"
+                && Zhiji.NightStallEvent.SpicyCardCount == 2
+                && typeof(Zhiji.SlitThroat) != null && typeof(Zhiji.VileBrand) != null && typeof(Zhiji.DodgeWhirl) != null && typeof(Zhiji.Glean) != null
+                && typeof(Zhiji.OldScythe) != null && typeof(Zhiji.AfterimageChime) != null && typeof(Zhiji.VilePurse) != null && typeof(Zhiji.BloodNail) != null;
+            string gold = Zhiji.AscScale.EventGold(0, 0, 75) + "/" + Zhiji.AscScale.EventGold(3, 0, 75) + "/" + Zhiji.AscScale.EventGold(3, 1, 75)
+                + "/" + Zhiji.AscScale.EventGold(0, 0, 20) + "/" + Zhiji.AscScale.EventGold(3, 0, 20) + "/" + Zhiji.AscScale.EventGold(3, 1, 20);
+            bool consts = Zhiji.NightStallEvent.SpicyMaxHpPercent == 8 && Zhiji.NightStallEvent.CreditMaxHpPercent == 10
+                && Zhiji.NightStallEvent.SoupHealPercent == 12 && Zhiji.NightStallEvent.CreditGold == 75 && Zhiji.NightStallEvent.SoupGold == 20
+                && Zhiji.NightStallEvent.MaxHpLossFloor == 1;
+            // 3.3.115 复核：结果页静态兜底写清规则（不再只有风味）；动态键常量存在且互异；失败注入测试台字段存在。
+            string pages = "";
+            foreach (var pk in new[] { "NIGHT_STALL.pages.SPICY.description", "NIGHT_STALL.pages.CREDIT.description", "NIGHT_STALL.pages.SOUP.description" })
+            { string pv; if (evLoc != null && evLoc.TryGetValue(pk, out pv)) pages += pv + "|"; }
+            bool pageFacts = pages.Contains("最大生命按上限 8% 扣除") && pages.Contains("最大生命按上限 10% 扣除") && pages.Contains("回复最大生命 12%")
+                && pages.Contains("获得 2 张不同的牌") && pages.Contains("随机 1 件") && pages.Contains("获得 20 金币");
+            bool dyn = Zhiji.NightStallEvent.DynSpicyKey == "NIGHT_STALL.PAGES.SPICY.RESULT"
+                && Zhiji.NightStallEvent.DynCreditKey == "NIGHT_STALL.PAGES.CREDIT.RESULT"
+                && Zhiji.NightStallEvent.DynSoupKey == "NIGHT_STALL.PAGES.SOUP.RESULT";
+            bool failHooks = typeof(Zhiji.NightStallEvent).GetField("DebugFailCardStep") != null && typeof(Zhiji.NightStallEvent).GetField("DebugFailHeal") != null;
+            bool ok = keyOk == 11 && eventsCount == 170 && titles == "加辣/赊账/只喝汤" && optCount == 3 && buildOptions && gate && flags && hosts && pool
+                && gold == "75/56/42/20/15/11" && consts && pageFacts && dyn && failHooks;
+            Console.WriteLine("NIGHTSTALL keys=" + keyOk + "/" + keys.Length + " events=" + eventsCount + " options=" + optCount
+                + " titles=" + titles + " gate=" + gate + " flag=" + flag + " flags=" + flags + " hosts=" + (hs != null ? hs.Length : -1)
+                + " pool=" + pool + " gold=" + gold + " consts=" + consts + " pages=" + pageFacts + " dyn=" + dyn + " failHooks=" + failHooks + " ok=" + ok);
+            if (!ok) errors.Add("nightstall-audit");
+        }
+        catch (Exception e) { Console.WriteLine("NIGHTSTALL fail " + e.GetBaseException().Message); errors.Add("nightstall-audit-fail"); }
     }
 
     // 3.3.114（O-80）：旧档 CARD.BRACE 选择器纯函数校验。

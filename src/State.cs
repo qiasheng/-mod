@@ -36,6 +36,11 @@ namespace Zhiji
         // 1 级默认开放；通关 N 级解锁 N+1（RunManager.OnEnded postfix）。旧 prefs 缺键按 0 / 1。
         public static int ContractLevel = 0;     // 上次选择 0..min(5, ContractUnlocked)
         public static int ContractUnlocked = 1;  // 已解锁最高等级 1..5
+        // 3.3.115（并行内容提案 P0）：「第一课」新手提示（profile 级一次性引导，5 条）。
+        // guide 掩码位：1=首战 T1、2=首次空放/首次饥饿、4=饥饿≥50、8=首次 Evolve、16=首次奖励屏。
+        // 旧 prefs 缺键默认 GuideOn=true、GuideMask=0（仍会首次触发）；关闭/AutoSlay 时不消耗位。
+        public static bool GuideOn = true;
+        public static int GuideMask = 0;
         static bool _loaded;
 
         // 3.3.110（QA a53w10）：从多余字段/空白/负号中读取有符号整数；旧实现只攒 '0'..'9'
@@ -162,8 +167,25 @@ namespace Zhiji
                 if (ContractUnlocked > 5) ContractUnlocked = 5;
                 if (ContractLevel < 0) ContractLevel = 0;
                 if (ContractLevel > ContractUnlocked) ContractLevel = ContractUnlocked;
+                // 3.3.115：新手提示开关/掩码（旧 prefs 缺省 true / 0；损坏/越界钳制，不崩）。
+                int iGO = txt.IndexOf("guideOn");
+                if (iGO >= 0)
+                {
+                    int colonGO = txt.IndexOf(':', iGO);
+                    if (colonGO > 0)
+                    {
+                        string restGO = txt.Substring(colonGO + 1, System.Math.Min(16, txt.Length - colonGO - 1)).TrimStart();
+                        if (restGO.StartsWith("false", StringComparison.OrdinalIgnoreCase)) GuideOn = false;
+                        else if (restGO.StartsWith("true", StringComparison.OrdinalIgnoreCase)) GuideOn = true;
+                    }
+                }
+                int vGM;
+                if (TryReadSignedInt(txt, "\"guide\"", out vGM)) GuideMask = vGM;
+                if (GuideMask < 0) GuideMask = 0;
+                if (GuideMask > 0x1F) GuideMask = 0x1F;
                 ZLog.W("prefs loaded mode=" + AnimMode + " animOn=" + AnimOn + " speed=" + AnimSpeed + " motion=" + MotionMode
-                    + " contract=" + ContractLevel + "/" + ContractUnlocked);
+                    + " contract=" + ContractLevel + "/" + ContractUnlocked
+                    + " guide=" + (GuideOn ? "on" : "off") + " guideMask=" + GuideMask);
             }
             catch (Exception e) { ZLog.W("prefs load fail " + e.Message); }
         }
@@ -174,7 +196,8 @@ namespace Zhiji
             {
                 var gp = Godot.ProjectSettings.GlobalizePath(Path);
                 var json = "{\"animMode\":" + AnimMode + ",\"animOn\":" + (AnimOn ? "true" : "false") + ",\"animSpeed\":" + AnimSpeed + ",\"motionMode\":" + MotionMode
-                    + ",\"contractLevel\":" + ContractLevel + ",\"contractUnlocked\":" + ContractUnlocked + "}";
+                    + ",\"contractLevel\":" + ContractLevel + ",\"contractUnlocked\":" + ContractUnlocked
+                    + ",\"guide\":" + GuideMask + ",\"guideOn\":" + (GuideOn ? "true" : "false") + "}";
                 System.IO.File.WriteAllText(gp, json);
                 ZLog.W("prefs saved " + json);
             }
@@ -203,6 +226,9 @@ namespace Zhiji
         public bool AutoPlayPending; // 大招结束后待回落
         public int LastBleed;    // 上回合敌人流血总量（用于"流血增长给搏动"）
         public bool GotEndCard;  // 本场战斗是否已发放「童年的终结」
+        public bool GuideSawEmptyPlay; // 3.3.115（P0）：本局是否已出现「空放/对自己打出」（CountUse 守卫；仅引导用）
+        public int GuideReadyTurn = -1; // 3.3.115（P0 复核）：本场已确认「玩家可操作」的回合号（能量>0 后置；①②③ 触发门槛）
+        public bool AutoPlayHeld; // 3.3.115 测试台：t:auto:pending 挂起 AutoPlayPending 不被 TryConsumeAutoPlay 消费（仅调试）
         public bool EndCardAllowed = true;
         public bool GoldShroud;
         public int BleedTicks;
@@ -298,6 +324,8 @@ namespace Zhiji
             catch { }
             Pulse = 0;
             Stand = keepStand;
+            // 3.3.115（P0）：首次 Evolve → 引导 ④（真实卡牌与 t:evolve 调试路径都会触发并消耗位，文档注明）。
+            try { ZhijiGuide.OnEvolve(p); } catch { }
         }
     }
 
@@ -577,6 +605,9 @@ namespace Zhiji
         // 遗物缺失”的损坏档才清位重领。仅在成功拿到 UnboundHeart / RedGodHeart 的分支置位。
         public const int HatchLateSigned = 1 << 7;   // 「孵化·余温」成功晚签并发放 UnboundHeart
         public const int RedHeartAccepted = 1 << 8;  // 「红神之心」成功领受并发放 RedGodHeart
+        // 3.3.115（并行内容提案 P1）：第二幕「夜宵摊」已完成（3 选项任一结算成功才置位；失败/退出不置位）。
+        // 注意：提案写 1<<7 已过期（1<<7/1<<8 已用于晚签/红心），这里用下一个空闲位 1<<9。
+        public const int NightStallDone = 1 << 9;    // 「夜宵摊」已完成（3.3.115）
 
         static string KeyOf(int flag) => "runflag_" + flag;
 

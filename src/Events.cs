@@ -192,12 +192,21 @@ namespace Zhiji
         // 3.3.110（B2 测试台）：注入一次 SetMaxHpInternal 抛错，验证红心/寿衣的局部 catch
         // 不会让外层 catch 跳过 Consume/置状态，也不会重复扣最大生命。仅 t:failmaxhp 使用。
         public static bool DebugFailMaxHp;
+        // 3.3.115（P1 复核）：改后异常注入（SetMaxHpInternal 已生效后抛）——验证夜宵摊 ApplyMaxHpLoss 的 max/current 回滚。
+        public static bool DebugFailMaxHpAfter;
 
         public static void InjectMaxHpFail()
         {
             if (!DebugFailMaxHp) return;
             DebugFailMaxHp = false;
             throw new InvalidOperationException("injected maxhp fail");
+        }
+
+        public static void InjectMaxHpFailAfter()
+        {
+            if (!DebugFailMaxHpAfter) return;
+            DebugFailMaxHpAfter = false;
+            throw new InvalidOperationException("injected maxhp after fail");
         }
 
         // 失败路径统一入口：恢复初始页+新鲜选项供重试；若连选项都恢复不了（反射失配/引擎异常），
@@ -1858,6 +1867,413 @@ namespace Zhiji
             }
             catch (Exception e) { ZLog.W("red afterfeast leave fail " + e.Message); }
             Finish(ev, "RED_AFTERFEAST.pages.LEAVE.description");
+            await Task.CompletedTask;
+        }
+    }
+
+    // 3.3.115（并行内容提案 P1）：第二幕「夜宵摊」流派补课事件（第 15 个自建事件类；选项劫持，不是新 EventModel 注册）。
+    // 资格：第二幕 + 未持失控之心/红神之心 + 未完成红神之心（flag 或状态）+ 未做过夜宵摊（ZhijiRun.NightStallDone=1<<9）。
+    // 只对 vanilla 非远古事件强制；13 个 mod 专属宿主（WoodCarvings/DollRoom/TabletOfTruth/…）显式让位，
+    // 不抢 Diner/WoodCarvings 等已有内容（保证性弱于原提案，但旧内容不回归）。强制链 RedFeast→RedHeart→NightStall→Hatch→HatchLate。
+    // 三分支：加辣（-8% 最大生命，4 选 2 张不同牌：割喉/卑贱烙印/回旋/拾穗）；赊账（-10% 最大生命，
+    // 4 件未拥有遗物随机 1；全有→EventGold(75)）；只喝汤（+12% 最大生命 + EventGold(20)）。
+    // 3.3.115 复核修正（事务式）：先发奖（原子，失败回滚已加牌/已发遗物/已加金币）→ 再扣血/治疗（异常则回滚奖励并恢复选项）
+    // → 全部成功后才置 NightStallDone（标志最后）→ 结果页动态注入实际数值（Loc.Inject；失败退回静态规则页）；
+    // 任何失败：恢复初始 3 选项可重试、不置位、不扣血、不重复发奖；1 血不致死（至少留 1）；无新美术（复用 event_red_heart）。
+    public static class NightStallEvent
+    {
+        public const int SpicyMaxHpPercent = 8;
+        public const int CreditMaxHpPercent = 10;
+        public const int SoupHealPercent = 12;
+        public const int CreditGold = 75;
+        public const int SoupGold = 20;
+        public const int SpicyCardCount = 2;
+        public const int MaxHpLossFloor = 1;
+        public const string DynSpicyKey = "NIGHT_STALL.PAGES.SPICY.RESULT";
+        public const string DynCreditKey = "NIGHT_STALL.PAGES.CREDIT.RESULT";
+        public const string DynSoupKey = "NIGHT_STALL.PAGES.SOUP.RESULT";
+
+        public static readonly string[] SpicyCardIds = { "SLIT_THROAT", "VILE_BRAND", "DODGE_WHIRL", "GLEAN" };
+        public static readonly string[] CreditRelicIds = { "OLD_SCYTHE", "AFTERIMAGE_CHIME", "VILE_PURSE", "BLOOD_NAIL" };
+
+        static readonly System.Random _rng = new System.Random();
+        // 测试台（t:nightstall:fail:*）：DebugFailCardStep 0=关 / 1=第一张前失败 / 2=已加第一张后失败；DebugFailHeal=治疗抛错一次。
+        public static int DebugFailCardStep;
+        public static bool DebugFailHeal;
+
+        static LocString L(string key) => new LocString("events", key);
+        public static LocString Title() => L("NIGHT_STALL.title");
+        public static LocString InitialDescription() => L("NIGHT_STALL.pages.INITIAL.description");
+
+        // 纯函数资格：act==1 且未持 UnboundHeart/RedGodHeart 且未完成红神之心（flag 或状态）且未做过夜宵摊。
+        public static bool Eligible(int actIndex, bool hasUnboundHeart, bool hasRedGodHeart, bool redHeartDone, bool nightStallDone)
+            => actIndex == 1 && !hasUnboundHeart && !hasRedGodHeart && !redHeartDone && !nightStallDone;
+
+        public static IReadOnlyList<EventOption> BuildOptions(EventModel ev)
+        {
+            var spicy = new EventOption(ev, EvGuard.Wrap(ev, "NIGHT_STALL.pages.INITIAL.description", "night stall spicy", () => Spicy(ev)), L("NIGHT_STALL.options.SPICY.title"), L("NIGHT_STALL.options.SPICY.description"), "SPICY", System.Array.Empty<IHoverTip>());
+            var credit = new EventOption(ev, EvGuard.Wrap(ev, "NIGHT_STALL.pages.INITIAL.description", "night stall credit", () => Credit(ev)), L("NIGHT_STALL.options.CREDIT.title"), L("NIGHT_STALL.options.CREDIT.description"), "CREDIT", System.Array.Empty<IHoverTip>());
+            var soup = new EventOption(ev, EvGuard.Wrap(ev, "NIGHT_STALL.pages.INITIAL.description", "night stall soup", () => Soup(ev)), L("NIGHT_STALL.options.SOUP.title"), L("NIGHT_STALL.options.SOUP.description"), "SOUP", System.Array.Empty<IHoverTip>());
+            return new List<EventOption> { spicy, credit, soup };
+        }
+
+        static void Finish(EventModel ev, string key) { EvGuard.Finish(ev, key); }
+
+        static string CardName(string id)
+        {
+            switch (id)
+            {
+                case "SLIT_THROAT": return "割喉";
+                case "VILE_BRAND": return "卑贱烙印";
+                case "DODGE_WHIRL": return "回旋";
+                case "GLEAN": return "拾穗";
+            }
+            return id;
+        }
+
+        static string RelicName(string id)
+        {
+            switch (id)
+            {
+                case "OLD_SCYTHE": return "旧镰刀";
+                case "AFTERIMAGE_CHIME": return "残影风铃";
+                case "VILE_PURSE": return "卑贱钱袋";
+                case "BLOOD_NAIL": return "血契之钉";
+            }
+            return id;
+        }
+
+        static int PctCeil(decimal maxHp, int pct) => (int)System.Math.Ceiling(maxHp * pct / 100m);
+
+        // 按当前最大生命 pct% 向上取整扣除（至少留 1 最大生命 / 1 当前生命，不致死）。
+        // 不吞异常（t:failmaxhp 注入的异常会抛出），由调用方回滚奖励并恢复选项。
+        static int ApplyMaxHpLoss(Player pl, int pct)
+        {
+            if (pl == null || pl.Creature == null) throw new InvalidOperationException("night stall: no creature");
+            int maxBefore = (int)pl.Creature.MaxHp;
+            int hpBefore = (int)pl.Creature.CurrentHp;
+            int want = PctCeil(pl.Creature.MaxHp, pct);
+            int newMax = System.Math.Max(MaxHpLossFloor, maxBefore - want);
+            int lost = maxBefore - newMax;
+            EvGuard.InjectMaxHpFail();   // t:failmaxhp：改前异常（调用方回滚奖励）
+            try
+            {
+                if (lost > 0) pl.Creature.SetMaxHpInternal(newMax);
+                if (!pl.Creature.IsDead && (int)pl.Creature.CurrentHp < MaxHpLossFloor) pl.Creature.SetCurrentHpInternal(MaxHpLossFloor);
+                EvGuard.InjectMaxHpFailAfter();   // t:failmaxhpafter：改后异常（本函数回滚 max/current 后再抛）
+                return lost;
+            }
+            catch (Exception e)
+            {
+                // 事务完整性（3.3.115 复核）：若 max/current 已部分改动，先尽力恢复原值再抛给调用方回滚奖励。
+                try
+                {
+                    if ((int)pl.Creature.MaxHp != maxBefore) pl.Creature.SetMaxHpInternal(maxBefore);
+                    if ((int)pl.Creature.CurrentHp != hpBefore) pl.Creature.SetCurrentHpInternal(hpBefore);
+                    ZLog.W("night stall maxhp restore after exception: max=" + (int)pl.Creature.MaxHp + " hp=" + (int)pl.Creature.CurrentHp + " (was " + maxBefore + "/" + hpBefore + ")");
+                }
+                catch (Exception eR) { ZLog.W("night stall maxhp restore fail " + eR.GetBaseException().Message); }
+                ZLog.W("night stall maxhp after-fail: " + e.GetBaseException().Message);
+                throw;
+            }
+        }
+
+        // 原子发牌：随机 2 张不同（4 选 2）→ 逐张加入；任一步失败（含“已加 1 张后”注入/创建失败/验证失败）
+        // 都移除已加实例并返回 null；重试不会重复/多发。
+        static async Task<List<string>> GrantSpicyCards(Player pl, string tag, List<CardModel> added)
+        {
+            added.Clear();
+            try
+            {
+                var rm = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                var rs = rm != null ? rm.DebugOnlyGetState() : null;
+                if (rs == null || pl == null) return null;
+                var protos = new List<CardModel>();
+                foreach (var id in SpicyCardIds)
+                {
+                    CardModel found = null;
+                    foreach (var c in MegaCrit.Sts2.Core.Models.ModelDb.AllCards)
+                    {
+                        if (c == null) continue;
+                        if (string.Equals(c.Id.Entry, id, StringComparison.OrdinalIgnoreCase)) { found = c; break; }
+                    }
+                    if (found != null) protos.Add(found);
+                }
+                if (protos.Count < SpicyCardCount) { ZLog.W(tag + " cards prototype pool too small " + protos.Count); return null; }
+                int i0 = _rng.Next(protos.Count);
+                int i1 = _rng.Next(protos.Count - 1);
+                if (i1 >= i0) i1++;
+                var pick = new List<CardModel> { protos[i0], protos[i1] };
+                var ids = new List<string>();
+                for (int k = 0; k < pick.Count; k++)
+                {
+                    if (DebugFailCardStep == 1 && k == 0)
+                    {
+                        DebugFailCardStep = 0;
+                        ZLog.W(tag + " cards injected fail step=before");
+                        await RollbackCards(pl, added, tag);
+                        return null;
+                    }
+                    if (DebugFailCardStep == 2 && k == 1)
+                    {
+                        DebugFailCardStep = 0;
+                        ZLog.W(tag + " cards injected fail step=after1");
+                        await RollbackCards(pl, added, tag);
+                        return null;
+                    }
+                    var inst = rs.CreateCard(pick[k], pl);
+                    if (inst == null) { ZLog.W(tag + " cards create null " + pick[k].Id.Entry); await RollbackCards(pl, added, tag); return null; }
+                    await MegaCrit.Sts2.Core.Commands.CardPileCmd.Add(inst,
+                        MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck,
+                        MegaCrit.Sts2.Core.Entities.Cards.CardPilePosition.Bottom, null, false);
+                    added.Add(inst);
+                    ids.Add(inst.Id.Entry);
+                }
+                bool inDeck = added.Count == SpicyCardCount;
+                if (inDeck)
+                    foreach (var inst in added)
+                    {
+                        bool foundInst = false;
+                        try { if (pl.Deck != null && pl.Deck.Cards != null) foreach (var c in pl.Deck.Cards) if (ReferenceEquals(c, inst)) { foundInst = true; break; } } catch { }
+                        if (!foundInst) { inDeck = false; break; }
+                    }
+                bool distinct = ids.Count == SpicyCardCount && !string.Equals(ids[0], ids[1], StringComparison.OrdinalIgnoreCase);
+                if (!inDeck || !distinct)
+                {
+                    ZLog.W(tag + " cards verify fail inDeck=" + inDeck + " ids=" + string.Join(",", ids));
+                    await RollbackCards(pl, added, tag);
+                    return null;
+                }
+                return ids;
+            }
+            catch (Exception e)
+            {
+                ZLog.W(tag + " cards fail " + e.GetBaseException().Message);
+                await RollbackCards(pl, added, tag);
+                return null;
+            }
+        }
+
+        // 回滚本次已加入牌组的牌（按实例引用；逐张 RemoveFromDeck），保证重试不重复/不多发。
+        static async Task RollbackCards(Player pl, List<CardModel> added, string tag)
+        {
+            try
+            {
+                if (pl == null || added == null || added.Count == 0) { if (added != null) added.Clear(); return; }
+                var inDeck = new List<CardModel>();
+                try
+                {
+                    if (pl.Deck != null && pl.Deck.Cards != null)
+                        foreach (var inst in added)
+                            foreach (var c in pl.Deck.Cards)
+                                if (ReferenceEquals(c, inst)) { inDeck.Add(inst); break; }
+                }
+                catch { }
+                if (inDeck.Count > 0) await MegaCrit.Sts2.Core.Commands.CardPileCmd.RemoveFromDeck(inDeck, false);
+                ZLog.W(tag + " rollback cards removed=" + inDeck.Count + "/" + added.Count);
+                added.Clear();
+            }
+            catch (Exception e) { ZLog.W(tag + " rollback cards fail " + e.GetBaseException().Message); }
+        }
+
+        static string RelicKind(RelicModel r)
+        {
+            if (r is OldScythe) return "OLD_SCYTHE";
+            if (r is AfterimageChime) return "AFTERIMAGE_CHIME";
+            if (r is VilePurse) return "VILE_PURSE";
+            if (r is BloodNail) return "BLOOD_NAIL";
+            return "";
+        }
+
+        // 回滚一件刚发放的遗物（瞻账后扣血失败时）：只移除一件该类型实例。
+        static bool RollbackRelic(Player pl, string id, string tag)
+        {
+            try
+            {
+                if (pl == null || pl.Relics == null || string.IsNullOrEmpty(id)) return false;
+                RelicModel target = null;
+                foreach (var r in pl.Relics)
+                {
+                    if (r == null) continue;
+                    if (string.Equals(RelicKind(r), id, StringComparison.OrdinalIgnoreCase)) { target = r; break; }
+                }
+                if (target == null) { ZLog.W(tag + " rollback relic none " + id); return false; }
+                pl.RemoveRelicInternal(target, true);
+                ZLog.W(tag + " rollback relic=" + id + " ok=True");
+                return true;
+            }
+            catch (Exception e) { ZLog.W(tag + " rollback relic fail " + e.GetBaseException().Message); return false; }
+        }
+
+        // 随机 1 件未拥有遗物（4 选 1）；全部已拥有 → how=gold（调用方发 75 金并缩放）；Obtain 失败 → ok=false。
+        static async Task<(bool ok, string how, string id)> GrantCredit(Player pl, string tag)
+        {
+            try
+            {
+                var unowned = new List<string>();
+                if (!RelicGrant.Has<OldScythe>(pl)) unowned.Add("OLD_SCYTHE");
+                if (!RelicGrant.Has<AfterimageChime>(pl)) unowned.Add("AFTERIMAGE_CHIME");
+                if (!RelicGrant.Has<VilePurse>(pl)) unowned.Add("VILE_PURSE");
+                if (!RelicGrant.Has<BloodNail>(pl)) unowned.Add("BLOOD_NAIL");
+                if (unowned.Count == 0) { ZLog.W(tag + " relic allOwned -> gold"); return (true, "gold", ""); }
+                string pick = unowned[_rng.Next(unowned.Count)];
+                bool ok;
+                if (pick == "OLD_SCYTHE") ok = await RelicGrant.Obtain<OldScythe>(pl, tag, "OLD_SCYTHE");
+                else if (pick == "AFTERIMAGE_CHIME") ok = await RelicGrant.Obtain<AfterimageChime>(pl, tag, "AFTERIMAGE_CHIME");
+                else if (pick == "VILE_PURSE") ok = await RelicGrant.Obtain<VilePurse>(pl, tag, "VILE_PURSE");
+                else ok = await RelicGrant.Obtain<BloodNail>(pl, tag, "BLOOD_NAIL");
+                if (!ok) { ZLog.W(tag + " relic obtain failed pick=" + pick); return (false, "", ""); }
+                return (true, "relic", pick);
+            }
+            catch (Exception e) { ZLog.W(tag + " relic fail " + e.GetBaseException().Message); return (false, "", ""); }
+        }
+
+        // 结果页：动态注入实际数值（最大生命变化/牌/遗物/金币；首行即数值，t:event desc 与 V3 都可见）；
+        // 注入失败（无运行中 LocManager/表缺失）退回静态规则页 pages.*（仍写明规则与缩放）。
+        static void FinishResult(EventModel ev, string dynKey, string staticKey, string text)
+        {
+            bool inj = false;
+            try { inj = Loc.Inject("events", dynKey, text); } catch { }
+            try { ZLog.W("night stall page key=" + (inj ? dynKey : staticKey) + " text=" + (text ?? "").Replace("\n", " ")); } catch { }
+            Finish(ev, inj ? dynKey : staticKey);
+        }
+
+        static async Task Spicy(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    int maxBefore = pl.Creature != null ? (int)pl.Creature.MaxHp : 0;
+                    var added = new List<CardModel>();
+                    var ids = await GrantSpicyCards(pl, "night stall spicy", added);
+                    if (ids == null)
+                    {
+                        ZLog.W("night stall spicy aborted: cards grant failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "NIGHT_STALL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
+                    int lost;
+                    try { lost = ApplyMaxHpLoss(pl, SpicyMaxHpPercent); }
+                    catch (Exception eHp)
+                    {
+                        ZLog.W("night stall spicy maxhp fail -> rollback cards: " + eHp.GetBaseException().Message);
+                        await RollbackCards(pl, added, "night stall spicy");
+                        EvGuard.RestoreOrFinish(ev, "NIGHT_STALL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
+                    // 发奖与扣血都成功后才置完成位（标志最后）。
+                    try { ZhijiRun.Set(pl, ZhijiRun.NightStallDone); } catch (Exception eF) { ZLog.W("night stall spicy flag fail " + eF.Message); }
+                    int maxNow = pl.Creature != null ? (int)pl.Creature.MaxHp : 0;
+                    int hpNow = pl.Creature != null ? (int)pl.Creature.CurrentHp : 0;
+                    ZLog.W("night stall spicy: cards=" + string.Join(",", ids) + " maxhp -" + lost + " max=" + maxNow + " hp=" + hpNow + "/" + maxNow);
+                    FinishResult(ev, DynSpicyKey, "NIGHT_STALL.pages.SPICY.description",
+                        "最大生命 -" + lost + "（" + maxBefore + "→" + maxNow + "）；获得 2 张不同的牌：" + CardName(ids[0]) + "、" + CardName(ids[1]) + "。\n"
+                        + "辣子下锅，呛得你眼泪直流。摊主往你手里塞了两张还沾着油星的牌：「辣到位，手就快。」");
+                    await Task.CompletedTask;
+                    return;
+                }
+            }
+            catch (Exception e) { ZLog.W("night stall spicy fail " + e.GetBaseException().Message); }
+            Finish(ev, "NIGHT_STALL.pages.SPICY.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Credit(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    int maxBefore = pl.Creature != null ? (int)pl.Creature.MaxHp : 0;
+                    var res = await GrantCredit(pl, "night stall credit");
+                    if (!res.ok)
+                    {
+                        ZLog.W("night stall credit aborted: relic grant failed, restoring options for retry");
+                        EvGuard.RestoreOrFinish(ev, "NIGHT_STALL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
+                    int goldAdded = 0;
+                    if (res.how == "gold")
+                    {
+                        goldAdded = AscScale.EventGold(pl, CreditGold);
+                        pl.Gold += goldAdded;
+                        ZLog.W("night stall credit: allOwned gold +" + goldAdded + " (base=" + CreditGold + " asc=" + AscScale.Of(pl) + " total=" + pl.Gold + ")");
+                    }
+                    int lost;
+                    try { lost = ApplyMaxHpLoss(pl, CreditMaxHpPercent); }
+                    catch (Exception eHp)
+                    {
+                        ZLog.W("night stall credit maxhp fail -> rollback: " + eHp.GetBaseException().Message);
+                        if (res.how == "relic") RollbackRelic(pl, res.id, "night stall credit");
+                        else { try { pl.Gold -= goldAdded; } catch { } }
+                        EvGuard.RestoreOrFinish(ev, "NIGHT_STALL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
+                    try { ZhijiRun.Set(pl, ZhijiRun.NightStallDone); } catch (Exception eF) { ZLog.W("night stall credit flag fail " + eF.Message); }
+                    int maxNow = pl.Creature != null ? (int)pl.Creature.MaxHp : 0;
+                    int hpNow = pl.Creature != null ? (int)pl.Creature.CurrentHp : 0;
+                    ZLog.W("night stall credit: relic=" + (res.how == "relic" ? res.id : "-") + " goldAdded=" + goldAdded + " gold=" + pl.Gold
+                        + " maxhp -" + lost + " max=" + maxNow + " hp=" + hpNow + "/" + maxNow);
+                    string fact = res.how == "relic"
+                        ? "最大生命 -" + lost + "（" + maxBefore + "→" + maxNow + "）；获得遗物：" + RelicName(res.id) + "。"
+                        : "最大生命 -" + lost + "（" + maxBefore + "→" + maxNow + "）；遗物已全部拥有，改为获得 " + goldAdded + " 金币（当前 " + pl.Gold + "）。";
+                    FinishResult(ev, DynCreditKey, "NIGHT_STALL.pages.CREDIT.description",
+                        fact + "\n你在账本上按了个手印。摊主翻了翻灶台底下，把东西推过来：「先拿去用，回头饭钱一起算。」");
+                    await Task.CompletedTask;
+                    return;
+                }
+            }
+            catch (Exception e) { ZLog.W("night stall credit fail " + e.GetBaseException().Message); }
+            Finish(ev, "NIGHT_STALL.pages.CREDIT.description");
+            await Task.CompletedTask;
+        }
+
+        static async Task Soup(EventModel ev)
+        {
+            try
+            {
+                var pl = RedCradleEvent.PlayerOfPublic(ev);
+                if (pl != null)
+                {
+                    int ascS = AscScale.Of(pl);
+                    int goldS = AscScale.EventGold(pl, SoupGold);
+                    pl.Gold += goldS;
+                    int hpBefore = pl.Creature != null ? (int)pl.Creature.CurrentHp : 0;
+                    int maxNow = pl.Creature != null ? (int)pl.Creature.MaxHp : 0;
+                    int healed = 0;
+                    try
+                    {
+                        if (DebugFailHeal) { DebugFailHeal = false; ZLog.W("night stall soup heal injected fail"); throw new InvalidOperationException("injected heal fail"); }
+                        if (pl.Creature != null)
+                        {
+                            healed = (int)System.Math.Ceiling(pl.Creature.MaxHp * (SoupHealPercent / 100.0));
+                            pl.Creature.HealInternal(healed);
+                        }
+                    }
+                    catch (Exception eH)
+                    {
+                        ZLog.W("night stall soup heal fail -> rollback gold: " + eH.GetBaseException().Message);
+                        try { pl.Gold -= goldS; } catch { }
+                        EvGuard.RestoreOrFinish(ev, "NIGHT_STALL.pages.INITIAL.description", InitialDescription(), BuildOptions(ev));
+                        return;
+                    }
+                    try { ZhijiRun.Set(pl, ZhijiRun.NightStallDone); } catch (Exception eF) { ZLog.W("night stall soup flag fail " + eF.Message); }
+                    int hpAfter = pl.Creature != null ? (int)pl.Creature.CurrentHp : 0;
+                    int gained = hpAfter - hpBefore;
+                    ZLog.W("night stall soup: heal=" + healed + " now=" + hpAfter + "/" + maxNow
+                        + " gold +" + goldS + " (base=" + SoupGold + " asc=" + ascS + " total=" + pl.Gold + ") gained=" + gained);
+                    FinishResult(ev, DynSoupKey, "NIGHT_STALL.pages.SOUP.description",
+                        "回复生命 " + gained + "（" + hpBefore + "→" + hpAfter + "）；获得金币 +" + goldS + "（当前 " + pl.Gold + "）。\n"
+                        + "汤很烫，盐放得刚好。你喝完最后一口，摊主收了碗，顺手把几枚硬币推到你面前。");
+                    await Task.CompletedTask;
+                    return;
+                }
+            }
+            catch (Exception e) { ZLog.W("night stall soup fail " + e.GetBaseException().Message); }
+            Finish(ev, "NIGHT_STALL.pages.SOUP.description");
             await Task.CompletedTask;
         }
     }

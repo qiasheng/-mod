@@ -179,7 +179,7 @@ case "${1:-}" in
         # 3.3.93（第 36 轮，用户反馈）：变身演出三态「开/2x/关」——默认开；关=完全跳过；
         # JmcModLib 设置项应注册成功（无加载器时由选人页开关/t:anim 回退，另见手工会话）。
         # 3.3.109 饥约：第三项设置桥（contractKey/contractInstalled）纳入固定回归断言（此前仅人工看日志）。
-        run_case settings   "t:anim:status" "t:anim mode=[0-2] animOn=(True|False) speed=[12] bridge=JmcModLib registered=True key=吱咿 Zhiji\.zhiji_anim_mode .*contractKey=吱咿 Zhiji\.zhiji_contract_level contractInstalled=True" 30
+        run_case settings   "t:anim:status" "t:anim mode=[0-2] animOn=(True|False) speed=[12] bridge=JmcModLib registered=True key=吱咿 Zhiji\.zhiji_anim_mode .*contractKey=吱咿 Zhiji\.zhiji_contract_level contractInstalled=True guideKey=吱咿 Zhiji\.zhiji_guide_on guideInstalled=True" 30
         run_case anim_off   "t:anim:0" "t:anim mode=0 animOn=False speed=1" 30
         run_case anim_skip  "t:anim"   "transform anim disabled, skip folder=transform" 30
         run_case anim_2x    "t:anim:2" "t:anim mode=2 animOn=True speed=2" 30

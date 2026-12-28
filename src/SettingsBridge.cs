@@ -28,17 +28,26 @@ namespace Zhiji
         public static readonly string[] Options = { "开", "2 倍速", "关" };
         public static readonly string[] MotionOptions = { "完整", "精简", "关闭" };
         public static readonly string[] ContractOptions = { "关", "1 级 薄餐", "2 级 饥肠", "3 级 慢宴", "4 级 血祭", "5 级 无归" };
+        // 3.3.115（P0）：「首局提示」（原提案“新手提示”；Jmc 按显示名 Unicode 升序，改为「首局提示」使视觉顺序
+        // 保持 变身演出→角色动态→饥约→首局提示，饥饿仍为第 3 项；内部 prefs/guideKey 语义不变）。
+        // Jmc 不可用时只有 zhiji_prefs.json 的 guideOn + t:guide 调试命令（无选人页开关；文档写明）。
+        public const string GuideStorageKey = "zhiji_guide_on";
+        public const string GuideDisplayName = "首局提示";
+        public const string GuideDescription = "首局 5 条一次性机制提示（空放、搏动/饥饿、变身、收割、奖励悬停）：开=首次遇到时弹出；关=不弹。关闭期间不消耗提示位；修改立即生效并存盘。（Jmc 按显示名排序；本项显示在「饥约」之后）";
+        public static readonly string[] GuideOptions = { "开", "关" };
 
         public static bool Installed { get; private set; }
         public static bool AnimInstalled { get; private set; }
         public static bool MotionInstalled { get; private set; }
         public static bool ContractInstalled { get; private set; }
+        public static bool GuideInstalled { get; private set; }
         public static string Backend { get; private set; } = "none";
         public static string LastError { get; private set; } = "";
         public static int Attempts { get; private set; }
         public static string RuntimeKey { get; private set; } = "";
         public static string MotionRuntimeKey { get; private set; } = "";
         public static string ContractRuntimeKey { get; private set; } = "";
+        public static string GuideRuntimeKey { get; private set; } = "";
         static bool _installing;   // 注册期间 JmcModLib 会把已存配置同步进 setter：此时不让旧配置覆盖本地 prefs
 
         public static string LabelOf(int mode) { return mode >= 2 ? "2 倍速" : (mode <= 0 ? "关" : "开"); }
@@ -88,7 +97,19 @@ namespace Zhiji
             return 0;
         }
 
-        /// <summary>状态行（t:anim:status / 启动日志用）。</summary>
+        /// <summary>3.3.115（P0）：新手提示开/关标签。</summary>
+        public static string GuideLabelOf(bool on) { return on ? "开" : "关"; }
+
+        /// <summary>3.3.115（P0）：从 Jmc 下拉标签还原开/关（未知/空 → 保持当前）。</summary>
+        public static bool GuideOnFromLabel(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return ZhijiPrefs.GuideOn;
+            var low = label.Trim().ToLowerInvariant();
+            if (low == "关" || low == "off" || low == "0" || low == "false" || low == "none") return false;
+            return true;
+        }
+
+        /// <summary>状态行（t:anim:status / 启动日志用）。3.3.115：末尾追加 guideKey/guideInstalled（旧断言为子串，保持兼容）。</summary>
         public static string StatusLine()
         {
             return "bridge=" + Backend + " registered=" + Installed
@@ -98,6 +119,8 @@ namespace Zhiji
                 + " animInstalled=" + AnimInstalled + " motionInstalled=" + MotionInstalled
                 + " contractKey=" + (ContractInstalled && ContractRuntimeKey.Length > 0 ? ContractRuntimeKey : "-")
                 + " contractInstalled=" + ContractInstalled
+                + " guideKey=" + (GuideInstalled && GuideRuntimeKey.Length > 0 ? GuideRuntimeKey : "-")
+                + " guideInstalled=" + GuideInstalled
                 + (LastError.Length > 0 ? " err=" + LastError : "");
         }
 
@@ -151,6 +174,16 @@ namespace Zhiji
                 return;
             }
             ApplyContract(ContractModeFromLabel(label), "jmc");
+        }
+
+        static void ApplyFromJmcGuide(string label)
+        {
+            if (_installing)
+            {
+                ZLog.W("settings jmc stored guide label=" + label + " ignored (prefs authoritative local guide=" + ZhijiPrefs.GuideOn + ")");
+                return;
+            }
+            ApplyGuideOn(GuideOnFromLabel(label), "jmc");
         }
 
         /// <summary>统一入口：改变身演出三态 → 存盘 → 刷新选人页按钮 → 回写 JmcModLib（若来自其它入口）。</summary>
@@ -219,6 +252,43 @@ namespace Zhiji
                 }
             }
             catch (Exception e) { ZLog.W("apply contract fail " + e.Message); }
+        }
+
+        /// <summary>3.3.115（P0）：统一入口：新手提示开/关 → 存盘 → 回写 Jmc（若来自其它入口）。</summary>
+        public static void ApplyGuideOn(bool on, string source)
+        {
+            try
+            {
+                ZhijiPrefs.Load();
+                bool old = ZhijiPrefs.GuideOn;
+                ZhijiPrefs.GuideOn = on;
+                ZhijiPrefs.Save();
+                ZLog.W("guide on=" + (ZhijiPrefs.GuideOn ? "True" : "False") + " source=" + source
+                    + (old != on ? " changed-from=" + (old ? "True" : "False") : " unchanged"));
+                if (source != "jmc") PushGuideToJmc();
+            }
+            catch (Exception e) { ZLog.W("apply guide fail " + e.Message); }
+        }
+
+        /// <summary>3.3.115（P0）：把当前新手提示开关回写到 JmcModLib 配置项。</summary>
+        public static void PushGuideToJmc()
+        {
+            if (!GuideInstalled || GuideRuntimeKey.Length == 0) return;
+            try
+            {
+                var asm = FindRuntime();
+                if (asm == null) return;
+                var cm = asm.GetType("JmcModLib.Config.ConfigManager");
+                if (cm == null) return;
+                var set = cm.GetMethod("SetValue", BindingFlags.Public | BindingFlags.Static);
+                if (set == null) return;
+                var label = GuideLabelOf(ZhijiPrefs.GuideOn);
+                object ok;
+                try { ok = set.Invoke(null, new object[] { GuideRuntimeKey, label, typeof(ZhijiSettingsBridge).Assembly }); }
+                catch { ok = set.Invoke(null, new object[] { GuideRuntimeKey, label, null }); }
+                ZLog.W("settings push jmc guide label=" + label + " ok=" + ok);
+            }
+            catch (Exception e) { ZLog.W("settings push jmc guide fail " + e.Message); }
         }
 
         /// <summary>3.3.109：把当前饥约等级回写到 JmcModLib 配置项。</summary>
@@ -342,7 +412,7 @@ namespace Zhiji
                 }
                 Backend = "JmcModLib";
                 LastError = "";
-                string errA = "", errM = "", errC = "";
+                string errA = "", errM = "", errC = "", errG = "";
                 _installing = true;
                 try
                 {
@@ -370,11 +440,20 @@ namespace Zhiji
                         if (kC.Length > 0) { ContractRuntimeKey = kC; ContractInstalled = true; }
                         else if (errC.Length == 0) errC = "contract RegisterConfig returned empty key";
                     }
+                    if (!GuideInstalled)
+                    {
+                        Func<string> getG = () => { try { ZhijiPrefs.Load(); } catch { } return GuideLabelOf(ZhijiPrefs.GuideOn); };
+                        string kG = RegisterDropdown(reg, uiType, GuideDisplayName, GuideDescription, GuideStorageKey, GuideOptions,
+                            getG, ApplyFromJmcGuide, v => { try { ZLog.W("settings jmc changed guide=" + v); } catch { } }, out errG);
+                        if (kG.Length > 0) { GuideRuntimeKey = kG; GuideInstalled = true; }
+                        else if (errG.Length == 0) errG = "guide RegisterConfig returned empty key";
+                    }
                 }
                 finally { _installing = false; }
                 if (errA.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "anim: " + errA;
                 if (errM.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "motion: " + errM;
                 if (errC.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "contract: " + errC;
+                if (errG.Length > 0) LastError = (LastError.Length > 0 ? LastError + "; " : "") + "guide: " + errG;
                 // 3.3.109：Installed 保持旧语义（anim && motion），第三项单独用 ContractInstalled 报告，
                 // 避免旧 V2（t:anim:status / settings 断言）与新 Jmc 版本差异互相影响。
                 Installed = AnimInstalled && MotionInstalled;
@@ -382,18 +461,22 @@ namespace Zhiji
                 if (AnimInstalled) PushToJmc();
                 if (MotionInstalled) PushMotionToJmc();
                 if (ContractInstalled) PushContractToJmc();
+                if (GuideInstalled) PushGuideToJmc();
                 if (Installed)
                 {
                     ZLog.W("settings bridge installed key=" + RuntimeKey + " options=" + string.Join("/", Options)
                         + " motionKey=" + MotionRuntimeKey + " motionOptions=" + string.Join("/", MotionOptions)
                         + " contractKey=" + ContractRuntimeKey + " contractOptions=" + string.Join("/", ContractOptions)
+                        + " guideKey=" + GuideRuntimeKey + " guideOptions=" + string.Join("/", GuideOptions)
                         + " backend=" + Backend);
                     return true;
                 }
                 ZLog.W("settings bridge partial anim=" + AnimInstalled + " motion=" + MotionInstalled + " contract=" + ContractInstalled
+                    + " guide=" + GuideInstalled
                     + " animKey=" + (RuntimeKey.Length > 0 ? RuntimeKey : "-")
                     + " motionKey=" + (MotionRuntimeKey.Length > 0 ? MotionRuntimeKey : "-")
                     + " contractKey=" + (ContractRuntimeKey.Length > 0 ? ContractRuntimeKey : "-")
+                    + " guideKey=" + (GuideRuntimeKey.Length > 0 ? GuideRuntimeKey : "-")
                     + (LastError.Length > 0 ? " err=" + LastError : ""));
                 return false;
             }

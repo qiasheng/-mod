@@ -230,6 +230,9 @@ namespace Zhiji
                     St.DefCount++;
                     if (emptyPlayReward)
                     {
+                        // 3.3.115（P0）：首次空放/对自己打出（emptyPlayReward=true 的牌）→ 引导 ② 触发标记。
+                        // 基础牌（emptyPlayReward=false）仍计防守（DefCount++），但不触发 ②（只无空放额外奖励）。
+                        try { St.GuideSawEmptyPlay = true; } catch { }
                         // 3.3.98（A-P1 #4 / 复核）：空放奖励改为 1+费用 格挡；仅费用>0 时 +1 搏动，
                         // 0 费只给 1 格挡。旧 3+2×费用 挡 + 固定 1 搏动 与自打牌叠加后让 0/1 费牌超模。
                         try

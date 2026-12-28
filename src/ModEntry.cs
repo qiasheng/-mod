@@ -744,7 +744,7 @@ namespace Zhiji
         {
             try
             {
-            ZLog.W("entry build 3.3.114");
+            ZLog.W("entry build 3.3.115");
             try
             {
                 var treeW = Godot.Engine.GetMainLoop() as Godot.SceneTree;
@@ -815,6 +815,7 @@ namespace Zhiji
                 if (pl.Creature.IsDead || (int)pl.Creature.CurrentHp <= 0) { ZhijiStore.Of(pl).AutoPlayPending = false; return; }
                 var st = ZhijiStore.Of(pl);
                 if (!st.AutoPlayPending) return;
+                if (st.AutoPlayHeld) return;   // 3.3.115 测试台：t:auto:pending 挂起（不被自动消费；guide 静默测试用）
                 var pcs = pl.PlayerCombatState;
                 decimal energy = pcs != null ? pcs.Energy : 0m;
                 if (energy <= 0m) return;
@@ -1684,7 +1685,7 @@ namespace Zhiji
                     // 3.3.106（v3-16 实测）：OverlayWatcher._Process 在当前加载路径不 tick（occlAge 达系统运行时长），
                     // SyncUiOcclusion 必须在可靠节拍里驱动；否则 BlockingUiTypes 加了 NInspectRelicScreen 也不会隐藏
                     // _ostyLayer（战斗内遗物详情仍被遮字）。放到 0.25s debug pump（内部 150ms 节流）。
-                    t.Timeout += () => { try { DebugHotkeyTick(); AutoTestTick(); Visuals.TickSceneCharacters(); Visuals.SyncUiOcclusion(); Visuals.SyncOverlayForRoom(); Visuals.SyncOverlayScale(); Visuals.SyncOverlayForUI(); Visuals.SyncStatPanel(); Visuals.TickToast(); } catch { } Next(); };
+                    t.Timeout += () => { try { DebugHotkeyTick(); AutoTestTick(); Visuals.TickSceneCharacters(); Visuals.SyncUiOcclusion(); Visuals.SyncOverlayForRoom(); Visuals.SyncOverlayScale(); Visuals.SyncOverlayForUI(); Visuals.SyncStatPanel(); Visuals.TickToast(); ZhijiGuide.Tick(); } catch { } Next(); };
                     return t;
                 }
                 Next();
@@ -2677,7 +2678,9 @@ namespace Zhiji
                         {
                             var mStop = _autoslayer.GetType().GetMethod("Stop", BindingFlags.Public | BindingFlags.Instance);
                             mStop?.Invoke(_autoslayer, null);
-                            ZLog.W("t:asstop ok");
+                            // 3.3.115：清除会话级 AutoSlay 标志，避免之后 guide 永久静默
+                            _autoslayer = null;
+                            ZLog.W("t:asstop ok cleared=True");
                         }
                     }
                     catch (Exception eSt) { ZLog.W("t:asstop fail " + eSt.GetBaseException().Message); }
@@ -3548,6 +3551,87 @@ namespace Zhiji
                             }
                             catch (Exception eHl) { ZLog.W("t:hatchlate fail " + eHl.GetBaseException().Message); }
                         }
+                        else if (which == "guide" || which == "guide:off" || which == "guide:on" || which == "guide:reset")
+                        {
+                            // 3.3.115（并行内容提案 P0）：「第一课」新手提示——5 条 Loc/掩码/开关；:off/:on/:reset 调试。
+                            try
+                            {
+                                if (which == "guide:off") ZhijiSettingsBridge.ApplyGuideOn(false, "debug");
+                                else if (which == "guide:on") ZhijiSettingsBridge.ApplyGuideOn(true, "debug");
+                                else if (which == "guide:reset") ZhijiGuide.Reset("debug");
+                                ZLog.W("t:guide " + ZhijiGuide.StatusLine());
+                            }
+                            catch (Exception eGd) { ZLog.W("t:guide fail " + eGd.GetBaseException().Message); }
+                        }
+                        else if (which == "nightstall" || which == "nightstall:reset" || which == "nightstall:fail:cards" || which == "nightstall:fail:cards2" || which == "nightstall:fail:heal")
+                        {
+                            // 3.3.115（并行内容提案 P1）：夜宵摊——纯函数门控/3 选项/11 条 Loc/force/旗标；:reset 清 1<<9。
+                            try
+                            {
+                                var plNs = DebugPlayer();
+                                if (plNs == null) ZLog.W("t:" + which + " no player");
+                                else if (which == "nightstall:reset")
+                                {
+                                    ZhijiRun.Clear(plNs, ZhijiRun.NightStallDone);
+                                    ZLog.W("t:nightstall reset night=" + ZhijiRun.Has(plNs, ZhijiRun.NightStallDone));
+                                }
+                                else if (which == "nightstall:fail:cards")
+                                {
+                                    NightStallEvent.DebugFailCardStep = 1;
+                                    ZLog.W("t:nightstall fail:cards armed step=1");
+                                }
+                                else if (which == "nightstall:fail:cards2")
+                                {
+                                    NightStallEvent.DebugFailCardStep = 2;
+                                    ZLog.W("t:nightstall fail:cards2 armed step=2");
+                                }
+                                else if (which == "nightstall:fail:heal")
+                                {
+                                    NightStallEvent.DebugFailHeal = true;
+                                    ZLog.W("t:nightstall fail:heal armed");
+                                }
+                                else
+                                {
+                                    string[] keysNs = {
+                                        "NIGHT_STALL.title", "NIGHT_STALL.pages.INITIAL.description",
+                                        "NIGHT_STALL.options.SPICY.title", "NIGHT_STALL.options.SPICY.description",
+                                        "NIGHT_STALL.options.CREDIT.title", "NIGHT_STALL.options.CREDIT.description",
+                                        "NIGHT_STALL.options.SOUP.title", "NIGHT_STALL.options.SOUP.description",
+                                        "NIGHT_STALL.pages.SPICY.description", "NIGHT_STALL.pages.CREDIT.description", "NIGHT_STALL.pages.SOUP.description"
+                                    };
+                                    int nNs = 0; string titleNs = "?";
+                                    foreach (var kNs in keysNs)
+                                        if (Loc.TryGet("events", kNs, out string vNs)) { nNs++; if (kNs == "NIGHT_STALL.title") titleNs = vNs; }
+                                    var evNs = MegaCrit.Sts2.Core.Models.ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.RoundTeaParty>();
+                                    var opsNs = NightStallEvent.BuildOptions(evNs);
+                                    bool gateNs = NightStallEvent.Eligible(1, false, false, false, false)
+                                        && !NightStallEvent.Eligible(0, false, false, false, false)
+                                        && !NightStallEvent.Eligible(2, false, false, false, false)
+                                        && !NightStallEvent.Eligible(1, true, false, false, false)
+                                        && !NightStallEvent.Eligible(1, false, true, false, false)
+                                        && !NightStallEvent.Eligible(1, false, false, true, false)
+                                        && !NightStallEvent.Eligible(1, false, false, false, true);
+                                    bool hasUHNs = false, hasRGns = false;
+                                    if (plNs.Relics != null)
+                                        foreach (var rNs in plNs.Relics)
+                                        {
+                                            if (rNs is UnboundHeart) hasUHNs = true;
+                                            if (rNs is RedGodHeart) hasRGns = true;
+                                        }
+                                    bool redDoneNs = ZhijiRun.Has(plNs, ZhijiRun.RedHeartDone);
+                                    try { var stNs = ZhijiStore.Of(plNs); if (stNs != null && stNs.RedHeartDone) redDoneNs = true; } catch { }
+                                    int actNs = -1;
+                                    try { actNs = plNs.RunState != null ? plNs.RunState.CurrentActIndex : -1; } catch { }
+                                    bool forceNs = ShouldForceNightStall(evNs);
+                                    ZLog.W("t:nightstall title=" + titleNs + " options=" + opsNs.Count + " keys=" + nNs + "/" + keysNs.Length
+                                        + " gate=" + gateNs + " night=" + ZhijiRun.Has(plNs, ZhijiRun.NightStallDone)
+                                        + " act=" + actNs + " heart=" + hasUHNs + " redheart=" + hasRGns + " redDone=" + redDoneNs
+                                        + " force=" + forceNs + " hostsExcluded=" + _nightStallExcludedHosts.Length
+                                        + " gold=" + plNs.Gold + " hp=" + (plNs.Creature != null ? plNs.Creature.CurrentHp + "/" + plNs.Creature.MaxHp : "?"));
+                                }
+                            }
+                            catch (Exception eNs) { ZLog.W("t:nightstall fail " + eNs.GetBaseException().Message); }
+                        }
                         else if (which == "reaptest")
                         {
                             // 3.3.81（第 23 轮）：收割流补强——2 张新卡（穗盾/秋收）与秋收能力的 Loc/原型回归
@@ -3843,15 +3927,30 @@ namespace Zhiji
                             }
                             catch (Exception eB) { ZLog.W("t:bench fail " + eB.GetBaseException().Message); }
                         }
-                        else if (which == "auto")
+                        else if (which == "auto" || which == "auto:pending" || which == "auto:pending:off")
                         {
                             try
                             {
                                 var plA = DebugPlayer();
-                                if (plA == null) ZLog.W("t:auto no player");
+                                if (plA == null) ZLog.W("t:" + which + " no player");
+                                else if (which == "auto:pending")
+                                {
+                                    // 3.3.115 测试台：挂起自动出牌标志（guide 静默，直到 t:auto:pending:off）；
+                                    // AutoPlayHeld 使 TryConsumeAutoPlay 不消费该标志（否则引擎下一拍就自动出牌并清 pending）
+                                    ZhijiStore.Of(plA).AutoPlayPending = true;
+                                    ZhijiStore.Of(plA).AutoPlayHeld = true;
+                                    ZLog.W("t:auto pending=True (guide silent)");
+                                }
+                                else if (which == "auto:pending:off")
+                                {
+                                    ZhijiStore.Of(plA).AutoPlayPending = false;
+                                    ZhijiStore.Of(plA).AutoPlayHeld = false;
+                                    ZLog.W("t:auto pending=False");
+                                }
                                 else
                                 {
                                     ZhijiStore.Of(plA).AutoPlayPending = true;
+                                    ZhijiStore.Of(plA).AutoPlayHeld = false;
                                     ZhijiPatcher.TryConsumeAutoPlay();
                                     ZLog.W("t:auto done pending=" + ZhijiStore.Of(plA).AutoPlayPending);
                                 }
@@ -5852,6 +5951,8 @@ namespace Zhiji
                                 ZhijiRun.Has(plF, ZhijiRun.HatchSeen), ZhijiRun.Has(plF, ZhijiRun.HatchRefused), ZhijiRun.Has(plF, ZhijiRun.HatchLateDone));
                             bool redEligibleF = hasUF && !hasRGF && actF == 1
                                 && ZhijiRun.Has(plF, ZhijiRun.HatchSeen) && !stDoneF && !ZhijiRun.Has(plF, ZhijiRun.RedHeartDone);
+                            bool redDoneF = ZhijiRun.Has(plF, ZhijiRun.RedHeartDone) || stDoneF;
+                            bool nightEligibleF = NightStallEvent.Eligible(actF, hasUF, hasRGF, redDoneF, ZhijiRun.Has(plF, ZhijiRun.NightStallDone));
                             ZLog.W("t:runflags raw=" + rawF
                                 + " seen=" + ZhijiRun.Has(plF, ZhijiRun.HatchSeen)
                                 + " redheart=" + ZhijiRun.Has(plF, ZhijiRun.RedHeartDone)
@@ -5862,6 +5963,7 @@ namespace Zhiji
                                 + " late=" + ZhijiRun.Has(plF, ZhijiRun.HatchLateDone)
                                 + " lateSigned=" + ZhijiRun.Has(plF, ZhijiRun.HatchLateSigned)
                                 + " redAccepted=" + ZhijiRun.Has(plF, ZhijiRun.RedHeartAccepted)
+                                + " nightstall=" + ZhijiRun.Has(plF, ZhijiRun.NightStallDone) + " nightEligible=" + nightEligibleF
                                 + " hasUnboundHeart=" + hasUF + " hasRedGodHeart=" + hasRGF
                                         + " lateEligible=" + lateEligibleF + " redHeartEligible=" + redEligibleF
                                         + " gold=" + plF.Gold + " hp=" + (plF.Creature != null ? plF.Creature.CurrentHp + "/" + plF.Creature.MaxHp : "?")
@@ -5894,6 +5996,16 @@ namespace Zhiji
                         ZLog.W("t:failmaxhp " + (EvGuard.DebugFailMaxHp ? "armed" : "off"));
                     }
                     catch (Exception eFm) { ZLog.W("t:failmaxhp fail " + eFm.GetBaseException().Message); }
+                }
+                // 3.3.115（P1 复核）：下一次 SetMaxHpInternal 已生效后抛错（验证 ApplyMaxHpLoss 的 max/current 回滚）。
+                if (cmd && (cmdText == "t:failmaxhpafter" || cmdText == "t:failmaxhpafter:off"))
+                {
+                    try
+                    {
+                        EvGuard.DebugFailMaxHpAfter = cmdText != "t:failmaxhpafter:off";
+                        ZLog.W("t:failmaxhpafter " + (EvGuard.DebugFailMaxHpAfter ? "armed" : "off"));
+                    }
+                    catch (Exception eFm2) { ZLog.W("t:failmaxhpafter fail " + eFm2.GetBaseException().Message); }
                 }
                 if (cmd && cmdText == "t:evallowed")
                 {
@@ -7438,7 +7550,7 @@ namespace Zhiji
                 if (__instance == null) return;
                 var f = __instance.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
                 var model = f != null ? f.GetValue(__instance) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                bool force = model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model) || ShouldForceHatchLate(model));
+                bool force = model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model) || ShouldForceHatchLate(model) || ShouldForceNightStall(model));
                 // 3.3.80：红神之心/余宴的事件底图只在事件被劫持时显示，离开后不再污染后续事件房间
                 //（此前 _redHeartArtActive 置 true 后从不复位，红神之心之后的任意事件都会沿用红心底图）。
                 _redHeartArtActive = force;
@@ -7523,7 +7635,7 @@ namespace Zhiji
                     {
                         var f = __instance.GetType().GetField("_event", BindingFlags.NonPublic | BindingFlags.Instance);
                         var model = f != null ? f.GetValue(__instance) as MegaCrit.Sts2.Core.Models.EventModel : null;
-                        if (model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model) || ShouldForceHatchLate(model))) _redHeartArtActive = true;
+                        if (model != null && (ShouldForceRedGodHeart(model) || ShouldForceRedFeast(model) || ShouldForceHatchLate(model) || ShouldForceNightStall(model))) _redHeartArtActive = true;
                     }
                     catch { }
                 }
@@ -7601,6 +7713,56 @@ namespace Zhiji
             catch { }
         }
 
+        // 3.3.115（P1）：第二幕「夜宵摊」强制。纯函数资格见 NightStallEvent.Eligible：
+        // act==1 && !UnboundHeart && !RedGodHeart && !RedHeartDone(flag 或状态) && !NightStallDone。
+        // 只对 vanilla 非远古事件强制；13 个 mod 专属宿主（Diner=WoodCarvings、TabletOfTruth/DollRoom/…/Hatch 三宿主）
+        // 显式让位，不抢已有 mod 事件（保证性弱于原提案，但不抢内容）；远古/涅奥/废弃/Mock 不触发。
+        static readonly string[] _nightStallExcludedHosts =
+        {
+            DinerEvent.Hijacked, RedCradleEvent.Hijacked, RedChurchEvent.Hijacked, CrimsonAltarEvent.Hijacked,
+            VileMarketEvent.Hijacked, AfterimageForkEvent.Hijacked, BloodGiftEvent.Hijacked, HungerTheaterEvent.Hijacked,
+            WarCouncilEvent.Hijacked, HarvestFestivalEvent.Hijacked,
+            HatchEvent.Hijacked, HatchEvent.HijackedB, HatchEvent.HijackedC
+        };
+
+        public static bool ShouldForceNightStall(MegaCrit.Sts2.Core.Models.EventModel ev)
+        {
+            try
+            {
+                if (!IsZhijiRun()) return false;
+                if (ev != null)
+                {
+                    var host = ev.GetType().FullName ?? "";
+                    if (host.IndexOf("Ancient", StringComparison.OrdinalIgnoreCase) >= 0
+                        || host.IndexOf("Neow", StringComparison.OrdinalIgnoreCase) >= 0
+                        || host.IndexOf("Deprecated", StringComparison.OrdinalIgnoreCase) >= 0
+                        || host.IndexOf("MockEventModel", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+                    foreach (var ex in _nightStallExcludedHosts)
+                        if (host == ex) return false;
+                }
+                var rmN = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+                var rsN = rmN != null ? rmN.DebugOnlyGetState() : null;
+                var plN = rsN != null && rsN.Players != null && rsN.Players.Count > 0 ? rsN.Players[0] : null;
+                if (plN == null) return false;
+                bool hasUH = false, hasRG = false;
+                if (plN.Relics != null)
+                    foreach (var rN in plN.Relics)
+                    {
+                        if (rN is UnboundHeart) hasUH = true;
+                        if (rN is RedGodHeart) hasRG = true;
+                    }
+                int act = -1;
+                try { act = plN.RunState != null ? plN.RunState.CurrentActIndex : -1; } catch { }
+                bool redDone = ZhijiRun.Has(plN, ZhijiRun.RedHeartDone);
+                try { var stN = ZhijiStore.Of(plN); if (stN != null && stN.RedHeartDone) redDone = true; } catch { }
+                bool ok = NightStallEvent.Eligible(act, hasUH, hasRG, redDone, ZhijiRun.Has(plN, ZhijiRun.NightStallDone));
+                if (ok) _redHeartArtActive = true;
+                return ok;
+            }
+            catch { }
+            return false;
+        }
+
         public static bool ShouldForceHatch(MegaCrit.Sts2.Core.Models.EventModel ev)
         {
             try
@@ -7676,6 +7838,12 @@ namespace Zhiji
                     __result = RedGodHeartEvent.BuildOptions(__instance);
                     return false;
                 }
+                // 3.3.115（P1）：夜宵摊——第二幕、非红神线（无失控之心/红神之心/未完成红心）、未做过；放红心后。
+                if (__instance != null && ShouldForceNightStall(__instance))
+                {
+                    __result = NightStallEvent.BuildOptions(__instance);
+                    return false;
+                }
                 if (__instance != null && ShouldForceHatch(__instance))
                 {
                     __result = HatchEvent.BuildOptions(__instance);
@@ -7700,6 +7868,7 @@ namespace Zhiji
                     var fn = __instance.GetType().FullName;
                     if (!IsZhijiRun()) return true;
                     if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.Title(); return false; }
+                    if (ShouldForceNightStall(__instance)) { __result = NightStallEvent.Title(); return false; }
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.Title(); return false; }
                     if (ShouldForceHatchLate(__instance)) { __result = HatchLateEvent.Title(); return false; }
                     if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.Title(); return false; }
@@ -7728,6 +7897,7 @@ namespace Zhiji
                     var fn = __instance.GetType().FullName;
                     if (!IsZhijiRun()) return true;
                     if (ShouldForceRedGodHeart(__instance)) { __result = RedGodHeartEvent.InitialDescription(); return false; }
+                    if (ShouldForceNightStall(__instance)) { __result = NightStallEvent.InitialDescription(); return false; }
                     if (ShouldForceHatch(__instance)) { __result = HatchEvent.InitialDescription(); return false; }
                     if (ShouldForceHatchLate(__instance)) { __result = HatchLateEvent.InitialDescription(); return false; }
                     if (ShouldForceRedFeast(__instance)) { __result = RedAfterFeastEvent.InitialDescription(); return false; }
@@ -8289,6 +8459,12 @@ namespace Zhiji
         }
 
         static object _autoslayer;
+        // 3.3.115（P0）：AutoSlay 静默口径——t:autoslay 置 _autoslayer（会话级、t:asstop 前一直为真）；
+        // 自动期间 guide 不弹、不置位（不消耗位）。V2 以 t:guide 的 autoslay 字段与 0 toast/mask=0 实证。
+        public static bool GuideSilent()
+        {
+            try { return _autoslayer != null; } catch { return false; }
+        }
 
         public static int EnemyBaseHpCount() { try { return _enemyBaseHp.Count; } catch { return -1; } }
 
@@ -9787,6 +9963,10 @@ namespace Zhiji
                     z0.Pulse = 0; z0.Hunger = 0; z0.Feast = 0; z0.Stand = 0;
                     z0.Craving = 0; z0.Reap = 0; z0.Debt = 0; z0.LastBleed = 0;
                     z0.AtkCount = 0; z0.DefCount = 0;
+                    // 3.3.115（P0 复核）：新战斗重置「本回合已可操作」标记（避免上一场 GuideReadyTurn=1 让第二场 setup
+                    // 在能量重置前被误判为可操作而提前触发 ①②③）。
+                    z0.GuideReadyTurn = -1;
+                    z0.GuideSawEmptyPlay = false;
                     z0.PendingRevert = false; z0.GotEndCard = false; z0.Restoring = false; z0.EndCardAllowed = true;
                     z0.BleedTicks = 0;      // 千刀成长按场重置
                     z0.MinionDeathExploded = false;   // 每场战斗允许爆裂一次
@@ -9797,7 +9977,7 @@ namespace Zhiji
                     ZhijiStore.ApplyEventCarry(zp);
                     // 3.3.98（C10/复核）：收获的永久自助餐成长每场战斗继承。
                     ZhijiStore.ApplyFeastGrowth(zp);
-                    ZLog.W("combat state reset (hp kept)");
+                    ZLog.W("combat state reset (hp kept) guideReady=" + z0.GuideReadyTurn + " sawEmpty=" + z0.GuideSawEmptyPlay);
                 }
                 catch (Exception e0) { ZLog.W("combat state reset fail " + e0.Message); }
                 // 3.3.55：必须在状态清零之后执行。
@@ -10182,7 +10362,7 @@ namespace Zhiji
         {
             if (_all != null) return _all;
             _all = new Dictionary<string, string>();
-            foreach (var t in new[] { "cards", "characters", "relics", "powers", "events", "enchantments", "potions" })
+            foreach (var t in new[] { "cards", "characters", "relics", "powers", "events", "enchantments", "potions", "guide" })
             {
                 var d = Build(t);
                 if (d == null) continue;
@@ -10200,6 +10380,27 @@ namespace Zhiji
             val = null;
             if (string.IsNullOrEmpty(table) || string.IsNullOrEmpty(key)) return false;
             return All().TryGetValue(table.ToLowerInvariant() + "|" + key.ToUpperInvariant(), out val);
+        }
+
+        // 3.3.115（P1 复核）：动态 Loc 注入（夜宵摊结果页写实际数值）——把一条 key/value 合并进游戏当前 LocTable。
+        // 仅运行期使用（不写入源码 Loc 表/不改变 events=170/orphanloc）；表未建立时返回 false，调用方退回静态 pages.* 页。
+        public static bool Inject(string table, string key, string value)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(table) || string.IsNullOrEmpty(key) || value == null) return false;
+                var lm = MegaCrit.Sts2.Core.Localization.LocManager.Instance;
+                var lt = lm != null ? lm.GetTable(table) : null;
+                if (lt == null) { ZLog.W("loc inject: no table " + table); return false; }
+                var d = new Dictionary<string, string>();
+                d[key] = value;
+                string up = key.ToUpperInvariant();
+                if (!d.ContainsKey(up)) d[up] = value;
+                try { All()[table.ToLowerInvariant() + "|" + up] = value; } catch { }
+                lt.MergeWith(d);
+                return true;
+            }
+            catch (Exception e) { ZLog.W("loc inject fail " + e.GetBaseException().Message); return false; }
         }
 
         public static void Ensure(string table, LocTable t)
@@ -10543,6 +10744,18 @@ namespace Zhiji
                     {"DARK_DINER.options.OPEN_SHOP.description", "用金币挑选[gold]流血[/gold]卡、遗物和药水。"},
                     {"DARK_DINER.pages.SHOP_FINISH.description", "你付了账，肥商人掀开帘子，把货摊推到你面前。"},
                     {"DARK_DINER.pages.SHOP.description", "柜台上的菜牌只写着价格：「一道菜，三十金币。」"},
+                    // 3.3.115（P1）：第二幕「夜宵摊」事件（11 条；Loc events 159→170，无 orphan/dup）。
+                    {"NIGHT_STALL.title", "夜宵摊"},
+                    {"NIGHT_STALL.pages.INITIAL.description", "第二幕的巷口支着一盏红灯笼，摊主正把最后一把辣子撒进锅里。\n「流派这东西，饿着可学不会。」他头也不抬，「加辣、赊账，还是只喝口汤？」"},
+                    {"NIGHT_STALL.options.SPICY.title", "加辣"},
+                    {"NIGHT_STALL.options.SPICY.description", "失去 8% 最大生命；从割喉/卑贱烙印/回旋/拾穗中随机获得 2 张不同的牌。"},
+                    {"NIGHT_STALL.options.CREDIT.title", "赊账"},
+                    {"NIGHT_STALL.options.CREDIT.description", "失去 10% 最大生命；从 4 件未拥有的遗物（旧镰刀/残影风铃/卑贱钱袋/血契之钉）中随机获得 1 件；全部已拥有时改为获得 75 金币（进阶 3 起 56；饥约 1 级薄餐再 ×0.75）。"},
+                    {"NIGHT_STALL.options.SOUP.title", "只喝汤"},
+                    {"NIGHT_STALL.options.SOUP.description", "回复 12% 最大生命；获得 20 金币（进阶 3 起 15；饥约 1 级薄餐再 ×0.75）。"},
+                    {"NIGHT_STALL.pages.SPICY.description", "最大生命按上限 8% 扣除（向上取整，至少留 1 点生命）；从割喉/卑贱烙印/回旋/拾穗中随机获得 2 张不同的牌。\n辣子下锅，呛得你眼泪直流。摊主往你手里塞了两张还沾着油星的牌：「辣到位，手就快。」"},
+                    {"NIGHT_STALL.pages.CREDIT.description", "最大生命按上限 10% 扣除（向上取整，至少留 1 点生命）；获得 4 件未拥有遗物（旧镰刀/残影风铃/卑贱钱袋/血契之钉）中随机 1 件；全部已拥有时改为 75 金币（进阶 3 起 56；饥约 1 级薄餐再 ×0.75）。\n你在账本上按了个手印。摊主翻了翻灶台底下，把东西推过来：「先拿去用，回头饭钱一起算。」"},
+                    {"NIGHT_STALL.pages.SOUP.description", "回复最大生命 12%（向上取整）；获得 20 金币（进阶 3 起 15；饥约 1 级薄餐再 ×0.75）。\n汤很烫，盐放得刚好。你喝完最后一口，摊主收了碗，顺手把几枚硬币推到你面前。"},
                 };
                 case "cards": return new Dictionary<string, string>
                 {
@@ -10975,6 +11188,15 @@ namespace Zhiji
                     {"CRAVING_POWER.description", "红神形态下每 4 层使[gold]自助餐[/gold]增伤 +1。"},
                     {"REAP_POWER.title", "收割"},
                     {"REAP_POWER.description", "红神形态的[gold]收割[/gold]计数，满值时获得【收获】。"}
+                };
+                // 3.3.115（P0）：「第一课」5 条一次性引导文案（不注入游戏表；Guidance 通过 Loc.TryGet("guide") 读取）。
+                case "guide": return new Dictionary<string, string>
+                {
+                    {"GUIDE.turn", "拖到空白/自己=空放：基础牌仍计防守，但没有空放额外奖励"},
+                    {"GUIDE.hunger", "4 点搏动=1 点饥饿；饥饿满 100 获得【童年的终结】，打出后变身红神"},
+                    {"GUIDE.famine", "饥饿>0 时每回合开始按最大生命比例自伤（红神/寿衣/回落中免此项）；幼年≥75 仍 +2 搏动、-3 生命"},
+                    {"GUIDE.evolve", "红神牌（【收获】除外）每张 +15 收割；收割满 100 自动获得【收获】"},
+                    {"GUIDE.reward", "奖励/选牌时悬停卡牌与关键词可看机制说明"}
                 };
             }
             return null;

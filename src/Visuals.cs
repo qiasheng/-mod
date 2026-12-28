@@ -1254,6 +1254,13 @@ namespace Zhiji
         static long _lastVileToastMs = -1000000;
         static long _toastUntilMs;
         static int _toastSeq;
+        static bool _toastIsGuide;
+        // 3.3.115（P0/P1 复核修正）：统一 toast 队列——一次只显示一条、4.5s。
+        //  - guideQueue：(序号 1..5, bit) 新手提示；vileQueue：卑贱额外回合提示（优先于排队中的 guide）。
+        //  - 任何 toast 显示期间到来的新 toast 一律入队等待，不覆盖当前条；guide 位只在真正显示时才会被展示
+        //    （Fire 已置位/存盘；若当前是 guide toast，Vile 排队后会在它 4.5s 结束后先显示，guide 条不被吞）。
+        static readonly Queue<KeyValuePair<int, int>> _guideQueue = new Queue<KeyValuePair<int, int>>();
+        static readonly Queue<string> _vileQueue = new Queue<string>();
 
         /// 卑贱之物额外回合触发提示文本（3.3.75）：HUD 与 t:viletoast 共用；
         /// used/cap 为「本场已用/每场上限」。非法输入（0、负数、used>cap）返回空串不显示。
@@ -1267,54 +1274,51 @@ namespace Zhiji
             catch { return ""; }
         }
 
-        /// 卑贱额外回合触发反馈（3.3.75）：屏幕上方居中的 36px 金橙提示，持续 4.5s 后自动隐藏。
-        /// 独立 CanvasLayer(Layer=60)，不随 HUD 的显隐/遮挡开关丢失；重复调用 400ms 内去抖，
-        /// 避免引擎同帧多次询问额外回合时刷屏。只在真实触发（VileThingPower.ShouldTakeExtraTurn
-        /// 已扣除 10 层且未达每场上限）时调用；达上限/未满 10 层不调用（HUD 已有预告）。
-        public static void ShowVileExtraTurn(int used, int cap)
+        static Label EnsureToastLabel(SceneTree tree)
+        {
+            if (tree == null) return null;
+            if (_toastLayer == null || !GodotObject.IsInstanceValid(_toastLayer))
+            {
+                _toastLayer = new CanvasLayer();
+                _toastLayer.Name = "ZhijiToastLayer";
+                _toastLayer.Layer = 60;
+                tree.Root.AddChild(_toastLayer);
+            }
+            if (_toastLabel == null || !GodotObject.IsInstanceValid(_toastLabel))
+            {
+                _toastLabel = new Label();
+                _toastLabel.Name = "ZhijiToastLabel";
+                _toastLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
+                _toastLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                _toastLabel.VerticalAlignment = VerticalAlignment.Center;
+                var ls = new LabelSettings();
+                ls.FontSize = 36;
+                ls.FontColor = new Color(1f, 0.86f, 0.42f, 1f);
+                ls.OutlineSize = 12;
+                ls.OutlineColor = new Color(0f, 0f, 0f, 0.9f);
+                _toastLabel.LabelSettings = ls;
+                _toastLayer.AddChild(_toastLabel);
+            }
+            return _toastLabel;
+        }
+
+        /// 3.3.75/3.3.115：统一弹出（位置按 yFrac；4.5s 由 TickToast + 定时器兜底隐藏；seq 防止旧定时器提前隐藏新提示）。
+        static void ShowToastText(string text, float yFrac, bool guide)
         {
             try
             {
-                string text = VileExtraTurnToast(used, cap);
-                if (text.Length == 0) return;
-                long nowMs = System.Environment.TickCount64;
-                if (nowMs - _lastVileToastMs < 400) return;
-                _lastVileToastMs = nowMs;
                 var tree = Engine.GetMainLoop() as SceneTree;
                 if (tree == null) return;
-                if (_toastLayer == null || !GodotObject.IsInstanceValid(_toastLayer))
-                {
-                    _toastLayer = new CanvasLayer();
-                    _toastLayer.Name = "ZhijiToastLayer";
-                    _toastLayer.Layer = 60;
-                    tree.Root.AddChild(_toastLayer);
-                }
-                if (_toastLabel == null || !GodotObject.IsInstanceValid(_toastLabel))
-                {
-                    _toastLabel = new Label();
-                    _toastLabel.Name = "ZhijiToastLabel";
-                    _toastLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
-                    _toastLabel.HorizontalAlignment = HorizontalAlignment.Center;
-                    _toastLabel.VerticalAlignment = VerticalAlignment.Center;
-                    var ls = new LabelSettings();
-                    ls.FontSize = 36;
-                    ls.FontColor = new Color(1f, 0.86f, 0.42f, 1f);
-                    ls.OutlineSize = 12;
-                    ls.OutlineColor = new Color(0f, 0f, 0f, 0.9f);
-                    _toastLabel.LabelSettings = ls;
-                    _toastLayer.AddChild(_toastLabel);
-                }
+                var label = EnsureToastLabel(tree);
+                if (label == null) return;
                 var vp = tree.Root.GetVisibleRect().Size;
-                _toastLabel.Size = new Vector2(vp.X, 64f);
-                _toastLabel.Position = new Vector2(0f, vp.Y * 0.13f);
-                _toastLabel.Text = text;
-                _toastLabel.Visible = true;
-                _toastUntilMs = nowMs + 4500;
+                label.Size = new Vector2(vp.X, 64f);
+                label.Position = new Vector2(0f, vp.Y * yFrac);
+                label.Text = text;
+                label.Visible = true;
+                _toastIsGuide = guide;
+                _toastUntilMs = System.Environment.TickCount64 + 4500;
                 int seq = ++_toastSeq;
-                // 3.3.75 修正：原先用子节点 Godot.Timer 自动隐藏，r17 实测 4.5s 后仍常驻（Timer/OverlayWatcher
-                // 在无头低速场景下不可靠）。改由已证实每 0.25s 运行的 debug pump（StartDebugPump，与命令轮询同一
-                // SceneTreeTimer 链）调用 TickToast 按 TickCount 判到期；SceneTreeTimer 与 OverlayWatcher._Process
-                // 保留为兜底；seq 防止旧定时器提前隐藏新弹出的提示。
                 try
                 {
                     var tmr = tree.CreateTimer(4.5);
@@ -1326,25 +1330,137 @@ namespace Zhiji
                         };
                 }
                 catch { }
-                ZLog.W("vile toast shown: " + text);
+            }
+            catch (Exception eTs) { ZLog.W("toast show fail " + eTs.Message); }
+        }
+
+        /// 卑贱额外回合触发反馈（3.3.75）：屏幕上方居中的 36px 金橙提示（y=0.13），持续 4.5s 后自动隐藏。
+        /// 3.3.115：不再直接覆盖当前 toast；无 toast 时立刻显示，有 toast（如新手提示）时入队，待当前条结束后优先显示。
+        /// 重复调用 400ms 内去抖，避免引擎同帧多次询问额外回合时刷屏。
+        public static void ShowVileExtraTurn(int used, int cap)
+        {
+            try
+            {
+                string text = VileExtraTurnToast(used, cap);
+                if (text.Length == 0) return;
+                long nowMs = System.Environment.TickCount64;
+                if (nowMs - _lastVileToastMs < 400) return;
+                _lastVileToastMs = nowMs;
+                _vileQueue.Enqueue(text);
+                bool busy = _toastLabel != null && GodotObject.IsInstanceValid(_toastLabel) && _toastLabel.Visible;
+                if (busy) { ZLog.W("vile toast queued: " + text); return; }
+                ShowNextToast();
             }
             catch (Exception eTs) { ZLog.W("vile toast fail " + eTs.Message); }
         }
 
+        /// 3.3.115（P0）：新手提示 toast——入队；当前无 toast 时立刻显示（或让位的 Vile 显示完后显示），否则排队（4.5s/条）。
+        /// 位置 y=0.30*屏高（避开 HUD 150/272、手牌与意图）；不改变 ShowVileExtraTurn 的 0.13 位置。
+        public static void ShowGuideToast(int index, int bit)
+        {
+            try
+            {
+                _guideQueue.Enqueue(new KeyValuePair<int, int>(index, bit));
+                ShowNextToast();
+            }
+            catch (Exception eGt) { ZLog.W("guide toast fail " + eGt.GetBaseException().Message); }
+        }
+
+        /// 显示下一条（仅当当前无可见 toast）：Vile 优先，其次 guide；两者都空则无操作。
+        static void ShowNextToast()
+        {
+            try
+            {
+                if (_toastLabel != null && GodotObject.IsInstanceValid(_toastLabel) && _toastLabel.Visible) return;
+                if (_vileQueue.Count > 0)
+                {
+                    string vt = _vileQueue.Dequeue();
+                    ShowToastText(vt, 0.13f, false);
+                    ZLog.W("vile toast shown: " + vt);
+                    return;
+                }
+                if (_guideQueue.Count > 0)
+                {
+                    var kv = _guideQueue.Dequeue();
+                    string txt = ZhijiGuide.TextOf(kv.Key - 1);
+                    if (string.IsNullOrEmpty(txt)) { ZLog.W("guide toast skip empty index=" + kv.Key); return; }
+                    ShowToastText(txt, 0.30f, true);
+                    _toastIsGuide = true;
+                    string geo = "";
+                    try { geo = " pos=" + (int)_toastLabel.Position.X + "," + (int)_toastLabel.Position.Y + " size=" + (int)_toastLabel.Size.X + "x" + (int)_toastLabel.Size.Y; } catch { }
+                    ZLog.W("guide toast shown: #" + kv.Key + " bit=" + kv.Value + geo + " text=" + txt);
+                }
+            }
+            catch (Exception eSn) { ZLog.W("toast next fail " + eSn.GetBaseException().Message); }
+        }
+
+        public static int GuideQueueCount()
+        {
+            try { return _guideQueue.Count; } catch { return 0; }
+        }
+
+        public static void ClearGuideQueue()
+        {
+            try { _guideQueue.Clear(); } catch { }
+        }
+
         /// 到 4.5s 后隐藏提示（不依赖 Godot.Timer 子节点）；由 debug pump（0.25s）与 OverlayWatcher 调用。
+        /// 3.3.115：到期后按队列顺序显示下一条（Vile 优先，其次 guide）；不吞任何一条。
         public static void TickToast()
         {
             try
             {
                 if (_toastLabel == null || !GodotObject.IsInstanceValid(_toastLabel)) return;
-                if (!_toastLabel.Visible) return;
+                if (!_toastLabel.Visible)
+                {
+                    if (_vileQueue.Count > 0 || _guideQueue.Count > 0) ShowNextToast();
+                    return;
+                }
                 if (_toastUntilMs > 0 && System.Environment.TickCount64 >= _toastUntilMs)
                 {
                     _toastLabel.Visible = false;
-                    ZLog.W("vile toast hidden");
+                    if (_toastIsGuide) ZLog.W("guide toast hidden");
+                    else ZLog.W("vile toast hidden");
+                    _toastIsGuide = false;
+                    ShowNextToast();
                 }
             }
             catch { }
+        }
+
+        /// 3.3.115（P0）：奖励屏（NRewardsScreen）是否可见——用于第 ⑤ 条提示；仅在该位未置位时由 Tick 调用。
+        public static bool RewardScreenVisible()
+        {
+            try
+            {
+                var tree = Engine.GetMainLoop() as SceneTree;
+                if (tree == null || tree.Root == null) return false;
+                if (MapScreenVisible()) return false;   // 奖励页被地图压住时不算（3.3.83）
+                return FindVisibleRewards(tree.Root, 0);
+            }
+            catch { return false; }
+        }
+
+        static bool FindVisibleRewards(Node n, int depth)
+        {
+            try
+            {
+                if (n == null || depth > 18) return false;
+                if (n is CanvasItem sci && !sci.Visible) return false;
+                if (n.GetType().Name == "NRewardsScreen")
+                {
+                    var ci = n as CanvasItem;
+                    if (ci != null && ci.IsVisibleInTree()) return true;
+                }
+                int cc = n.GetChildCount();
+                for (int i = 0; i < cc; i++)
+                {
+                    var c = n.GetChild(i);
+                    if (c != null && FindVisibleRewards(c, depth + 1)) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         /// 每 0.25s 刷新一次：形态 / 搏动 / 饥饿 / 自助餐 / 收割
