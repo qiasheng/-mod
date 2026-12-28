@@ -1540,5 +1540,5 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 
 - 本轮只改：`src/Cards.cs` 战 Harvest `Math.Min(hpCost / 3, 7)`；`src/ModEntry.cs` `harvest.description` 战句加“（上限 7；”文本；`tools/v2.sh` `desc_harvest` 断言；`docs/战斗设计.md` §5.3；`tools/v3-redforms.py` 加 `t:guide:off`（测试台）；版本 3.3.116。**未改任何美术/动画/`transform*` 资源**，art 324 不变；**开大动画/`transform*` 未触碰**。
 - 卡面：仅 `harvest.description` 战句文字（`本次失去生命/3（上限 7；目标每15层流血再+25%）`）；守/均句、`{Damage}`/`vars=[Damage]`/升级不变；LOC 228 不变；V2 `desc_harvest` 已同步。
-- 验证：V1 `evidence/r92v1-3.3.116-final/`（ART 324、LOC 228）；V2 204/204（`desc_harvest` PASS）；V3 `r93-3.3.116-harvest-cine/` 7/7（五段/收镜/日志 + 8 张 1080p 截图）。
+- 验证（main 最终 dll `146c3ef4…`）：V1 `evidence/r94v1-3.3.116-main/`（ART 324、LOC 228）；V2 `r94reg` 204/204（`desc_harvest` PASS）；V3 `r95-3.3.116-main-harvest-cine/` 7/7（五段/收镜/日志 + 8 张 1080p 截图）。
 - **未做/下一轮**：美术 P2-5 8 个不透明方底图标、底图共享 2 组差异化、暗卡 `_up` 更亮公式（可选）；UX ②③⑤；**`transform*`/开大动画禁改**。
