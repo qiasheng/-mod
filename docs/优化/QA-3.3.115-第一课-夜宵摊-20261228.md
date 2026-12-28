@@ -129,7 +129,15 @@
 
 ### 7.5 未闭环/并行
 - **V3 / 16:10 / 非吱咿 / 失败注入 / oldsave 全量**：由 agent-54 独立跑（私有 env，已冻结 3.3.115 dll `a82b1a7d…`；`--jmc-guide-row 3`）；本文件 §7.6 待其回填。
-- **并行 e2e**：已入主树（§7.4 / 审计 R61-06）——**34/34 PASS**；**最终旧档** oldsave-qa 进行中；**RC/安装冒烟/门禁清单** release-packager 同步中（11:51 旧快照待其更新）。
+- **并行 e2e**：已入主树（§7.4 / 审计 R61-06）——**34/34 PASS**；**最终旧档** oldsave-qa 全量已闭（见下 / 审计 R61-08）；**RC/安装冒烟/门禁清单** release-packager 同步中。
+- **并行 oldsave-qa 全量（16c 已闭）**：`/home/firefly/zhiji-oldsave-qa/evidence-3.3.115/REPORT.md`（dll `a82b1a7d…`；18 份干净运行日志 `Exception=0`、`patch fail=0`、`freed=0`、`duplicate=0`、`migrate fail=0`，仅启动 `Invalid Task ID` 13 条噪声）：
+  - **标准三项 PASS**：oldsave-regress（nofl/fl `cards=6 bags=1`；`force hatch cache=True` 进 EventRoom；fl `backfilled HatchRefused` `backfill=1`）、铁甲旧档两轮（`legacy migrate skip non-zhiji`、`dumpdeck n=11` 无 `ZHIJI_*`、BRACE 保留、save 无 ZHIJI、进 CombatRoom）、BRACE（`cards=7 bags=1`、`BRACE→ZHIJI_BRACE`、`t:legacy total=13 oldBrace=0`）。
+  - **旧 flags 4 例 48 PASS / 0 FAIL**（A=65 `late=True`/`force=False` 保留；B=193→33 `lateRepair=1/backfill=1`、`refused=True`/`force=True`；C=97 保留；D=3+UNBOUND_HEART 优先级）；**全旧位 0..8 探针 19 PASS / 0 FAIL**（flags=**511** + UNBOUND_HEART + RED_GOD_HEART → `backfill=0 lateRepair=0 heartRepair=0`）。
+  - **contract / prefs / guide 干净复跑 22 + 7 PASS**：旧 prefs 缺 contract/guide/guideOn 键 → `prefs loaded … contract=0/1 guide=on guideMask=0`、入局 `t:guide on=True mask=0 bits=00000 keys=5/5`；损坏 prefs -3/99 → `contract=0/5`（3.3.110 修复仍在）、`guide=on guideMask=0`；`guideOn=false` → `guide=off`、菜单/入局 guide fired/toast 均 0（不误触）；首跑菜单 `t:guide` 探针为测试台限制（菜单只记录 `t:guide start … inProgress=False` 不处理正文），移除菜单断言后复跑 22/0、7/0。
+  - **O-80 19 PASS / 0 FAIL**：old `CARD.BRACE→ZHIJI_BRACE`×1（`done cards=7 bags=1`、`oldBrace=0`）；new `kept CARD.BRACE as vanilla`×1（`done cards=0 bags=1`、`oldBrace=1 nonZhiji=1`）；与 agent-47 GPU regress-brace 20/20 独立一致。
+  - **NightStall A/B/C 43 PASS / 0 FAIL**：A flags=65 → act1 `force=True` → 夜宵摊 → 只喝汤（heal 17 capped、+20 金）→ `raw=577`（旧位 seen/late 保留+512）→ Save&Quit→Continue 后 `raw=577 nightstall=True`；B `--no-flags` → 完成后 `raw=512`；C flags=65 act2 → `force=False`、回 act1 `nightEligible=True force=True`（act2 不触发、回 act1 可触发）。
+  - **限制（已记录）**：NightStall 为官方 A/B/C 裁剪，D/E/F（失控之心/红神之心/RedHeartDone）未纳入本轮（V2 `nightstall-r72n9` 已覆盖 D/E/F）；A 初始日志被同会话 reload 覆盖（保 report 断言+reload 日志）；oldsave-regress 用仅超时放宽 900s 的冻结副本；O-80 合成样本、未自然新局；未重跑 V2（3.3.115 新内容由 V1/V2/agent-54 覆盖）。
+  - **16c 旧档全量已闭**；剩余仅 V3/16:10（agent-54，§7.6）。
 - e2e / 旧档 / FTUE / RC 打包由 lead 另行安排；**未 push/tag/Release**。
 - 残余：`ApplyMaxHpLoss` 若在 `SetMaxHpInternal/SetCurrentHpInternal` 已部分生效后异常，现由函数内 catch 恢复 max/current 再抛（`t:failmaxhpafter` + `maxhpafter` V2 已覆盖）；若恢复本身失败会记录 `night stall maxhp restore fail …` 并继续抛异常（调用方仍回滚奖励/恢复选项；极端情况下 max 可能未完全恢复——已最尽力，标注残余）。
 - 月近 99% 停手保存证据（本轮证据均已落盘于 `/home/firefly/zhiji-testenv-gpu/evidence/` 与 main 提交）。
