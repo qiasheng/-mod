@@ -97,3 +97,18 @@
 - oldsave / 旧 prefs 默认独立复跑（`tools/v2-wave10.sh --only prefs,oldsave`）：本轮未重跑；3.3.111 的 prefs 5/5 已由 agent-53 3.3.111 `wave10 --only prefs,pet`（35/35）覆盖；oldsave 由 3.3.109 证据与 agent-51 的 3.3.112/3.3.113 全量门禁覆盖。
 - 16:10 真实新局（0/3/5）与 0 级 HUD 对比：**已完成**，见 `docs/优化/QA-饥约-16x10-3.3.112-独立复核-20261227.md`（3.3.112 冻结 dll `655cf1ac` 干净重跑 95/95 PASS；3.3.111 lv0 16:10 HUD 白字掩码 xor=1 ≤30 逐像素一致；3.3.112 16:10 返回箭头 (75,890) 不触发开关）。
 - 3.3.113（agent-47）修复发现 #3 后的非吱咿复测：待提交后进行（用同一 `tools/v3-nonzhiji.py`，断言无 `overlay shown red=` / `hid player spine nodes=`、战斗/商店/地图保留铁甲立绘；本报告在 3.3.111 的证据保留作红测）。
+
+
+## 7. 3.3.114 最终版非吱咿独立抽查补记（2026-12-28）
+
+> 对象：3.3.114 最终（main `dd1a9d2`；冻结快照 `/home/firefly/zhiji-qa-114-mod`，**dll sha256 `133d42306aeaf87540b31e986ce56b2a47fe1963190b52d0bd7cb49f838cde71`**，`zhiji.json` 3.3.114；main `bin`=`pkg`）。3.3.113→3.3.114 源码改动仅 O-80（新增 `src/LegacyDeck.cs` + `src/ModEntry.cs` MigrateLegacyRun BRACE 指纹门控 + 版本行），**`src/Visuals.cs`/overlay/隐藏 Spine 门控未动**。环境同 §6：私有软件 env `/home/firefly/zhiji-testenv-1610`（1080p、zhs、`--cpus 6`、真实鼠标+窗口偏移），profile 同前（mod-ready + prefs 5/5）。
+
+- **结果：`evidence/a54-nonzhiji-3.3.114/` — 26 PASS / 0 FAIL**（`report.txt`）。关键断言与 3.3.113-final 完全一致：
+  - `overlay shown red=` **0**、`hid player spine nodes=` **0**（发现 #3 保持修复）；
+  - 无 `contract snapshot`、无 `contract enemy hp`、`t:contract` 5/5 且无 `run=`；`run setup deck n=10` 全铁甲牌（5×STRIKE_IRONCLAD、4×DEFEND_IRONCLAD、BASH）无 ZHIJI_*；
+  - 战斗截图 `04-combat-ironclad.png`（1920×1080）为**铁甲战士立绘**（80/80、金 99、3 药水、10 牌、Nibbit 42/42、无吱咿幼年/无吱咿 HUD）；
+  - 存档（post-combat 轮询到 **19,716 B**）`save character is IRONCLAD`、`save has no ZHIJI_* cards`、`save has no FleshStilts/ZhijiContract`；prefs 5/5 不变；exception/patch fail/zhiji fail/cant add child/freed/duplicate=0（`invalid_task_id` 0、`error_line` 1 为启动噪声）。
+- **O-80 直接影响**：日志 `[zhiji] legacy migrate skip non-zhiji character=IRONCLAD` 后 `legacy migrate done cards=0 bags=0 dupRelics=0 backfill=0 lateRepair=0 heartRepair=0`；无 `kept CARD.BRACE as vanilla`、无卡牌迁移 → 非吱咿新局仍是 0 操作，O-80 的 BRACE 指纹门控不触及 §6 结论。
+- 版本/差异：仅 dll 哈希（`71717eeb…`→`133d4230…`）与 `entry build 3.3.114` 不同；地图截图 `02-map-ironclad.png`（铁甲 80/80、金 99、3 药水、无吱咿 HUD/立绘）正常。3.3.111 红测证据（`a54-nonzhiji-3.3.111/`）与 3.3.113 证据保留。
+- 过程注记：首次 08:57 启动的两个容器于 08:59:45 被会话中断清理（entry.log `signal received`/`cleanup done`，无有效结论）；09:17:37 以 `setsid` 重启，09:25 完成，本证据为重启后产物；会话 `a54nj4` 已 stop。
+- 限制同 §6：商店非吱咿未实测（首层无商人、DebugPlayer null 不能跳房；`SyncOverlayForRoom` Shop/Merchant 由同一非 ZHIJI 早退门控覆盖）；未改 src/版本/美术；未 push/tag/Release。
