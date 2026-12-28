@@ -248,7 +248,7 @@ case "${1:-}" in
         run_case desc_balance  "desc:BALANCE_BLADE" "desc BALANCE_BLADE up=.*vars=\[Damage\] text=.*自助餐加成.*攻防计数之和" 30
         run_case desc_lancepop "desc:BLOOD_LANCE" "desc BLOOD_LANCE up=.*vars=\[Damage,Per\] text=.*力量×2）×骰点倍率" 30
         # 3.3.99（A-P1 #8）：均形态收获改 4 轮 + 每段含攻防计数之和；卡面与公式同步断言
-        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*本次失去生命/3（目标每15层流血再\+25%）.*均：全体4轮，每段 2/3×12×骰点 \+ 自助餐加成/2 \+ 本次失去生命/4 \+ 攻防计数之和.*每次打出额外获得2点.*永久累积.*持【失控之心】时不会回落" 30
+        run_case desc_harvest  "desc:HARVEST"     "desc HARVEST up=.*vars=\[Damage\] text=.*本次失去生命/3（上限 7；目标每15层流血再\+25%）.*均：全体4轮，每段 2/3×12×骰点 \+ 自助餐加成/2 \+ 本次失去生命/4 \+ 攻防计数之和.*每次打出额外获得2点.*永久累积.*持【失控之心】时不会回落" 30
         run_case desc_poise "desc:POISE" "desc POISE up=.*vars=\[Block,Grow\]" 30
         run_case desc_blade "desc:BALANCE_BLADE" "每打出一次，攻防计数各 \+1" 30
         run_case desc_rain  "desc:BLOOD_RAIN" "desc BLOOD_RAIN up=.*vars=\[Bleed\]" 30

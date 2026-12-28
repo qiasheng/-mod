@@ -283,6 +283,18 @@ class Session:
             if init["atk"] != 0 or init["def"] != 0:
                 self.log("WARN initial atk/def != 0/0: %d/%d" % (init["atk"], init["def"]))
 
+            # 0a) 3.3.115+ Guide：关闭首局提示（t:guide:off），避免 V3 测试期间弹窗干扰。
+            #     3.3.114 及更早无该命令，失败/超时忽略（不记录阴性）。
+            try:
+                ok_g, out_g = self.cmd("t:guide:off", "t:guide on=False", 8)
+                if ok_g:
+                    summary.append("t:guide:off")
+                    self.log("guide off")
+                else:
+                    self.log("guide off skipped (no t:guide command?)")
+            except Exception:
+                pass
+
             # 0) 3.3.111 A/B：可选固定种子战斗（t:enc:<ENCOUNTER>[@seed]），让红神抽牌可复现
             if self.enc:
                 enc_id = self.enc.split("@")[0]

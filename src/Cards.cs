@@ -1131,7 +1131,7 @@ namespace Zhiji
                 try { Owner.Creature.LoseHpInternal(hpCost); }
                 finally { ZhijiPatcher.BypassStand = false; }
             }
-            int dmg = ScaleDamage((int)(DV("Damage", 12) * m) + bonus + hpCost / 3, play.Target);
+            int dmg = ScaleDamage((int)(DV("Damage", 12) * m) + bonus + Math.Min(hpCost / 3, 7), play.Target);   // 3.3.116：战 Harvest hpCost 项上限 7（卡面同步“上限 7”）
             ZLog.W("harvest hp cost=" + hpCost);
             St.Reap = 0;
             St.PendingRevert = true;
