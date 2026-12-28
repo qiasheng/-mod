@@ -1536,3 +1536,9 @@ magick "$A/glean.png" -modulate 108,108,100 -fill '#d4a017' -colorize 40% "$A/gl
 - **本 worker 未改任何美术资源或动画**：art 顶层 324 文件；`transform`+`transform_back` 434 文件、树 hash `b4b09e870af2ca7e479e020fe94872576e6c1249f6643f421b2f19cf3444c3f4`（mtime 2026-10-27 11:39）未触碰；未入 git；开大动画禁改保持。
 - 3.3.114 只验证：V1（ART files=324/cards=106、RELICART 31、POTION 6）、固定 regress 204、O-80 brace 两样本、wave12；均无 UI/美术/动画改动。
 - 3.3.113 的 P1 非吱咿门控/3.3.112 HUD/第三开关/3.3.108 24 美术覆盖保留；不重拍 V3（3.3.114 无 UI/美术改动）。
+## 63. 第 60 轮（Ralph 73，2026-12-28，3.3.115 → 3.3.116）：无美术/动画/UI 资源改动（战 Harvest hpCost 项上限 7 + 卡面文字/skill 数值文字）
+
+- 本轮只改：`src/Cards.cs` 战 Harvest `Math.Min(hpCost / 3, 7)`；`src/ModEntry.cs` `harvest.description` 战句加“（上限 7；”文本；`tools/v2.sh` `desc_harvest` 断言；`docs/战斗设计.md` §5.3；`tools/v3-redforms.py` 加 `t:guide:off`（测试台）；版本 3.3.116。**未改任何美术/动画/`transform*` 资源**，art 324 不变；**开大动画/`transform*` 未触碰**。
+- 卡面：仅 `harvest.description` 战句文字（`本次失去生命/3（上限 7；目标每15层流血再+25%）`）；守/均句、`{Damage}`/`vars=[Damage]`/升级不变；LOC 228 不变；V2 `desc_harvest` 已同步。
+- 验证：V1 `evidence/r92v1-3.3.116-final/`（ART 324、LOC 228）；V2 204/204（`desc_harvest` PASS）；V3 `r93-3.3.116-harvest-cine/` 7/7（五段/收镜/日志 + 8 张 1080p 截图）。
+- **未做/下一轮**：美术 P2-5 8 个不透明方底图标、底图共享 2 组差异化、暗卡 `_up` 更亮公式（可选）；UX ②③⑤；**`transform*`/开大动画禁改**。
